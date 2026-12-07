@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { RouteLocationRaw } from 'vue-router'
 import type { ExecutionStatus, ExecutionView, WorksetMember } from '@/lib/api/types'
 import { Folder } from '@lucide/vue'
 import { computed } from 'vue'
@@ -20,7 +21,7 @@ const props = defineProps<{
   /** The record's members, to name a folder the way the user chose it. */
   members?: WorksetMember[]
   /** Builds the member execution page's link; absent renders plain text. */
-  memberRoute?: (memberId: string) => object
+  memberRoute?: (memberId: string) => RouteLocationRaw
 }>()
 
 const STATUS: Record<ExecutionStatus, { label: string, tone: 'neutral' | 'brand' | 'success' | 'warning' | 'danger' }> = {
@@ -111,16 +112,23 @@ const scope = computed(() => {
         >
           <div class="flex items-start gap-2.5">
             <Folder class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <component
-              :is="memberRoute ? RouterLink : 'span'"
-              :to="memberRoute?.(member.member_id)"
-              class="min-w-0 flex-1 line-clamp-2 break-words font-heading text-sm font-semibold leading-relaxed"
-              :class="memberRoute ? 'hover:underline' : ''"
+            <RouterLink
+              v-if="memberRoute"
+              :to="memberRoute(member.member_id)"
+              class="min-w-0 flex-1 line-clamp-2 break-words font-heading text-sm font-semibold leading-relaxed hover:underline"
               :title="member.root_path"
               data-testid="execution-member-name"
             >
               {{ memberName(member.member_id, member.root_path) }}
-            </component>
+            </RouterLink>
+            <span
+              v-else
+              class="min-w-0 flex-1 line-clamp-2 break-words font-heading text-sm font-semibold leading-relaxed"
+              :title="member.root_path"
+              data-testid="execution-member-name"
+            >
+              {{ memberName(member.member_id, member.root_path) }}
+            </span>
             <Badge :tone="MEMBER_STATUS[member.status].tone" class="shrink-0" data-testid="execution-member-status">
               {{ MEMBER_STATUS[member.status].label }}
             </Badge>

@@ -26,11 +26,11 @@ RUN VERSION="$VERSION" mise exec node -- node --input-type=module -e \
 
 # Only [vars] (the last section) reaches the media stages, so bumping node/go/pnpm
 # keeps their build cache; COPY --from is keyed by file content.
-FROM alpine:3.24 AS media-vars
+FROM alpine:3.25 AS media-vars
 COPY mise.toml /tmp/mise.toml
 RUN sed -n '/^\[vars\]/,$p' /tmp/mise.toml > /mise.toml
 
-FROM alpine:3.24 AS media
+FROM alpine:3.25 AS media
 # Link LAME and zlib from their static archives; Opus stays a runtime package.
 RUN apk add --no-cache build-base pkgconf nasm curl xz gnupg coreutils lame-dev opus-dev zlib-dev zlib-static \
     && rm /usr/lib/libmp3lame.so /usr/lib/libz.so
@@ -59,7 +59,7 @@ RUN sh /src/scripts/build-windows-ffmpeg.sh
 FROM scratch AS desktop-ffmpeg
 COPY --from=media-windows /out/ /
 
-FROM alpine:3.24
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates opus \
     && mkdir -p /data /app/web && chown 1000:1000 /data
 COPY --from=backend /out/preen /usr/local/bin/preen

@@ -17,7 +17,7 @@
 | [0009](0009-work-catalog.md) | 作品目录身份、外部关系报告、库存扫描与用户资料保护（独立报告、完整观察与目录直属文件沿用、确定关系、详情快照与作品／报告／来源清理已实现；收录时间与封面地址去重） | Accepted |
 | [0010](0010-defer-single-writer.md) | 暂不引入全局单写入口 | Accepted |
 | [0011](0011-development-schema-and-release-migrations.md) | 开发 schema 与发布迁移双轨、旧库边界（`00008_initial.sql` 已冻结，后续按 goose 流程追加迁移） | Accepted |
-| [0012](0012-metadata-refresh-and-directory-rename-planning.md) | 元数据刷新、外部父链报告、目录重命名与修复、封面投递、需求生命周期及下载回收（有效父链报告补抓已实现） | Accepted |
+| [0012](0012-metadata-refresh-and-directory-rename-planning.md) | 元数据刷新、外部父链报告、目录重命名与修复、封面投递、需求生命周期及下载回收（有效父链报告补抓已实现；入库整理可在成功扫描后为新副本发起刮削，见 0021） | Draft |
 | [0013](0013-derived-media-thumbnails-content-and-facts.md) | 派生媒体：缩略图、文件内容分发与后台媒体事实 | Accepted |
 | [0014](0014-storage-class-and-concurrency-limits.md) | 存储档与并发上限（扫描统一 32 worker 重叠元数据访问等待） | Accepted |
 | [0015](0015-deployment-and-credentials.md) | 部署形态、凭证投递与桌面壳（Wails v3 子进程托管、共用前端目录由服务托管、便携数据位置） | Accepted |
@@ -26,3 +26,4 @@
 | [0018](0018-self-hosted-fonts.md) | 字体：同源自托管的 CJK 无衬线与衬线（Noto Sans SC Variable、Noto Serif SC Variable、IBM Plex Mono） | Accepted |
 | [0019](0019-outbound-proxy-follows-the-system.md) | 出站代理：跟随系统、手动或直连（Windows WinHTTP 含 PAC；Linux KDE／GNOME／环境变量） | Accepted |
 | [0020](0020-wire-contract-schema.md) | 线格式契约：Go 类型生成 JSON Schema（请求、响应、错误信封、SSE 与各 Task kind 载荷）、后端按 schema 校验、前端 wire 类型与事件联合由 schema 生成、AJV 运行时校验只在开发和测试中按需编译启用，生产构建检查剔除 | Accepted |
+| [0021](0021-task-automation-and-intake.md) | Task 自动化与入库整理：固定顺序的自动化运行、Task 无人值守判定、扫描触发的入库整理与台账、共用每库唯一工作集（忙或超上限即拒绝） | Draft |

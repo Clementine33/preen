@@ -249,7 +249,7 @@ _Avoid_: Treating it as a corrupt file, or "repairing" it by guessing its encodi
 A Work Root of a Library, including its descendants. It is listed whether or not it holds audio, and each selected root is an independent boundary for classification, association and planning.
 
 **Workset (shared folder batch)**:
-The current, fixed, ordered set of member directories selected in one Library, bounded by a limit the API states. At most one exists per Library; conversion, metadata refresh and directory rename reuse the same members, including directories without audio. Replacing the batch replaces every activity's settings, current plan and execution results. The product entry keeps the name 工作集.
+The current, fixed, ordered set of member directories selected in one Library, by the user or by an **Automation Run**, bounded by a limit the API states. At most one exists per Library; conversion, metadata refresh and directory rename reuse the same members, including directories without audio. Replacing the batch replaces every activity's settings, current plan and execution results. The product entry keeps the name 工作集.
 _Avoid_: One batch per Task; multiple named collections per Library; permanent per-record history.
 
 **Member / Member ID**:
@@ -277,7 +277,7 @@ The process-wide rule that direct file management and the managed task paths (sc
 _Avoid_: Frontend-only disabling; a queue of waiting file operations.
 
 **Workset Operation**:
-An independent business activity on a Workset's shared members, owning its draft, participation scope, planning sessions and its current plan. Conversion, metadata refresh and directory rename are the available activities; each reuses the same selected batch and retains its own settings, plan and results.
+An independent business activity on a Workset's shared members, owning its draft, participation scope, planning sessions and its current plan. Conversion, metadata refresh and directory rename are the available activities; each reuses the same selected batch and retains its own settings, plan and results. An **Automation Run** may run them one after another; that order does not make one a step of another.
 _Avoid_: Workflow step; filesystem Operation when referring to this activity.
 
 **Participation Limit**:
@@ -287,6 +287,22 @@ _Avoid_: A smaller batch per Task; truncating the members a plan covers.
 **Operation Draft**:
 The saved common settings, member field overrides and participation choices of one Workset Operation.
 _Avoid_: Batch Draft, Workset-wide Workflow Draft.
+
+**Automation Run**:
+One unattended pass of a Library's enabled **Workset Operations** over one batch of **Copies**, in an order the system fixes, each planned and executed without **Plan Review**. A member goes on to the next Operation only while its **Unattended Verdict** passes it.
+_Avoid_: Workflow, pipeline, job; treating the Operations as stages of one plan.
+
+**Unattended Verdict**:
+A **Task**'s judgement of one member's planned or executed result inside an **Automation Run**: *pass* (go on), *attention* (the user must act) or *defer* (conditions are not met yet or the state underneath changed; try again at the next **Intake**).
+_Avoid_: Approval, auto-approve.
+
+**Intake**:
+The **Automation Run** a successful **Library Scan** starts for **Copies** found since its automation was enabled whose **Works** had no Copy in the Library before that scan, together with those still in its **Intake Ledger**. A Library's first scan never starts one, and a busy **Workset** or a batch beyond its limit refuses it rather than queuing it. The product calls it 入库整理.
+_Avoid_: Auto-scan, watch (nothing watches the disk), import (no file moves).
+
+**Intake Ledger**:
+The **Copies** of one Library that **Intake** has not settled: pending, or needing attention with the Operation and reason they stopped at. A Copy leaves it when an **Automation Run** passes it through every enabled Operation or when the user ignores it, and does not come back.
+_Avoid_: Treating the **Workset**, which any replacement discards, as the record of what is unsettled.
 
 **Common Settings**:
 The current values inherited by members without an explicit override for the corresponding setting group. Each Task kind holds one deployment-wide set, which exists without any record; every editable Operation Draft carries a copy that moves when the set is saved.

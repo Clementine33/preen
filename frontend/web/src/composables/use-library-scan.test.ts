@@ -67,6 +67,7 @@ function seedLibraryDomain(client: ReturnType<typeof createTestQueryClient>) {
   ]) client.setQueryData(key, 'cached')
   client.setQueryData(queryKeys.libraries.dirs('lib-a'), dirs)
   client.setQueryData(queryKeys.libraries.memberTree('lib-a', 'folder-a'), tree)
+  client.setQueryData(queryKeys.libraries.intake('lib-a', 1), { pending: 0, attention: 0, items: [] })
 }
 
 function seedWorksetDomain(client: ReturnType<typeof createTestQueryClient>) {
@@ -104,6 +105,8 @@ describe('syncAfterScan terminal cache matrix', () => {
     // Inactive derived entries are dropped…
     expect(client.getQueryData(foldersKey)).toBeUndefined()
     expect(client.getQueryData(treeKey)).toBeUndefined()
+    // …including the Intake Ledger a merge may have enrolled copies into…
+    expect(client.getQueryData(queryKeys.libraries.intake('lib-a', 1))).toBeUndefined()
     // …the library list is invalidated for metadata refresh…
     expect(client.getQueryState(queryKeys.libraries.list())?.isInvalidated).toBe(true)
     // …and workset validation caches are conservatively dropped (stale is
@@ -147,6 +150,7 @@ describe('syncAfterScan terminal cache matrix', () => {
 
     expect(client.getQueryData(foldersKey)).toEqual(dirs)
     expect(client.getQueryData(treeKey)).toEqual(tree)
+    expect(client.getQueryData(queryKeys.libraries.intake('lib-a', 1))).toBeDefined()
     expect(client.getQueryState(queryKeys.libraries.list())?.isInvalidated).toBe(true)
     // Nothing was committed: the workset domain keeps its caches.
     expect(feedUntouched(client)).toBe(true)

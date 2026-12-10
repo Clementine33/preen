@@ -6,6 +6,7 @@ import "time"
 // use cases below call, no per-table repository and no read the library does
 // not make. The SQLite adapter satisfies it with its one concrete Repository.
 type Store interface {
+	LedgerStore
 	// CreateLibrary atomically checks disjoint root ownership and inserts a library.
 	CreateLibrary(name, rootPath string) (*Library, error)
 	// ListLibraries returns every library, newest first.

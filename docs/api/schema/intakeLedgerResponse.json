@@ -1,0 +1,78 @@
+{
+  "$defs": {
+    "intakeLedgerItemResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "copy_id": {
+          "type": "string"
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rel_path": {
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "updated_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "work_code": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "copy_id",
+        "work_code",
+        "rel_path",
+        "step",
+        "reason_code",
+        "updated_at"
+      ],
+      "type": "object"
+    },
+    "intakeLedgerResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "attention": {
+          "type": "integer"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/intakeLedgerItemResponse"
+          },
+          "type": "array"
+        },
+        "pending": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pending",
+        "attention",
+        "items"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "intakeLedgerResponse.json",
+  "$ref": "#/$defs/intakeLedgerResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "intakeLedgerResponse"
+}

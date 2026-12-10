@@ -23,6 +23,8 @@ async function refreshLibraryDerived(queryClient: QueryClient, libraryId: string
   await Promise.all([
     refreshOrRemoveQueries(queryClient, queryKeys.libraries.dirs(libraryId)),
     refreshOrRemoveQueries(queryClient, queryKeys.libraries.memberTreesPrefix(libraryId)),
+    // A merge enrolls new copies into the Intake Ledger in its own transaction.
+    refreshOrRemoveQueries(queryClient, queryKeys.libraries.intakePrefix(libraryId)),
   ])
 }
 

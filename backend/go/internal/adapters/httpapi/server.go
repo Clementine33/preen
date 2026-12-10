@@ -92,6 +92,7 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/libraries/{id}/dirs", protect(http.HandlerFunc(s.listLibraryDirs)))
 	mux.Handle("GET /api/v1/libraries/{id}/tree", protect(http.HandlerFunc(s.getMemberTree)))
 	mux.Handle("POST /api/v1/libraries/{id}/tree/refresh", protect(http.HandlerFunc(s.refreshMemberTree)))
+	s.intakeRoutes(mux, protect)
 	// Direct file management: the second, explicitly non-plan write path.
 	mux.Handle("POST /api/v1/libraries/{id}/file-operations", protect(http.HandlerFunc(s.applyFileOperation)))
 	// The current processing record of one (library, operation): at most one

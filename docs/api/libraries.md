@@ -83,7 +83,7 @@ direct-file-management slot, so it does not interleave with file management
 processing record**: the record, its members, operations, drafts, plans and
 execution results become inaccessible in the same transaction, so no orphaned
 record survives its library. Their stored payload is then removed in background
-batches. The stored inventory and copy bindings of the library root are removed
+batches. The stored inventory, copy bindings and [Intake Ledger](intake.md) rows of the library root are removed
 synchronously. Retirement cancels pending and running cover demands under the
 cover publication guard, so a cover publishes before deletion commits or is
 blocked at the final demand check. Media files, published covers

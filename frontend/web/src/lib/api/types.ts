@@ -1,4 +1,4 @@
-import type { ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, FileOperationInput, FileOperationResult, GenerationEvent, GenerationView, HealthResponse, Library, LibraryDir, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, MetadataDraftDocument, Operation, OperationDraftDocument, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkResponse, RenameDraftDocument, RevisionDetailResponse, ScanEvent, StartExecutionResponse, StartGenerationResponse, TagFacets, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorkUserData, WorkUserTag } from './views'
+import type { ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, FileOperationInput, FileOperationResult, GenerationEvent, GenerationView, HealthResponse, IntakeIgnoreResult, IntakeLedger, Library, LibraryDir, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, MetadataDraftDocument, Operation, OperationDraftDocument, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkResponse, RenameDraftDocument, RevisionDetailResponse, ScanEvent, StartExecutionResponse, StartGenerationResponse, TagFacets, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorkUserData, WorkUserTag } from './views'
 
 import type { WireSchemas } from './wire.gen'
 
@@ -17,6 +17,9 @@ export type StorageClass = WireSchemas['libraryResponse']['storage_class']
 export type FileOperation = WireSchemas['fileOperationResponse']['operation']
 
 export type FileItemStatus = WireSchemas['fileOperationItemResponse']['status']
+
+/** The two states the Intake Ledger stores; a finished or ignored copy has no row. */
+export type IntakeState = 'pending' | 'attention'
 
 export type ScanMode = NonNullable<WireSchemas['scanRequest']['mode']>
 
@@ -221,6 +224,9 @@ export interface ApiClientContract {
   scanLibrary: (id: string, signal: AbortSignal, rootPath?: string, mode?: ScanMode) => AsyncIterable<ScanEvent>
   streamMediaFactsEvents: (signal: AbortSignal) => AsyncIterable<MediaFactsEvent>
   listDirs: (libraryId: string, signal?: AbortSignal) => Promise<LibraryDir[]>
+  getIntakeLedger: (libraryId: string, page: { limit: number, page: number }, signal?: AbortSignal) => Promise<IntakeLedger>
+  ignoreIntakeCopy: (libraryId: string, copyId: string) => Promise<void>
+  ignoreIntakeState: (libraryId: string, state: IntakeState) => Promise<IntakeIgnoreResult>
   getMemberTree: (libraryId: string, folderRelPath: string, signal?: AbortSignal) => Promise<MemberTreeResponse>
   refreshMemberTree: (libraryId: string, folderRelPath: string) => Promise<MemberTreeResponse>
   applyFileOperation: (

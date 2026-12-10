@@ -1,0 +1,154 @@
+<script setup lang="ts">
+import type { IntakeState, Library } from '@/lib/api/types'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { computed, ref, watch } from 'vue'
+import { Button } from '@/components/ui/button'
+import Modal from '@/components/ui/modal/Modal.vue'
+import { useToast } from '@/composables/use-toast'
+import { useApiClient } from '@/lib/api/client'
+import { ignoreIntakeMutationOptions, INTAKE_PAGE_SIZE, intakeQueryOptions } from '@/queries/libraries'
+
+/**
+ * The 入库整理 card of one library's overview (ADR 0021): how many copies the
+ * intake is still holding (pending) or has stopped on (attention), the paged
+ * attention list, and ignoring. Ignoring deletes ledger rows; nothing here
+ * runs an intake step.
+ *
+ * It is hidden while the ledger is empty and both switches are off, so a
+ * library that never used intake shows nothing.
+ */
+const props = defineProps<{ library: Library }>()
+
+const STEP_TEXT: Record<string, string> = { metadata_refresh: '刮削', rename: '重命名' }
+
+const api = useApiClient()
+const queryClient = useQueryClient()
+const toast = useToast()
+
+const page = ref(1)
+const query = useQuery(() => intakeQueryOptions(api, props.library.id, page.value))
+const ledger = computed(() => query.data.value)
+const pending = computed(() => ledger.value?.pending ?? 0)
+const attention = computed(() => ledger.value?.attention ?? 0)
+const pageCount = computed(() => Math.max(1, Math.ceil(attention.value / INTAKE_PAGE_SIZE)))
+const switchesOn = computed(() => props.library.intake_metadata_refresh || props.library.intake_rename)
+const visible = computed(() => switchesOn.value || pending.value + attention.value > 0)
+
+// Another library, or ignoring the last rows of the final page, must not strand the list past its end.
+watch(() => props.library.id, () => { page.value = 1 })
+watch([page, pageCount], () => {
+  if (page.value > pageCount.value)
+    page.value = pageCount.value
+})
+
+const ignore = useMutation(() => ignoreIntakeMutationOptions(api, queryClient, props.library.id))
+const confirming = ref<IntakeState | null>(null)
+
+async function run(target: { copyId: string } | { state: IntakeState }) {
+  try {
+    await ignore.mutateAsync(target)
+  }
+  catch (error) {
+    toast.error(error, '忽略失败')
+  }
+  finally {
+    confirming.value = null
+  }
+}
+</script>
+
+<template>
+  <section
+    v-if="visible"
+    class="mt-4 rounded-lg border border-border bg-card p-3"
+    data-testid="intake-card"
+  >
+    <div class="flex flex-wrap items-center gap-2">
+      <h2 class="text-xs font-semibold text-[var(--text-secondary)]">入库整理</h2>
+      <span class="text-xs text-[var(--text-muted)]" data-testid="intake-counts">
+        待处理 {{ pending }} · 需注意 {{ attention }}
+      </span>
+      <div class="ml-auto flex items-center gap-1">
+        <Button
+          size="xs"
+          variant="outline"
+          data-testid="intake-ignore-attention"
+          :disabled="attention === 0 || ignore.isPending.value"
+          @click="confirming = 'attention'"
+        >
+          忽略全部需注意
+        </Button>
+        <Button
+          size="xs"
+          variant="outline"
+          data-testid="intake-ignore-pending"
+          :disabled="pending === 0 || ignore.isPending.value"
+          @click="confirming = 'pending'"
+        >
+          忽略全部待处理
+        </Button>
+      </div>
+    </div>
+
+    <p v-if="query.isError.value" class="mt-2 text-xs text-destructive" role="alert">
+      读取入库整理状态失败
+    </p>
+    <ul v-if="attention > 0" class="mt-2 divide-y divide-border" data-testid="intake-attention-list">
+      <li
+        v-for="item in ledger?.items ?? []"
+        :key="item.copy_id"
+        class="flex items-center gap-2 py-1.5 text-xs"
+        data-testid="intake-attention-row"
+      >
+        <span class="min-w-0 flex-1 truncate" :title="item.rel_path">{{ item.rel_path }}</span>
+        <span class="shrink-0 text-[var(--text-secondary)]">
+          {{ item.step ? (STEP_TEXT[item.step] ?? item.step) : '—' }}
+        </span>
+        <span v-if="item.reason_code" class="shrink-0 font-mono text-[var(--text-muted)]">{{ item.reason_code }}</span>
+        <Button
+          size="xs"
+          variant="ghost"
+          data-testid="intake-ignore-one"
+          :disabled="ignore.isPending.value"
+          @click="run({ copyId: item.copy_id })"
+        >
+          忽略
+        </Button>
+      </li>
+    </ul>
+    <p v-else class="mt-2 text-xs text-[var(--text-muted)]" data-testid="intake-no-attention">
+      没有需要注意的副本。
+    </p>
+
+    <div v-if="pageCount > 1" class="mt-2 flex items-center justify-end gap-2 text-xs">
+      <Button size="xs" variant="ghost" data-testid="intake-prev" :disabled="page <= 1" @click="page--">
+        上一页
+      </Button>
+      <span class="text-[var(--text-muted)]" data-testid="intake-page">{{ page }} / {{ pageCount }}</span>
+      <Button size="xs" variant="ghost" data-testid="intake-next" :disabled="page >= pageCount" @click="page++">
+        下一页
+      </Button>
+    </div>
+  </section>
+
+  <Modal
+    :open="confirming !== null"
+    :title="confirming === 'pending' ? '忽略全部待处理？' : '忽略全部需注意？'"
+    @update:open="confirming = null"
+  >
+    <p class="text-xs">
+      {{ confirming === 'pending' ? pending : attention }} 个副本将从入库整理中移除，之后不再自动处理。文件本身不会被修改。
+    </p>
+    <div class="flex justify-end gap-2">
+      <Button variant="ghost" size="sm" @click="confirming = null">取消</Button>
+      <Button
+        size="sm"
+        data-testid="intake-confirm-ignore"
+        :disabled="ignore.isPending.value"
+        @click="confirming && run({ state: confirming })"
+      >
+        忽略
+      </Button>
+    </div>
+  </Modal>
+</template>

@@ -5,11 +5,12 @@ import type {
   FileOperation,
   FileOperationItem,
   FileOperationResult,
+  IntakeState,
   Library,
   MemberTreeResponse,
   UpdateLibraryInput,
 } from '@/lib/api/types'
-import { useQuery } from '@tanstack/vue-query'
+import { keepPreviousData, useQuery } from '@tanstack/vue-query'
 import { computed, watchEffect } from 'vue'
 import { useApiClient } from '@/lib/api/client'
 import { useLibraryUiStore } from '@/stores/library-ui'
@@ -45,6 +46,47 @@ export function dirsQueryOptions(
         throw new Error('dirs query requires a library')
       return api.listDirs(libraryId, signal)
     },
+  }
+}
+
+/** Intake Ledger page size: the attention list pages by this many copies. */
+export const INTAKE_PAGE_SIZE = 20
+
+/** The Intake Ledger of one library: counts plus one attention page. */
+export function intakeQueryOptions(
+  api: ApiClientContract,
+  libraryId: string | null,
+  page: number,
+) {
+  return {
+    queryKey: queryKeys.libraries.intake(libraryId ?? '', page),
+    enabled: Boolean(libraryId),
+    placeholderData: keepPreviousData,
+    queryFn: ({ signal }: { signal?: AbortSignal }) => {
+      if (!libraryId)
+        throw new Error('intake query requires a library')
+      return api.getIntakeLedger(libraryId, { limit: INTAKE_PAGE_SIZE, page }, signal)
+    },
+  }
+}
+
+/**
+ * Ignoring one copy or a whole state deletes ledger rows, so every cached page
+ * (counts included) is refreshed.
+ */
+export function ignoreIntakeMutationOptions(
+  api: ApiClientContract,
+  queryClient: QueryClient,
+  libraryId: string,
+) {
+  return {
+    mutationFn: async (target: { copyId: string } | { state: IntakeState }) => {
+      if ('copyId' in target)
+        await api.ignoreIntakeCopy(libraryId, target.copyId)
+      else
+        await api.ignoreIntakeState(libraryId, target.state)
+    },
+    onSuccess: () => refreshOrRemoveQueries(queryClient, queryKeys.libraries.intakePrefix(libraryId)),
   }
 }
 

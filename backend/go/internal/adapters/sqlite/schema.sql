@@ -602,6 +602,19 @@ CREATE TABLE work_copies (
 ) STRICT;
 CREATE INDEX idx_work_copies_work ON work_copies(work_id);
 
+-- Intake Ledger (ADR 0021): the copies an intake run has not finished, keyed by
+-- copy id so a rename keeps the row and an unbind or library deletion removes
+-- it. Only unfinished states are stored; finished and ignored copies leave no row.
+CREATE TABLE intake_ledger (
+    copy_id TEXT PRIMARY KEY REFERENCES work_copies(id) ON DELETE CASCADE,
+    library_id TEXT NOT NULL REFERENCES libraries(id) ON DELETE CASCADE,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'attention')),
+    step TEXT,
+    reason_code TEXT,
+    updated_at TEXT NOT NULL
+) STRICT;
+CREATE INDEX idx_intake_ledger_library ON intake_ledger(library_id, state);
+
 -- The single user's data about a work. No row is inserted up front: a missing
 -- row reads as unrated with an empty note. Favorites is collection membership.
 CREATE TABLE work_user_data (

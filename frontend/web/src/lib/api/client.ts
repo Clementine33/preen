@@ -1,6 +1,6 @@
 import type { InjectionKey } from 'vue'
 import type { HttpContract, HttpResult, SSEContract, SSEViews, WireBody } from './contracts'
-import type { AnyDraftDocument, ApiClientContract, ApiConfig, ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupCategory, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CollectionWindow, ContentFileRef, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, ExecutionViewMode, FileOperationInput, FileOperationResult, GenerationEvent, GenerationView, HealthResponse, Library, LibraryDir, ListWorksetsParams, ListWorksParams, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, Operation, OperationType, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkParams, RandomWorkResponse, RevisionDetailResponse, ScanEvent, ScanMode, StartExecutionResponse, StartGenerationResponse, TagFacets, TaskSettings, TaskSettingsMap, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkFacetKind, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorksScope, WorkUserData, WorkUserTag } from './types'
+import type { AnyDraftDocument, ApiClientContract, ApiConfig, ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupCategory, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CollectionWindow, ContentFileRef, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, ExecutionViewMode, FileOperationInput, FileOperationResult, GenerationEvent, GenerationView, HealthResponse, IntakeIgnoreResult, IntakeLedger, IntakeState, Library, LibraryDir, ListWorksetsParams, ListWorksParams, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, Operation, OperationType, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkParams, RandomWorkResponse, RevisionDetailResponse, ScanEvent, ScanMode, StartExecutionResponse, StartGenerationResponse, TagFacets, TaskSettings, TaskSettingsMap, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkFacetKind, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorksScope, WorkUserData, WorkUserTag } from './types'
 import type { WireSchemas } from './wire.gen'
 import { inject } from 'vue'
 import { executionContract, executionEventsContract, httpContracts, sseContracts, taskContract, taskEventsContract } from './contracts'
@@ -184,6 +184,26 @@ export class ApiClient implements ApiClientContract {
       ? httpContracts['GET /api/v1/libraries/{id}/dirs']
       : undefined), `/libraries/${encodeURIComponent(libraryId)}/dirs`, { signal })
     return result.dirs
+  }
+
+  /** The library's Intake Ledger: counts plus one page of attention copies. */
+  getIntakeLedger(libraryId: string, page: { limit: number, page: number }, signal?: AbortSignal): Promise<IntakeLedger> {
+    return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')
+      ? httpContracts['GET /api/v1/libraries/{id}/intake']
+      : undefined), `/libraries/${encodeURIComponent(libraryId)}/intake?limit=${page.limit}&page=${page.page}`, { signal })
+  }
+
+  /** Ignoring is idempotent: a copy with no row answers like one that had it. */
+  ignoreIntakeCopy(libraryId: string, copyId: string): Promise<void> {
+    return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')
+      ? httpContracts['DELETE /api/v1/libraries/{id}/intake/copies/{copyId}']
+      : undefined), `/libraries/${encodeURIComponent(libraryId)}/intake/copies/${encodeURIComponent(copyId)}`, { method: 'DELETE' })
+  }
+
+  ignoreIntakeState(libraryId: string, state: IntakeState): Promise<IntakeIgnoreResult> {
+    return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')
+      ? httpContracts['DELETE /api/v1/libraries/{id}/intake/copies']
+      : undefined), `/libraries/${encodeURIComponent(libraryId)}/intake/copies?state=${state}`, { method: 'DELETE' })
   }
 
   /** The stored member tree: what the last scan recorded for this directory. */

@@ -29,6 +29,18 @@ const wireContracts = `{
         "204": "@empty"
       }
     },
+    "DELETE /api/v1/libraries/{id}/intake/copies": {
+      "request": "",
+      "responses": {
+        "200": "intakeIgnoreResponse"
+      }
+    },
+    "DELETE /api/v1/libraries/{id}/intake/copies/{copyId}": {
+      "request": "",
+      "responses": {
+        "204": "@empty"
+      }
+    },
     "DELETE /api/v1/session": {
       "request": "",
       "responses": {
@@ -105,6 +117,12 @@ const wireContracts = `{
       "request": "",
       "responses": {
         "200": "dirListResponse"
+      }
+    },
+    "GET /api/v1/libraries/{id}/intake": {
+      "request": "",
+      "responses": {
+        "200": "intakeLedgerResponse"
       }
     },
     "GET /api/v1/libraries/{id}/operations/{type}/current": {

@@ -4,6 +4,9 @@
 // inventory; this package owns the library row itself (ADR 0001;
 // ADR 0003).
 //
+// It also owns the per-library intake switches and the Intake Ledger's read
+// and ignore use cases (ADR 0021); the scan merge writes the ledger rows.
+//
 // Storage arrives as a consumer-defined port (Store) implemented by the SQLite
 // adapter; admission arrives as the process-wide gate, because a deletion
 // takes the same slot as direct file management (ADR 0002).

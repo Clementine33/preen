@@ -901,6 +901,9 @@ export interface WireSchemas {
   healthResponse: HealthResponse
   ignoredGroupResponse: IgnoredGroupResponse
   importResponse: ImportResponse
+  intakeIgnoreResponse: IntakeIgnoreResponse
+  intakeLedgerItemResponse: IntakeLedgerItemResponse
+  intakeLedgerResponse: IntakeLedgerResponse
   libraryCreateRequest: LibraryCreateRequest
   libraryListResponse: LibraryListResponse
   libraryPatchRequest: LibraryPatchRequest
@@ -3082,6 +3085,30 @@ export interface ImportResponse_WarningResponse {
   code: string
   message: string
   work_id?: string
+}
+export interface IntakeIgnoreResponse {
+  ignored: number
+}
+export interface IntakeLedgerItemResponse {
+  copy_id: string
+  reason_code: string | null
+  rel_path: string
+  step: string | null
+  updated_at: string
+  work_code: string
+}
+export interface IntakeLedgerResponse {
+  attention: number
+  items: IntakeLedgerResponse_IntakeLedgerItemResponse[]
+  pending: number
+}
+export interface IntakeLedgerResponse_IntakeLedgerItemResponse {
+  copy_id: string
+  reason_code: string | null
+  rel_path: string
+  step: string | null
+  updated_at: string
+  work_code: string
 }
 export interface LibraryCreateRequest {
   name?: string

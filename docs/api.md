@@ -18,6 +18,7 @@ All endpoint documents use the shared authentication, error and path conventions
 | --- | --- |
 | [Common conventions](api/common.md) | Startup handshake, auth, CORS, error envelope, paths, health and shutdown |
 | [Libraries, scans and file management](api/libraries.md) | Library CRUD, scan SSE, directories, member trees and direct file operations |
+| [Intake Ledger](api/intake.md) | Per-library intake counts, paged attention list and ignoring |
 | [Processing records and operations](api/worksets.md) | Current records, scope, versions, drafts, generation and operation routes |
 | [Rename and metadata refresh tasks](api/tasks.md) | Task payloads, rename proposals, metadata refresh and asynchronous copy covers |
 | [Operation execution](api/executions.md) | Execution guards, scope, results, SSE, cancellation and inventory sync |

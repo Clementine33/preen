@@ -186,6 +186,18 @@ it.each([
 })
 
 describe('workbench overview', () => {
+  it('shows the intake card only when the ledger has rows or a switch is on', async () => {
+    const hidden = await mountOverview()
+    expect(hidden.wrapper.find('[data-testid="intake-card"]').exists()).toBe(false)
+    hidden.wrapper.unmount()
+
+    const { wrapper, api } = await mountOverview({
+      getIntakeLedger: vi.fn().mockResolvedValue({ pending: 1, attention: 0, items: [] }),
+    })
+    expect(api.getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 1 }, expect.anything())
+    expect(wrapper.get('[data-testid="intake-counts"]').text()).toBe('待处理 1 · 需注意 0')
+  })
+
   it('lists what the scan saw, and offers no action until something is selected', async () => {
     const { wrapper, api } = await mountOverview()
 

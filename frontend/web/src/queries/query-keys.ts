@@ -16,6 +16,9 @@ export const queryKeys = {
     // One member tree, addressed by the member's directory identity: the
     // overview and the conversion entry derive the same identity for the same
     // directory, so they share this entry instead of reading the tree twice.
+    // The Intake Ledger card: counts plus one attention page, keyed by page.
+    intakePrefix: (libraryId: string) => ['libraries', 'intake', libraryId] as const,
+    intake: (libraryId: string, page: number) => ['libraries', 'intake', libraryId, page] as const,
     memberTreesPrefix: (libraryId: string) => ['libraries', 'member-trees', libraryId] as const,
     memberTreesAll: () => ['libraries', 'member-trees'] as const,
     memberTree: (libraryId: string, dirId: string) =>

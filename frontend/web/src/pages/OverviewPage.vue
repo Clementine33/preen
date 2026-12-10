@@ -12,6 +12,7 @@ import { useLibraryScan } from '@/composables/use-library-scan'
 import { useToast } from '@/composables/use-toast'
 import BatchPlanBar from '@/features/libraries/BatchPlanBar.vue'
 import DirList from '@/features/libraries/DirList.vue'
+import IntakeCard from '@/features/libraries/IntakeCard.vue'
 import ScanProgressBar from '@/features/libraries/ScanProgressBar.vue'
 import WorkbenchNav from '@/features/worksets/WorkbenchNav.vue'
 import { useApiClient } from '@/lib/api/client'
@@ -382,6 +383,8 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
                 <span>{{ dirPathOf.get(item.dir_id) ?? item.dir_id }}</span> — {{ SKIP_TEXT[item.reason] ?? item.reason }}
               </li>
             </ul>
+
+            <IntakeCard v-if="activeLibrary" :library="activeLibrary" />
 
             <!-- Members: every direct child directory. Selecting some is what a
                conversion scope is built from. -->

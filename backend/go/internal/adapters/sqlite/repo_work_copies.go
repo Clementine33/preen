@@ -158,13 +158,27 @@ func syncWorkCopies(tx *sql.Tx, libraryID, rootPath string) (bindingOutcome, err
 		}
 	}
 
+	return outcome, reconcileBindings(tx, libraryID, bound)
+}
+
+// reconcileBindings rewrites the library's bindings to bound and enrolls the new
+// copies. Enrollment judges them against the bindings as they were before the
+// merge, so the snapshot precedes unbindMissing (ADR 0021).
+func reconcileBindings(tx *sql.Tx, libraryID string, bound map[string]works.WorkCode) error {
+	snapshot, enabledAt, intakeOn, err := snapshotIntakeBindings(tx, libraryID)
+	if err != nil {
+		return err
+	}
 	if err := unbindMissing(tx, libraryID, bound); err != nil {
-		return outcome, err
+		return err
 	}
 	if err := bindDirectories(tx, libraryID, bound); err != nil {
-		return outcome, err
+		return err
 	}
-	return outcome, nil
+	if intakeOn {
+		return enrollIntakeCopies(tx, libraryID, enabledAt, snapshot)
+	}
+	return nil
 }
 
 // addExample records one unclear directory name, up to the report's cap.

@@ -436,6 +436,43 @@ describe('apiClient', () => {
   })
 })
 
+describe('intake ledger routes', () => {
+  it('reads one page and ignores one copy or a whole state', async () => {
+    const fetchMock = mockFetch(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'DELETE' && url.includes('/copies/'))
+        return new Response(null, { status: 204 })
+      return init?.method === 'DELETE'
+        ? okJson('intakeIgnoreResponse', { ignored: 3 })
+        : okJson('intakeLedgerResponse', {
+            pending: 1,
+            attention: 1,
+            items: [
+              {
+                copy_id: 'c-1',
+                work_code: 'RJ00000001',
+                rel_path: 'a b',
+                step: null,
+                reason_code: null,
+                updated_at: '2026-01-01T00:00:00Z',
+              },
+            ],
+          })
+    })
+    const client = createClient()
+
+    await expect(client.getIntakeLedger('lib-1', { limit: 20, page: 2 })).resolves.toMatchObject({ pending: 1, attention: 1 })
+    await expect(client.ignoreIntakeCopy('lib-1', 'c/1')).resolves.toBeUndefined()
+    await expect(client.ignoreIntakeState('lib-1', 'pending')).resolves.toEqual({ ignored: 3 })
+
+    expect(fetchMock.mock.calls.map(([url, init]) => `${init?.method} ${url}`)).toEqual([
+      'GET http://example.test/api/v1/libraries/lib-1/intake?limit=20&page=2',
+      'DELETE http://example.test/api/v1/libraries/lib-1/intake/copies/c%2F1',
+      'DELETE http://example.test/api/v1/libraries/lib-1/intake/copies?state=pending',
+    ])
+  })
+})
+
 describe('work content routes', () => {
   const ref = { rj: 'RJ01000001', copyId: 'c-1', relPath: '表紙/cover main.jpg' }
 

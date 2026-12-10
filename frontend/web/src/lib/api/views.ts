@@ -19,6 +19,12 @@ export type UpdateLibraryInput = WireSchemas['libraryPatchRequest']
 
 export type LibraryDir = WireSchemas['dirResponse']
 
+export type IntakeLedger = WireSchemas['intakeLedgerResponse']
+
+export type IntakeLedgerItem = WireSchemas['intakeLedgerItemResponse']
+
+export type IntakeIgnoreResult = WireSchemas['intakeIgnoreResponse']
+
 export type TreeNode = Refine<WireSchemas['memberTreeNodeResponse'], { children?: TreeNode[] }>
 
 export type MemberTreeResponse = WireSchemas['treeResponse']

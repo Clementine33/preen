@@ -1,0 +1,20 @@
+{
+  "$defs": {
+    "intakeIgnoreResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "ignored": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ignored"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "intakeIgnoreResponse.json",
+  "$ref": "#/$defs/intakeIgnoreResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "intakeIgnoreResponse"
+}

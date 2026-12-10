@@ -3,7 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { apiClientKey } from '@/lib/api/client'
+import { apiClientKey, ApiError } from '@/lib/api/client'
 import { desktopAdapterKey } from '@/lib/desktop/desktop-adapter'
 import { apiStub } from '@/test/api-stub'
 import { installTestQueryPlugin } from '@/test/query-client'
@@ -139,5 +139,31 @@ describe('worksets page: Default Library', () => {
 
     expect(document.body.textContent).toContain('添加媒体库')
     expect(document.querySelector('[data-testid="library-default"]')).toBeNull()
+  })
+})
+
+describe('worksets page: intake switches', () => {
+  it('sends the switch and shows the refusal in the dialog, keeping it open', async () => {
+    const updateLibrary = vi.fn().mockRejectedValue(
+      new ApiError(409, 'INTAKE_REQUIRES_SUCCESSFUL_SCAN', 'intake requires the last scan to have succeeded'),
+    )
+    const wrapper = await mountPage(apiStub({
+      listLibraries: vi.fn().mockResolvedValue([
+        library('lib-a', 'Archive'),
+      ]),
+      updateLibrary,
+    }))
+    await wrapper.get('[data-testid="edit-lib-a"]').trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLInputElement>('[data-testid="library-intake-rename"]')!.click()
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+
+    expect(updateLibrary).toHaveBeenCalledWith('lib-a', expect.objectContaining({
+      intake_metadata_refresh: false,
+      intake_rename: true,
+    }))
+    expect(document.querySelector('[data-testid="library-error"]')!.textContent).toContain('最近一次扫描未成功')
+    expect(document.querySelector('form')).not.toBeNull()
   })
 })

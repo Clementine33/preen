@@ -26,6 +26,7 @@ type Library struct {
 	LastScanAt     *time.Time
 	LastScanStatus string
 	LastScanError  string
+	Intake         Intake
 }
 
 // Service applies the library use cases.

@@ -11,6 +11,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/librarypath"
+	"github.com/Clementine33/preen/backend/internal/works"
 )
 
 // ==================== Types ====================
@@ -63,7 +64,8 @@ func (r *Repository) CreateLibrary(name, rootPath string) (*library.Library, err
 // ListLibraries returns all libraries ordered by created_at (newest first).
 func (r *Repository) ListLibraries() ([]*library.Library, error) {
 	rows, err := r.db.Query(`
-		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class
+		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class,
+		       intake_metadata_refresh, intake_rename, intake_enabled_at
 		FROM libraries ORDER BY created_at DESC
 	`)
 	if err != nil {
@@ -88,7 +90,8 @@ func (r *Repository) ListLibraries() ([]*library.Library, error) {
 // GetLibrary retrieves a library by id.
 func (r *Repository) GetLibrary(id string) (*library.Library, error) {
 	row := r.db.QueryRow(`
-		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class
+		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class,
+		       intake_metadata_refresh, intake_rename, intake_enabled_at
 		FROM libraries WHERE id = ?
 	`, id)
 	lib, err := scanLibrary(row)
@@ -125,6 +128,29 @@ func (r *Repository) UpdateLibrary(
 		return nil, library.ErrLibraryNotFound
 	}
 	return r.GetLibrary(id)
+}
+
+// UpdateLibraryIntake stores the intake switches. enabled_at is written in
+// works.TimestampFormat so it compares as text with work_copies.created_at; the
+// library row's own RFC3339Nano timestamps do not.
+func (r *Repository) UpdateLibraryIntake(id string, in library.Intake) error {
+	var at any
+	if in.EnabledAt != nil {
+		at = formatWorksTimestamp(*in.EnabledAt)
+	}
+	res, err := r.db.Exec(
+		`UPDATE libraries SET intake_metadata_refresh = ?, intake_rename = ?, intake_enabled_at = ? WHERE id = ?`,
+		in.MetadataRefresh, in.Rename, at, id,
+	)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return library.ErrLibraryNotFound
+	}
+	return nil
 }
 
 // DeleteLibrary removes a library and retires its current record atomically.
@@ -235,7 +261,7 @@ func (r *Repository) UpdateLibraryScanState(id, status, errMsg string, finishedA
 func scanLibrary(row interface{ Scan(...any) error }) (*library.Library, error) {
 	var l library.Library
 	var createdAtStr, updatedAtStr string
-	var lastScanAt sql.NullString
+	var lastScanAt, intakeAt sql.NullString
 	if err := row.Scan(
 		&l.ID,
 		&l.Name,
@@ -246,6 +272,9 @@ func scanLibrary(row interface{ Scan(...any) error }) (*library.Library, error) 
 		&l.LastScanStatus,
 		&l.LastScanError,
 		&l.StorageClass,
+		&l.Intake.MetadataRefresh,
+		&l.Intake.Rename,
+		&intakeAt,
 	); err != nil {
 		return nil, err
 	}
@@ -254,6 +283,11 @@ func scanLibrary(row interface{ Scan(...any) error }) (*library.Library, error) 
 	if lastScanAt.Valid && lastScanAt.String != "" {
 		t := parseTimestamp(lastScanAt.String)
 		l.LastScanAt = &t
+	}
+	if intakeAt.Valid {
+		if t, err := time.Parse(works.TimestampFormat, intakeAt.String); err == nil {
+			l.Intake.EnabledAt = &t
+		}
 	}
 	return &l, nil
 }

@@ -3,6 +3,26 @@
     "libraryPatchRequest": {
       "additionalProperties": false,
       "properties": {
+        "intake_metadata_refresh": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intake_rename": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "name": {
           "anyOf": [
             {

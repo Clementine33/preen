@@ -110,9 +110,19 @@ func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 		storageClass = &value
 	}
-	updated, err := s.deps.Library.Patch(r.PathValue("id"), req.Name, storageClass)
+	// Intake first: a refusal must not leave the name or storage class edited.
+	var err error
+	if req.IntakeMetadataRefresh != nil || req.IntakeRename != nil {
+		err = s.deps.Library.SetIntake(r.PathValue("id"), req.IntakeMetadataRefresh, req.IntakeRename)
+	}
+	var updated *library.Library
+	if err == nil {
+		updated, err = s.deps.Library.Patch(r.PathValue("id"), req.Name, storageClass)
+	}
 	if err != nil {
 		switch {
+		case errors.Is(err, library.ErrIntakeRequiresSuccessfulScan):
+			writeError(w, http.StatusConflict, "INTAKE_REQUIRES_SUCCESSFUL_SCAN", err.Error())
 		case errors.Is(err, library.ErrInvalidStorageClass):
 			writeError(w, http.StatusBadRequest, "INVALID_STORAGE_CLASS", err.Error())
 		case errors.Is(err, library.ErrLibraryNotFound):

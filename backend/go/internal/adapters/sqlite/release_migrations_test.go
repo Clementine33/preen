@@ -240,7 +240,7 @@ func TestFailedInitialMigrationCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if version := migrationVersion(t, repo.DB()); version != 8 {
+	if version := migrationVersion(t, repo.DB()); version != 9 {
 		t.Fatalf("initial retry version = %d", version)
 	}
 }

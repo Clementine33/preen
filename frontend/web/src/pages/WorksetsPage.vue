@@ -60,6 +60,13 @@ const pageError = computed(() => {
   return null
 })
 
+// The dialog states the reason in the product's language for the refusal it can cause itself.
+const dialogError = computed(() =>
+  pageError.value?.code === 'INTAKE_REQUIRES_SUCCESSFUL_SCAN'
+    ? '最近一次扫描未成功（或从未扫描），暂不能开启入库整理；请先成功扫描一次。'
+    : pageError.value?.message,
+)
+
 function openAdd() {
   editing.value = false
   managerOpen.value = true
@@ -72,7 +79,12 @@ function openEdit(libraryId: string) {
 }
 
 async function saveLibrary(
-  { storage_class, is_default, ...input }: CreateLibraryInput & { storage_class: StorageClass, is_default?: boolean },
+  { storage_class, is_default, intake_metadata_refresh, intake_rename, ...input }: CreateLibraryInput & {
+    storage_class: StorageClass
+    is_default?: boolean
+    intake_metadata_refresh?: boolean
+    intake_rename?: boolean
+  },
 ) {
   saving.value = true
   try {
@@ -80,7 +92,12 @@ async function saveLibrary(
       const id = editingLibrary.value.id
       await updateMutation.mutateAsync({
         id,
-        input: { name: input.name, storage_class },
+        input: {
+          name: input.name,
+          storage_class,
+          intake_metadata_refresh,
+          intake_rename,
+        },
       })
       if (is_default !== undefined && is_default !== (defaultLibraryId.value === id))
         await setDefault.mutateAsync(is_default ? id : null)
@@ -227,6 +244,7 @@ async function retryPage() {
       :library="editingLibrary"
       :is-default="editingLibrary?.id === defaultLibraryId"
       :saving="saving"
+      :error="dialogError"
       @close="managerOpen = false"
       @save="saveLibrary"
       @remove="removeLibrary"

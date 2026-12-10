@@ -13,6 +13,9 @@ const library: Library = {
   last_scan_at: null,
   last_scan_status: '',
   last_scan_error: '',
+  intake_metadata_refresh: false,
+  intake_rename: false,
+  intake_enabled_at: null,
   storage_class: 'ssd',
 }
 
@@ -36,7 +39,7 @@ function globalFor(extra: object = {}) {
 afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
 
-async function attach(props: { open: boolean, library?: Library, isDefault?: boolean }, extra: object = {}) {
+async function attach(props: { open: boolean, library?: Library, isDefault?: boolean, error?: string | null }, extra: object = {}) {
   const wrapper = mount(LibraryManager, {
     props,
     global: globalFor(extra),
@@ -62,6 +65,8 @@ describe('libraryManager storage class', () => {
           root_path: '/m/a',
           storage_class: 'hdd',
           is_default: false,
+          intake_metadata_refresh: false,
+          intake_rename: false,
         },
       ],
     ])
@@ -117,6 +122,8 @@ describe('libraryManager default library', () => {
           root_path: '/m/a',
           storage_class: 'ssd',
           is_default: false,
+          intake_metadata_refresh: false,
+          intake_rename: false,
         },
       ],
     ])
@@ -133,5 +140,44 @@ describe('libraryManager default library', () => {
     document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
     expect(wrapper.emitted('save')![0]![0]).not.toHaveProperty('is_default')
+  })
+})
+
+describe('libraryManager intake switches', () => {
+  const metadataInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-intake-metadata"]')
+  const renameInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-intake-rename"]')
+
+  it('shows both switches off by default and saves the toggled one', async () => {
+    const wrapper = await attach({ open: true, library })
+    expect(document.body.textContent).toContain('入库整理')
+    expect(metadataInput()!.checked).toBe(false)
+    expect(renameInput()!.checked).toBe(false)
+
+    renameInput()!.click()
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({
+      intake_metadata_refresh: false,
+      intake_rename: true,
+    })
+  })
+
+  it('starts from the library\'s stored switches', async () => {
+    await attach({
+      open: true,
+      library: { ...library, intake_metadata_refresh: true },
+    })
+    expect(metadataInput()!.checked).toBe(true)
+    expect(renameInput()!.checked).toBe(false)
+  })
+
+  it('offers no switches for a library that does not exist yet', async () => {
+    await attach({ open: true })
+    expect(metadataInput()).toBeNull()
+  })
+
+  it('shows the server refusal inside the dialog', async () => {
+    await attach({ open: true, library, error: '入库整理需要最近一次扫描成功' })
+    expect(document.querySelector('[data-testid="library-error"]')!.textContent).toContain('最近一次扫描成功')
   })
 })

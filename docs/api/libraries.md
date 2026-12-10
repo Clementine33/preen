@@ -26,7 +26,7 @@ requires `root_path` to exist as a directory on the machine the backend runs on,
 otherwise 400 `LIBRARY_ROOT_INVALID`. Overlap and duplicate checks below stay
 lexical. The web client shows the root read-only once the library exists.
 New libraries default to `storage_class: "hdd"`. `PATCH` applies only the fields
-present (`name`, `storage_class` in [libraryPatchRequest](schema/libraryPatchRequest.json));
+present (`name`, `storage_class`, the intake switches in [libraryPatchRequest](schema/libraryPatchRequest.json));
 any other `storage_class` value (including `""` and `null`) returns
 400 `INVALID_STORAGE_CLASS`. An omitted value preserves the current setting,
 including when edits to different fields overlap. Renaming a library
@@ -36,6 +36,29 @@ media-facts batches keep their captured concurrency, and later work reads the
 new value. Queued execution sessions capture it when the worker starts processing
 them, before session preparation. Neither worker counts nor a second SSD library
 list are file configuration.
+
+### Intake switches
+
+`intake_metadata_refresh` (刮削) and `intake_rename` (重命名) are the library's
+Intake automation switches (ADR 0021); both default to `false`, and there is no
+conversion switch. `PATCH` accepts them as booleans next to `name` and
+`storage_class`; an omitted switch keeps its value. They only store
+configuration: this endpoint starts no run.
+
+`intake_enabled_at` is `null` while both switches are off. When the first switch
+turns on it records that moment; turning the second on later keeps the earlier
+time, and turning both off clears it back to `null`. Internally it is stored in
+the same fixed-width UTC form as `work_copies.created_at`
+(`works.TimestampFormat`), so later SQL compares the two as text.
+
+A request that turns a switch on (a switch going from `false` to `true`) is
+refused with 409 `INTAKE_REQUIRES_SUCCESSFUL_SCAN` unless the library's most
+recent scan completed (`last_scan_status` is `completed`); a library that was
+never scanned, or whose last scan failed or was cancelled, is refused. A refusal
+changes nothing, including any `name` or `storage_class` in the same request.
+Turning switches off is always allowed, and repeating a switch already on is not
+an enable. The switches are columns of the library row, so deleting the library
+deletes them.
 
 Library roots must be disjoint: neither configured root may be a strict
 ancestor of another. Creation returns 409

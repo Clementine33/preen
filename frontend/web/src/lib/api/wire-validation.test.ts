@@ -54,6 +54,9 @@ it('rejects a value outside a schema enum, so a new backend value cannot pass un
     last_scan_at: null,
     last_scan_status: '',
     last_scan_error: '',
+    intake_metadata_refresh: false,
+    intake_rename: false,
+    intake_enabled_at: null,
   }
   await expect(validateWire('libraryResponse', library)).resolves.toEqual(library)
   await expect(validateWire('libraryResponse', { ...library, storage_class: 'nvme' })).rejects.toBeInstanceOf(WireContractError)

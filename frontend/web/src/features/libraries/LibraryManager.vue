@@ -12,12 +12,20 @@ const props = defineProps<{
   /** Whether `library` is the Default Library now; the checkbox starts from it. */
   isDefault?: boolean
   saving?: boolean
+  /** The server's refusal of the last save (e.g. intake needs a successful scan), shown inside the dialog. */
+  error?: string | null
 }>()
 const emit = defineEmits<{
   close: []
   // `is_default` rides along only for an existing library: the Default Library
   // names one that exists, so a new library is set default by editing it.
-  save: [value: CreateLibraryInput & { storage_class: StorageClass, is_default?: boolean }]
+  // The intake switches ride along the same way: only an existing library has a scan to allow them.
+  save: [value: CreateLibraryInput & {
+    storage_class: StorageClass
+    is_default?: boolean
+    intake_metadata_refresh?: boolean
+    intake_rename?: boolean
+  }]
   remove: [id: string]
 }>()
 
@@ -26,6 +34,8 @@ const name = ref('')
 const rootPath = ref('')
 const ssd = ref(false)
 const makeDefault = ref(false)
+const intakeMetadata = ref(false)
+const intakeRename = ref(false)
 
 watch(
   () => [props.open, props.library] as const,
@@ -36,6 +46,8 @@ watch(
     rootPath.value = props.library?.root_path ?? ''
     ssd.value = props.library?.storage_class === 'ssd'
     makeDefault.value = props.isDefault ?? false
+    intakeMetadata.value = props.library?.intake_metadata_refresh ?? false
+    intakeRename.value = props.library?.intake_rename ?? false
   },
   { immediate: true },
 )
@@ -54,7 +66,11 @@ function submit() {
     root_path: rootPath.value,
     storage_class: ssd.value ? 'ssd' : 'hdd',
     ...(props.library
-      ? { is_default: makeDefault.value }
+      ? {
+          is_default: makeDefault.value,
+          intake_metadata_refresh: intakeMetadata.value,
+          intake_rename: intakeRename.value,
+        }
       : {}),
   })
 }
@@ -124,6 +140,25 @@ function submit() {
           <span class="block text-sm font-medium">设为默认媒体库</span>
         </span>
       </label>
+
+      <fieldset v-if="library" class="mt-4">
+        <legend class="text-sm font-medium">入库整理</legend>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          扫描发现新作品后自动执行所开启的步骤；需要最近一次扫描成功后才能开启。
+        </p>
+        <label class="mt-2 flex min-h-11 cursor-pointer items-start gap-3 rail:min-h-0">
+          <input v-model="intakeMetadata" type="checkbox" class="mt-0.5 size-4 shrink-0" data-testid="library-intake-metadata">
+          <span class="block text-sm font-medium">刮削</span>
+        </label>
+        <label class="flex min-h-11 cursor-pointer items-start gap-3 rail:min-h-0">
+          <input v-model="intakeRename" type="checkbox" class="mt-0.5 size-4 shrink-0" data-testid="library-intake-rename">
+          <span class="block text-sm font-medium">重命名</span>
+        </label>
+      </fieldset>
+
+      <p v-if="error" role="alert" class="mt-4 text-sm text-destructive" data-testid="library-error">
+        {{ error }}
+      </p>
 
       <div class="mt-6 flex flex-wrap items-center gap-2 border-t border-border pt-4">
         <Button

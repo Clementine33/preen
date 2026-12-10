@@ -133,6 +133,12 @@ type libraryResponse struct {
 	LastScanAt     *time.Time `json:"last_scan_at"`
 	LastScanStatus string     `json:"last_scan_status"`
 	LastScanError  string     `json:"last_scan_error"`
+	// IntakeMetadataRefresh and IntakeRename are the per-library intake
+	// switches (入库整理 刮削 / 重命名), off by default. IntakeEnabledAt is null
+	// while both are off, else when the first one turned on.
+	IntakeMetadataRefresh bool       `json:"intake_metadata_refresh"`
+	IntakeRename          bool       `json:"intake_rename"`
+	IntakeEnabledAt       *time.Time `json:"intake_enabled_at"`
 }
 
 func toLibraryResponse(l *library.Library) libraryResponse {
@@ -146,6 +152,10 @@ func toLibraryResponse(l *library.Library) libraryResponse {
 		LastScanAt:     l.LastScanAt,
 		LastScanStatus: l.LastScanStatus,
 		LastScanError:  l.LastScanError,
+
+		IntakeMetadataRefresh: l.Intake.MetadataRefresh,
+		IntakeRename:          l.Intake.Rename,
+		IntakeEnabledAt:       l.Intake.EnabledAt,
 	}
 }
 
@@ -160,4 +170,7 @@ type libraryCreateRequest struct {
 type libraryPatchRequest struct {
 	Name         *string         `json:"name"`
 	StorageClass json.RawMessage `json:"storage_class"`
+	// Omitted switches keep their value; turning one on needs a successful last scan.
+	IntakeMetadataRefresh *bool `json:"intake_metadata_refresh"`
+	IntakeRename          *bool `json:"intake_rename"`
 }

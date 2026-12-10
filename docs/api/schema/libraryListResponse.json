@@ -25,6 +25,23 @@
         "id": {
           "type": "string"
         },
+        "intake_enabled_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "intake_metadata_refresh": {
+          "type": "boolean"
+        },
+        "intake_rename": {
+          "type": "boolean"
+        },
         "last_scan_at": {
           "anyOf": [
             {
@@ -69,7 +86,10 @@
         "updated_at",
         "last_scan_at",
         "last_scan_status",
-        "last_scan_error"
+        "last_scan_error",
+        "intake_metadata_refresh",
+        "intake_rename",
+        "intake_enabled_at"
       ],
       "type": "object"
     }

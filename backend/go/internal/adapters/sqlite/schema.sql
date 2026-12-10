@@ -169,7 +169,10 @@ CREATE TABLE plan_member_conclusions (
     FOREIGN KEY (plan_id) REFERENCES plans(plan_id) ON DELETE CASCADE
 );
 
--- Libraries (web library views)
+-- Libraries (web library views). intake_* are the intake automation switches
+-- (ADR 0021): intake_enabled_at is NULL while both are off, else set when the first
+-- one turned on, in works.TimestampFormat so it compares as text with
+-- work_copies.created_at (unlike the RFC3339Nano columns above it).
 CREATE TABLE libraries (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL DEFAULT '',
@@ -180,7 +183,10 @@ CREATE TABLE libraries (
     last_scan_at TEXT,
     last_scan_status TEXT NOT NULL DEFAULT '',
     last_scan_error TEXT NOT NULL DEFAULT '',
-    storage_class TEXT NOT NULL DEFAULT 'hdd' CHECK (storage_class IN ('hdd', 'ssd'))
+    storage_class TEXT NOT NULL DEFAULT 'hdd' CHECK (storage_class IN ('hdd', 'ssd')),
+    intake_metadata_refresh INTEGER NOT NULL DEFAULT 0 CHECK (intake_metadata_refresh IN (0, 1)),
+    intake_rename INTEGER NOT NULL DEFAULT 0 CHECK (intake_rename IN (0, 1)),
+    intake_enabled_at TEXT
 );
 
 CREATE UNIQUE INDEX idx_libraries_root_path ON libraries(root_path);

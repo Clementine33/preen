@@ -3093,6 +3093,9 @@ export interface LibraryListResponse {
 export interface LibraryListResponse_LibraryResponse {
   created_at: string
   id: string
+  intake_enabled_at: string | null
+  intake_metadata_refresh: boolean
+  intake_rename: boolean
   last_scan_at: string | null
   last_scan_error: string
   last_scan_status: string
@@ -3102,6 +3105,8 @@ export interface LibraryListResponse_LibraryResponse {
   updated_at: string
 }
 export interface LibraryPatchRequest {
+  intake_metadata_refresh?: boolean | null
+  intake_rename?: boolean | null
   name?: string | null
   storage_class?: 'hdd' | 'ssd'
 }
@@ -3113,6 +3118,9 @@ export interface LibraryRefResponse {
 export interface LibraryResponse {
   created_at: string
   id: string
+  intake_enabled_at: string | null
+  intake_metadata_refresh: boolean
+  intake_rename: boolean
   last_scan_at: string | null
   last_scan_error: string
   last_scan_status: string

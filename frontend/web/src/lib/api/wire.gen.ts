@@ -905,6 +905,7 @@ export interface WireSchemas {
   intakeLedgerItemResponse: IntakeLedgerItemResponse
   intakeLedgerResponse: IntakeLedgerResponse
   intakeRunResponse: IntakeRunResponse
+  intakeWorksetRequest: IntakeWorksetRequest
   libraryCreateRequest: LibraryCreateRequest
   libraryListResponse: LibraryListResponse
   libraryPatchRequest: LibraryPatchRequest
@@ -3139,6 +3140,9 @@ export interface IntakeRunResponse {
   step: string | null
   total: number
   workset_id: string | null
+}
+export interface IntakeWorksetRequest {
+  expected_current_id?: string
 }
 export interface LibraryCreateRequest {
   name?: string

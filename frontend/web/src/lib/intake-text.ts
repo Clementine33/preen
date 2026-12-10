@@ -50,3 +50,18 @@ export function intakeProgressText(run: IntakeRun): string {
       : phase,
   ].filter(Boolean).join(' · ')
 }
+
+const LOAD_ERROR_TEXT: Record<string, string> = {
+  RECORD_BUSY: '当前工作集正在规划或执行，请等其结束后再载入',
+  RECORD_COVERS_PENDING: '当前工作集仍有封面在下载，请稍后再载入',
+  RECORD_REPLACED: '当前工作集已被替换，请确认后重试',
+  TOO_MANY_CANDIDATES: '需注意的副本超过工作集成员上限，请忽略部分副本或手动处理',
+  NO_ATTENTION_COPIES: '已经没有需要注意的副本',
+}
+
+/** Why loading the attention copies into the workset was refused; null for a code that has no special wording. */
+export function intakeLoadErrorText(code: string | null): string | null {
+  return code
+    ? (LOAD_ERROR_TEXT[code] ?? null)
+    : null
+}

@@ -21,6 +21,7 @@ import type {
 import { infiniteQueryOptions, queryOptions } from '@tanstack/vue-query'
 import { executionViewFor } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
+import { RENAME } from '@/lib/api/types'
 import { refreshOrRemoveQueries } from './cache-sync'
 import { queryKeys } from './query-keys'
 
@@ -139,23 +140,49 @@ export function createCurrentRecordMutationOptions(
   return {
     mutationFn: (input: { request: CreateRecordInput, idempotencyKey: string }) =>
       api.createCurrentRecord(libraryId, operation, input.request, input.idempotencyKey),
-    onSuccess: (result: CreateRecordResponse, input: { request: CreateRecordInput }) => {
-      queryClient.setQueryData(queryKeys.worksets.current(libraryId, operation), {
-        workset: result.workset,
-      })
-      const replaced = input.request.expected_current_id
-      if (replaced && replaced !== result.workset.workset_id) {
-        // The record that was replaced is gone: its detail, draft, sessions and
-        // plan are not stale, they no longer exist.
-        void refreshOrRemoveQueries(queryClient, queryKeys.worksets.detail(replaced))
-        void refreshOrRemoveQueries(queryClient, ['worksets', 'operation', replaced])
-        void refreshOrRemoveQueries(queryClient, ['worksets', 'draft', replaced])
-        void refreshOrRemoveQueries(queryClient, ['worksets', 'revisions', replaced])
-        void refreshOrRemoveQueries(queryClient, ['worksets', 'executions', replaced])
-      }
-      return result
-    },
+    onSuccess: (result: CreateRecordResponse, input: { request: CreateRecordInput }) =>
+      adoptCurrentRecord(queryClient, libraryId, operation, result, input.request.expected_current_id),
   }
+}
+
+/**
+ * Load the intake ledger's attention copies as the library's current record
+ * (ADR 0021): the server builds the selection from all attention rows and
+ * replaces the record the caller saw. Landing it follows the creation above.
+ */
+export function loadIntakeWorksetMutationOptions(
+  api: ApiClientContract,
+  queryClient: QueryClient,
+  libraryId: string,
+) {
+  return {
+    mutationFn: (input: { expectedCurrentId?: string, idempotencyKey: string }) =>
+      api.loadIntakeWorkset(libraryId, input.expectedCurrentId, input.idempotencyKey),
+    onSuccess: (result: CreateRecordResponse, input: { expectedCurrentId?: string }) =>
+      adoptCurrentRecord(queryClient, libraryId, RENAME, result, input.expectedCurrentId),
+  }
+}
+
+function adoptCurrentRecord(
+  queryClient: QueryClient,
+  libraryId: string,
+  operation: OperationType,
+  result: CreateRecordResponse,
+  replaced: string | undefined,
+) {
+  queryClient.setQueryData(queryKeys.worksets.current(libraryId, operation), {
+    workset: result.workset,
+  })
+  if (replaced && replaced !== result.workset.workset_id) {
+    // The record that was replaced is gone: its detail, draft, sessions and
+    // plan are not stale, they no longer exist.
+    void refreshOrRemoveQueries(queryClient, queryKeys.worksets.detail(replaced))
+    void refreshOrRemoveQueries(queryClient, ['worksets', 'operation', replaced])
+    void refreshOrRemoveQueries(queryClient, ['worksets', 'draft', replaced])
+    void refreshOrRemoveQueries(queryClient, ['worksets', 'revisions', replaced])
+    void refreshOrRemoveQueries(queryClient, ['worksets', 'executions', replaced])
+  }
+  return result
 }
 
 // Frozen plan summary with live member input facts. Revisit stale input even

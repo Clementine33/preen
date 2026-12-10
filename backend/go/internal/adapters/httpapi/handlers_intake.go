@@ -5,7 +5,9 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/Clementine33/preen/backend/internal/dirrename"
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/workset"
 )
 
 // intakeLedgerItemResponse is one attention copy of the Intake Ledger.
@@ -53,9 +55,18 @@ type intakeIgnoreResponse struct {
 	Ignored int `json:"ignored"`
 }
 
-// intakeRoutes registers one library's Intake Ledger: counts, attention rows and ignoring.
+// intakeWorksetRequest is the POST /api/v1/libraries/{id}/intake/workset
+// payload: the Workset the caller saw as current (absent when it saw none),
+// which turns a concurrent replace into a conflict instead of an overwrite.
+type intakeWorksetRequest struct {
+	ExpectedCurrentID string `json:"expected_current_id"`
+}
+
+// intakeRoutes registers one library's Intake Ledger: counts, attention rows,
+// ignoring and loading the attention copies into the Workset.
 func (s *Server) intakeRoutes(mux *http.ServeMux, protect func(http.Handler) http.Handler) {
 	mux.Handle("GET /api/v1/libraries/{id}/intake", protect(http.HandlerFunc(s.getIntakeLedger)))
+	mux.Handle("POST /api/v1/libraries/{id}/intake/workset", protect(http.HandlerFunc(s.postIntakeWorkset)))
 	mux.Handle("DELETE /api/v1/libraries/{id}/intake/copies", protect(http.HandlerFunc(s.ignoreIntakeState)))
 	mux.Handle("DELETE /api/v1/libraries/{id}/intake/copies/{copyId}", protect(http.HandlerFunc(s.ignoreIntakeCopy)))
 }
@@ -106,6 +117,72 @@ func (s *Server) getIntakeLedger(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, intakeLedgerResponse{
 		Pending: view.Counts.Pending, Attention: view.Counts.Attention, Items: items, Run: run,
+	})
+}
+
+// postIntakeWorkset replaces the library's current Workset with every attention
+// copy of the ledger, as a user replacement: the busy and replaced refusals and
+// the idempotency key are the shared creation route's (docs/api/intake.md).
+func (s *Server) postIntakeWorkset(w http.ResponseWriter, r *http.Request) {
+	svc, err := s.worksetService()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "workset service not configured")
+		return
+	}
+	var req intakeWorksetRequest
+	if decodeErr := decodeJSON(w, r, &req); decodeErr != nil {
+		writeDecodeError(w, decodeErr, "invalid intake workset payload")
+		return
+	}
+	lib, ok := s.library(w, r)
+	if !ok {
+		return
+	}
+	// One row past the member limit is enough to refuse; the count says how many exist.
+	view, err := s.deps.Library.IntakeLedger(lib.ID, workset.MaxMembers+1, 0)
+	if err != nil {
+		writeIntakeError(w, err, "failed to read intake ledger")
+		return
+	}
+	switch {
+	case view.Counts.Attention == 0:
+		writeError(w, http.StatusConflict, "NO_ATTENTION_COPIES", "the intake ledger has no attention copies")
+		return
+	case view.Counts.Attention > workset.MaxMembers:
+		writeError(w, http.StatusBadRequest, "TOO_MANY_CANDIDATES",
+			"the attention copies exceed the workset member limit; ignore some or process them by hand")
+		return
+	}
+	dirIDs := make([]string, 0, len(view.Entries))
+	for _, e := range view.Entries {
+		dirIDs = append(dirIDs, library.DirID(lib.ID, lib.RootPath, e.RelPath))
+	}
+	result, err := svc.CreateCurrentWorkset(r.Context(), workset.CreateCurrentRequest{
+		LibraryID:         lib.ID,
+		OperationType:     dirrename.Kind, // the batch is shared; the entry point only names a registered task
+		Selection:         workset.Selection{DirIDs: dirIDs},
+		ExpectedCurrentID: req.ExpectedCurrentID,
+		IdempotencyKey:    r.Header.Get("Idempotency-Key"),
+	})
+	if err != nil {
+		writeWorksetError(w, err)
+		return
+	}
+	skipped := make([]skippedFolderResponse, 0, len(result.Skipped))
+	for _, item := range result.Skipped {
+		skipped = append(skipped, skippedFolderResponse{DirID: item.DirID, Reason: item.Reason})
+	}
+	status := http.StatusCreated
+	if !result.Created {
+		status = http.StatusOK
+	}
+	writeJSON(w, status, recordCreateResponse{
+		Workset: toWorksetResponse(
+			result.Workset,
+		),
+		Created:  result.Created,
+		Recorded: result.Recorded,
+		Skipped:  skipped,
 	})
 }
 

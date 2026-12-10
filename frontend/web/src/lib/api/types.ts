@@ -227,6 +227,11 @@ export interface ApiClientContract {
   getIntakeLedger: (libraryId: string, page: { limit: number, page: number }, signal?: AbortSignal) => Promise<IntakeLedger>
   ignoreIntakeCopy: (libraryId: string, copyId: string) => Promise<void>
   ignoreIntakeState: (libraryId: string, state: IntakeState) => Promise<IntakeIgnoreResult>
+  loadIntakeWorkset: (
+    libraryId: string,
+    expectedCurrentId: string | undefined,
+    idempotencyKey: string,
+  ) => Promise<CreateRecordResponse>
   getMemberTree: (libraryId: string, folderRelPath: string, signal?: AbortSignal) => Promise<MemberTreeResponse>
   refreshMemberTree: (libraryId: string, folderRelPath: string) => Promise<MemberTreeResponse>
   applyFileOperation: (

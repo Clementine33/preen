@@ -2,7 +2,8 @@ import type { IntakeLedger, IntakeRun, Library } from '@/lib/api/types'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apiClientKey } from '@/lib/api/client'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { apiClientKey, ApiError } from '@/lib/api/client'
 import { apiStub } from '@/test/api-stub'
 import { installTestQueryPlugin } from '@/test/query-client'
 import IntakeCard from './IntakeCard.vue'
@@ -39,11 +40,20 @@ async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides
     getIntakeLedger: vi.fn().mockResolvedValue(ledger),
     ...overrides,
   } as never)
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: ['/', '/worksets/:libraryId/rename', '/worksets/:libraryId/metadata'].map((path, i) => ({
+      path,
+      name: ['home', 'rename', 'metadata-refresh'][i],
+      component: { template: '<div />' },
+    })),
+  })
   const wrapper = mount(IntakeCard, {
     props: { library: lib },
     attachTo: document.body,
     global: {
       plugins: [
+        router,
         createPinia(),
         installTestQueryPlugin(),
       ],
@@ -51,7 +61,7 @@ async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides
     },
   })
   await flushPromises()
-  return { wrapper, api }
+  return { wrapper, api, router }
 }
 
 afterEach(() => document.body.replaceChildren())
@@ -255,5 +265,140 @@ describe('intake card', () => {
       }),
     })
     expect(wrapper.get('[data-testid="intake-last-run"]').text()).toContain('通过 2 · 需注意 1 · 待重试 0')
+  })
+
+  describe('workset hand-off', () => {
+    const settled = (over: Partial<IntakeRun> = {}) => run({
+      result: 'succeeded',
+      phase: null,
+      workset_id: 'ws-run',
+      finished_at: '2026-01-01T00:00:01Z',
+      ...over,
+    })
+    const ledgerOf = (attention: number, runValue: IntakeRun | null) => ({
+      pending: 0,
+      attention,
+      items: attention > 0
+        ? [
+            item(1),
+          ]
+        : [],
+      run: runValue,
+    })
+    const current = (id: string | null) => ({
+      getCurrentRecord: vi.fn().mockResolvedValue({
+        workset: id
+          ? { workset_id: id }
+          : null,
+      }),
+    })
+    const shown = (wrapper: Awaited<ReturnType<typeof mountCard>>['wrapper']) => [
+      wrapper.find('[data-testid="intake-open-workset"]').exists(),
+      wrapper.find('[data-testid="intake-load-workset"]').exists(),
+    ]
+
+    it('offers to open the workset while it is the one the last run built', async () => {
+      const { wrapper, router } = await mountCard(ledgerOf(1, settled()), library, current('ws-run'))
+      expect(shown(wrapper)).toEqual([true, false])
+      await wrapper.get('[data-testid="intake-open-workset"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('rename')
+      expect(router.currentRoute.value.params.libraryId).toBe('lib-1')
+    })
+
+    it('opens the metadata page for a copy that stopped at the metadata step', async () => {
+      const { wrapper, router } = await mountCard({
+        ...ledgerOf(1, settled()),
+        items: [
+          item(1, { step: 'metadata_refresh' }),
+        ],
+      }, library, current('ws-run'))
+      await wrapper.get('[data-testid="intake-open-workset"]').trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe('metadata-refresh')
+    })
+
+    it.each([
+      ['another workset is current', 'ws-other'],
+      ['no workset is current', null],
+    ])('offers to load the attention copies when %s', async (_name, id) => {
+      const { wrapper } = await mountCard(ledgerOf(2, settled()), library, current(id))
+      expect(shown(wrapper)).toEqual([false, true])
+    })
+
+    it('offers neither without attention copies and another current workset', async () => {
+      const { wrapper } = await mountCard(ledgerOf(0, settled()), library, current('ws-other'))
+      expect(shown(wrapper)).toEqual([false, false])
+    })
+
+    it('offers to load when the library has no run yet', async () => {
+      const { wrapper } = await mountCard(ledgerOf(1, null), library, current('ws-other'))
+      expect(shown(wrapper)).toEqual([false, true])
+    })
+
+    it('does not allow loading while a run is in progress', async () => {
+      const { wrapper } = await mountCard(ledgerOf(1, run({})), library, current(null))
+      expect(wrapper.get('[data-testid="intake-load-workset"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('confirms before replacing, then loads all attention copies and opens the workbench', async () => {
+      const loadIntakeWorkset = vi.fn().mockResolvedValue({
+        workset: { workset_id: 'ws-new' },
+        created: true,
+        recorded: 5,
+        skipped: [],
+      })
+      const { wrapper, api, router } = await mountCard(
+        ledgerOf(5, settled()),
+        library,
+        {
+          ...current('ws-other'),
+          loadIntakeWorkset,
+        },
+      )
+      await wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+      await flushPromises()
+      expect(loadIntakeWorkset).not.toHaveBeenCalled()
+      const text = document.body.textContent ?? ''
+      expect(text).toContain('替换当前工作集')
+      expect(text).toContain('草稿')
+
+      ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
+      await flushPromises()
+      expect(api.loadIntakeWorkset).toHaveBeenCalledWith('lib-1', 'ws-other', expect.any(String))
+      expect(router.currentRoute.value.name).toBe('rename')
+    })
+
+    it('stays on the card without a request when the confirmation is canceled', async () => {
+      const { wrapper, api } = await mountCard(ledgerOf(1, null), library, current(null))
+      await wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+      await flushPromises()
+      ;(document.body.querySelector('[data-testid="intake-confirm-load"]')!.previousElementSibling as HTMLElement).click()
+      await flushPromises()
+      expect(api.loadIntakeWorkset).not.toHaveBeenCalled()
+      expect(document.body.querySelector('[data-testid="intake-confirm-load"]')).toBeNull()
+    })
+
+    it.each([
+      ['RECORD_BUSY', 409, '正在规划或执行'],
+      ['RECORD_REPLACED', 409, '已被替换'],
+      ['TOO_MANY_CANDIDATES', 400, '超过工作集成员上限'],
+    ])('shows %s in the confirmation and does not navigate', async (code, status, wording) => {
+      const loadIntakeWorkset = vi.fn().mockRejectedValue(new ApiError(status, code, 'server words'))
+      const { wrapper, router } = await mountCard(
+        ledgerOf(1, null),
+        library,
+        {
+          ...current('ws-other'),
+          loadIntakeWorkset,
+        },
+      )
+      await wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+      await flushPromises()
+      ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
+      await flushPromises()
+      expect(document.body.querySelector('[data-testid="intake-load-error"]')?.textContent).toContain(wording)
+      expect(router.currentRoute.value.name).toBe('home')
+    })
   })
 })

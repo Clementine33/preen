@@ -1,10 +1,13 @@
 package httpapi_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,6 +16,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/testutil/wirecheck"
+	"github.com/Clementine33/preen/backend/internal/workset"
 )
 
 // intakeBody decodes every intake response the routes answer with.
@@ -32,15 +36,35 @@ type intakeBody struct {
 // one pending row, and returns a caller for the routes plus the ledger base path.
 func intakeFixture(t *testing.T) (call func(method, target string) (int, intakeBody), base string) {
 	t.Helper()
+	handler, _, libID := intakeServer(t, httpapi.Dependencies{})
+	call = func(method, target string) (int, intakeBody) {
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(method, target, nil))
+		var out intakeBody
+		if w.Body.Len() > 0 {
+			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return w.Code, out
+	}
+	return call, "/api/v1/libraries/" + libID + "/intake"
+}
+
+// intakeServer seeds the ledger of intakeFixture behind a server wired with deps
+// (its Library is filled in) and returns the handler, repository and library id.
+func intakeServer(
+	t *testing.T,
+	deps httpapi.Dependencies,
+) (handler http.Handler, repo *sqlite.Repository, libID string) {
+	t.Helper()
 	repo, err := sqlite.NewRepository(filepath.Join(t.TempDir(), "intake.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { repo.Close() })
-	handler := wirecheck.Handler(
-		t,
-		httpapi.NewServer(httpapi.Dependencies{Library: library.NewService(repo, nil, repo, nil)}),
-	)
+	deps.Library = library.NewService(repo, nil, repo, nil)
+	handler = wirecheck.Handler(t, httpapi.NewServer(deps))
 	lib, err := repo.CreateLibrary("Music", "/music")
 	if err != nil {
 		t.Fatal(err)
@@ -78,18 +102,7 @@ func intakeFixture(t *testing.T) (call func(method, target string) (int, intakeB
 			t.Fatal(err)
 		}
 	}
-	call = func(method, target string) (int, intakeBody) {
-		w := httptest.NewRecorder()
-		handler.ServeHTTP(w, httptest.NewRequest(method, target, nil))
-		var out intakeBody
-		if w.Body.Len() > 0 {
-			if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
-				t.Fatal(err)
-			}
-		}
-		return w.Code, out
-	}
-	return call, "/api/v1/libraries/" + lib.ID + "/intake"
+	return handler, repo, lib.ID
 }
 
 func TestIntakeLedgerReadPages(t *testing.T) {
@@ -186,5 +199,126 @@ func TestIntakeLedgerReadCarriesTheLatestRun(t *testing.T) {
 		run["done"] != 2.0 || run["total"] != 5.0 || run["workset_id"] != "ws-1" || run["reason_code"] != nil ||
 		run["finished_at"] != nil {
 		t.Fatalf("run = %v", run)
+	}
+}
+
+// worksetRecorder answers the creation the intake route makes and keeps what it asked for.
+type worksetRecorder struct {
+	workset.Service
+
+	got    *workset.CreateCurrentRequest
+	err    error
+	replay bool // answer as an idempotent replay
+}
+
+func (w *worksetRecorder) CreateCurrentWorkset(
+	_ context.Context, req workset.CreateCurrentRequest,
+) (*workset.CreateCurrentResult, error) {
+	w.got = &req
+	if w.err != nil {
+		return nil, w.err
+	}
+	return &workset.CreateCurrentResult{
+		Workset: &workset.WorksetView{
+			WorksetID: "ws-new",
+			Title:     "Music",
+		},
+		Created:  !w.replay,
+		Recorded: len(req.Selection.DirIDs),
+	}, nil
+}
+
+func TestIntakeWorksetLoadsOnlyTheAttentionCopies(t *testing.T) {
+	rec := &worksetRecorder{}
+	handler, _, libID := intakeServer(t, httpapi.Dependencies{WorksetService: rec})
+	path := "/api/v1/libraries/" + libID + "/intake/workset"
+
+	w := req(t, handler, http.MethodPost, path, "", map[string]string{"expected_current_id": "ws-old"})
+	if w.Code != http.StatusCreated {
+		t.Fatalf("status = %d body=%s", w.Code, w.Body.String())
+	}
+	// Copies a and b are attention; c is pending and stays out.
+	want := []string{library.DirID(libID, "/music", "dir a"), library.DirID(libID, "/music", "dir b")}
+	got := rec.got
+	if got == nil || got.Selection.All || !slices.Equal(got.Selection.DirIDs, want) ||
+		got.ExpectedCurrentID != "ws-old" || got.LibraryID != libID || got.RefuseUnsettledCovers {
+		t.Fatalf("request = %+v, want dir ids %v", got, want)
+	}
+	if !strings.Contains(w.Body.String(), `"workset_id":"ws-new"`) {
+		t.Fatalf("body = %s", w.Body.String())
+	}
+	rec.replay = true
+	if w = req(t, handler, http.MethodPost, path, "", map[string]string{}); w.Code != http.StatusOK {
+		t.Fatalf("replay status = %d body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestIntakeWorksetRefusals(t *testing.T) {
+	rec := &worksetRecorder{}
+	handler, repo, libID := intakeServer(t, httpapi.Dependencies{WorksetService: rec})
+	path := "/api/v1/libraries/" + libID + "/intake/workset"
+	code := func(w *httptest.ResponseRecorder) string {
+		var out struct {
+			Code string `json:"code"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return out.Code
+	}
+
+	// The shared creation's busy and replaced conflicts reach the caller as they are.
+	for _, c := range []string{"RECORD_BUSY", "RECORD_REPLACED", "RECORD_COVERS_PENDING"} {
+		rec.err = workset.NewError(workset.ErrKindConflict, c, "refused", nil)
+		if w := req(
+			t,
+			handler,
+			http.MethodPost,
+			path,
+			"",
+			map[string]string{},
+		); w.Code != http.StatusConflict ||
+			code(w) != c {
+			t.Fatalf("%s = %d %s", c, w.Code, w.Body.String())
+		}
+	}
+	rec.err = nil
+	if w := req(
+		t,
+		handler,
+		http.MethodPost,
+		"/api/v1/libraries/missing/intake/workset",
+		"",
+		map[string]string{},
+	); w.Code != http.StatusNotFound {
+		t.Fatalf("missing library = %d", w.Code)
+	}
+
+	// More attention copies than the member limit: refused, nothing replaced.
+	rec.got = nil
+	db := repo.DB()
+	n := workset.MaxMembers + 1
+	for _, q := range []string{
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+		 INSERT INTO works (id, collected_at, updated_at) SELECT 'W' || i, '2026-01-01T00:00:00.000000000Z', '2026-01-01T00:00:00.000000000Z' FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+		 INSERT INTO work_copies (id, work_id, library_id, rel_path, created_at) SELECT 'x' || i, 'W' || i, ?2, 'bulk ' || i, '2026-01-01T00:00:00.000000000Z' FROM n`,
+		`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i < ?)
+		 INSERT INTO intake_ledger (copy_id, library_id, state, updated_at) SELECT 'x' || i, ?2, 'attention', '2026-01-01T00:00:00.000000000Z' FROM n`,
+	} {
+		if _, err := db.Exec(q, n, libID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if w := req(t, handler, http.MethodPost, path, "", map[string]string{}); w.Code != http.StatusBadRequest ||
+		code(w) != "TOO_MANY_CANDIDATES" || rec.got != nil {
+		t.Fatalf("over limit = %d %s", w.Code, w.Body.String())
+	}
+
+	// No attention copies left: nothing to load.
+	if _, err := db.Exec(`DELETE FROM intake_ledger WHERE state = 'attention'`); err != nil {
+		t.Fatal(err)
+	}
+	if w := req(t, handler, http.MethodPost, path, "", map[string]string{}); w.Code != http.StatusConflict ||
+		code(w) != "NO_ATTENTION_COPIES" || rec.got != nil {
+		t.Fatalf("empty = %d %s", w.Code, w.Body.String())
 	}
 }

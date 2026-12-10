@@ -27,6 +27,7 @@ export function apiStub(overrides: Partial<ApiClientContract> = {}): ApiClientCo
     }),
     ignoreIntakeCopy: vi.fn().mockResolvedValue(undefined),
     ignoreIntakeState: vi.fn().mockResolvedValue({ ignored: 0 }),
+    loadIntakeWorkset: vi.fn(),
     getMemberTree: vi.fn(),
     refreshMemberTree: vi.fn(),
     applyFileOperation: vi.fn(),

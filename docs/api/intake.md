@@ -12,6 +12,7 @@ row.
 | Method | Path | Auth | Status | Schema / Response |
 | --- | --- | --- | --- | --- |
 | GET | `/api/v1/libraries/:id/intake?limit=…&page=…` | yes | 200 | [intakeLedgerResponse](schema/intakeLedgerResponse.json) |
+| POST | `/api/v1/libraries/:id/intake/workset` | yes | 201, 200 | Req: [intakeWorksetRequest](schema/intakeWorksetRequest.json) · Res: [recordCreateResponse](schema/recordCreateResponse.json) |
 | DELETE | `/api/v1/libraries/:id/intake/copies/:copyId` | yes | 204 | — |
 | DELETE | `/api/v1/libraries/:id/intake/copies?state=pending\|attention` | yes | 200 | [intakeIgnoreResponse](schema/intakeIgnoreResponse.json) |
 
@@ -36,6 +37,25 @@ an integer of at least 1, anything else is `INVALID_PAGE` (400). A page past the
 end answers empty `items` with the same counts. Rows are ordered by `rel_path`
 then `copy_id`, so consecutive pages of an unchanged ledger neither repeat nor
 skip a row.
+
+## Loading the attention copies
+
+`POST …/intake/workset` replaces the library's current Workset with every
+`attention` copy of the ledger (all of them, not one page) so the user can work
+them in the existing metadata and rename pages (ADR 0021). It is the shared
+[record creation](worksets.md#creating-the-current-record) with a selection the
+server builds from the attention rows, and answers as it does: the same
+response, `Idempotency-Key` handling and conflicts. It is a user replacement,
+not an unattended one: a replaced Workset's unfinished cover deliveries are
+canceled, and its drafts and overrides are discarded. The body carries
+`expected_current_id`, the Workset the caller saw as current (absent when it saw
+none); a mismatch is `RECORD_REPLACED` (409) and a Workset with a queued or
+running session is `RECORD_BUSY` (409).
+
+More attention copies than the Workset member limit is `TOO_MANY_CANDIDATES`
+(400) and nothing is replaced; a ledger without attention copies is
+`NO_ATTENTION_COPIES` (409). Ledger rows are not changed: the next scan settles
+the copies the user fixed.
 
 ## Ignoring
 

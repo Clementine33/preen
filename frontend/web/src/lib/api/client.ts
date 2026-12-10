@@ -206,6 +206,25 @@ export class ApiClient implements ApiClientContract {
       : undefined), `/libraries/${encodeURIComponent(libraryId)}/intake/copies?state=${state}`, { method: 'DELETE' })
   }
 
+  /**
+   * Replace the library's current record with every attention copy of its
+   * ledger; the server builds the selection (docs/api/intake.md).
+   */
+  loadIntakeWorkset(
+    libraryId: string,
+    expectedCurrentId: string | undefined,
+    idempotencyKey: string,
+  ): Promise<CreateRecordResponse> {
+    return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')
+      ? httpContracts['POST /api/v1/libraries/{id}/intake/workset']
+      : undefined), `/libraries/${encodeURIComponent(libraryId)}/intake/workset`, {
+      method: 'POST',
+      body: { expected_current_id: expectedCurrentId },
+      headers: { 'Idempotency-Key': idempotencyKey },
+      timeoutMs: 60_000,
+    })
+  }
+
   /** The stored member tree: what the last scan recorded for this directory. */
   getMemberTree(libraryId: string, dirId: string, signal?: AbortSignal): Promise<MemberTreeResponse> {
     return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')

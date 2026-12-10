@@ -341,6 +341,13 @@ const wireContracts = `{
         "200": "fileOperationResponse"
       }
     },
+    "POST /api/v1/libraries/{id}/intake/workset": {
+      "request": "intakeWorksetRequest",
+      "responses": {
+        "200": "recordCreateResponse",
+        "201": "recordCreateResponse"
+      }
+    },
     "POST /api/v1/libraries/{id}/scans": {
       "request": "scanRequest",
       "responses": {

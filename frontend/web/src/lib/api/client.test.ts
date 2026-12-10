@@ -491,6 +491,22 @@ describe('intake ledger routes', () => {
   })
 })
 
+describe('intake workset route', () => {
+  it('posts the expected current id with an idempotency key', async () => {
+    const fetchMock = mockFetch(async () => okJson('recordCreateResponse', {
+      workset: wireWorkset({ workset_id: 'ws-new' }),
+      created: true,
+      recorded: 1,
+      skipped: [],
+    }))
+    await createClient().loadIntakeWorkset('lib-1', 'ws-old', 'key-1')
+    const [url, init] = fetchMock.mock.calls[0]
+    expect(`${init?.method} ${url}`).toBe('POST http://example.test/api/v1/libraries/lib-1/intake/workset')
+    expect(JSON.parse(String(init?.body))).toEqual({ expected_current_id: 'ws-old' })
+    expect(new Headers(init?.headers).get('Idempotency-Key')).toBe('key-1')
+  })
+})
+
 describe('work content routes', () => {
   const ref = { rj: 'RJ01000001', copyId: 'c-1', relPath: '表紙/cover main.jpg' }
 

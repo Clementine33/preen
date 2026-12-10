@@ -8,6 +8,7 @@ import { queryKeys } from '@/queries/query-keys'
 import { sweepWorkCaches } from '@/queries/works'
 import { sweepWorksetCaches } from '@/queries/worksets'
 import { useScanStore } from '@/stores/scan'
+import { useIntakeRunWatch } from './use-intake-run-watch'
 import { useTaskResultNotice } from './use-task-toast'
 
 async function refreshLibraries(queryClient: QueryClient): Promise<void> {
@@ -79,16 +80,21 @@ export function useLibraryScan() {
   const queryClient = useQueryClient()
   const scan = useScanStore()
   const notice = useTaskResultNotice(queryClient)
+  const intakeWatch = useIntakeRunWatch()
 
   async function start(libraryId: string, mode?: ScanMode): Promise<void> {
-    const libraryName = queryClient.getQueryData<Library[]>(queryKeys.libraries.list())
-      ?.find(library => library.id === libraryId)
-      ?.name ?? libraryId
+    const library = queryClient.getQueryData<Library[]>(queryKeys.libraries.list())
+      ?.find(candidate => candidate.id === libraryId)
+    const libraryName = library?.name ?? libraryId
+    // A successful scan may start an intake run; remember which run was last.
+    const lastRun = await intakeWatch.baseline(library)
     const outcome = await scan.start(libraryId, api, notify, mode)
     // Refused or superseded requests have no result of their own.
     if (!outcome)
       return
     await syncAfterScan(queryClient, libraryId, outcome.status, outcome.terminal, outcome.receivedEvent)
+    if (library && lastRun !== undefined && outcome.status === 'completed' && outcome.terminal === 'event')
+      void intakeWatch.watch(library, lastRun)
 
     function notify({ status, terminal, admissionError, unaddressableNames }: ScanOutcome) {
       if (admissionError)

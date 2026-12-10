@@ -15,6 +15,9 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
+	"github.com/Clementine33/preen/backend/internal/admission"
+	"github.com/Clementine33/preen/backend/internal/intake"
+	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/testutil/inventoryfixture"
 )
@@ -411,5 +414,65 @@ func TestLegacyLibraryOverlapScanAdmissionIsJSON(t *testing.T) {
 	_, found, err := repo.EntryByPath(member + "/track.mp3")
 	if err != nil || !found {
 		t.Fatalf("refusal changed inventory: found=%v err=%v", found, err)
+	}
+}
+
+// dispatchProbe is the intake entry the scan route dispatches to. Dispatch
+// tries to admit a scan of its own: that only works once the finished scan
+// released its slot.
+type dispatchProbe struct {
+	inventory inventory.Service
+	root      string
+	got       []string
+	admitErr  error
+}
+
+func (p *dispatchProbe) Dispatch(libraryID string) {
+	p.got = append(p.got, libraryID)
+	release, err := p.inventory.AdmitLibraryScan(p.root)
+	if err != nil {
+		p.admitErr = err
+		return
+	}
+	release()
+}
+
+func (*dispatchProbe) LastRun(string) (*intake.Run, error) { return nil, nil }
+
+func TestScanDispatchesIntakeOnlyAfterSuccessAndSlotRelease(t *testing.T) {
+	root := seedScanTree(t)
+	probe := &dispatchProbe{root: root}
+	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
+		wireInventory(d, fixture, admission.NewGate(fixture.HasActiveSession))
+		probe.inventory = d.Inventory
+		d.Intake = probe
+	})
+	libID := createLibraryViaAPI(t, engine, "Music", root)
+	scan := func() *httptest.ResponseRecorder {
+		return doRequest(t, engine, http.MethodPost, "/api/v1/libraries/"+libID+"/scans",
+			map[string]any{}, map[string]string{"Accept": "text/event-stream"})
+	}
+	if w := scan(); !strings.Contains(w.Body.String(), "event: completed") {
+		t.Fatalf("scan did not complete: %s", w.Body.String())
+	}
+	if len(probe.got) != 1 || probe.got[0] != libID || probe.admitErr != nil {
+		t.Fatalf("dispatch after a successful scan: %v, admission %v", probe.got, probe.admitErr)
+	}
+
+	// A canceled scan dispatches nothing.
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/libraries/"+libID+"/scans", strings.NewReader("{}"))
+	ctx, cancel := context.WithCancel(req.Context())
+	cancel()
+	engine.ServeHTTP(httptest.NewRecorder(), req.WithContext(ctx))
+	if len(probe.got) != 1 {
+		t.Fatalf("a canceled scan dispatched: %v", probe.got)
+	}
+
+	// Neither does a failed one.
+	if err := os.RemoveAll(root); err != nil {
+		t.Fatal(err)
+	}
+	if w := scan(); !strings.Contains(w.Body.String(), "event: error") || len(probe.got) != 1 {
+		t.Fatalf("a failed scan dispatched: %v (%s)", probe.got, w.Body.String())
 	}
 }

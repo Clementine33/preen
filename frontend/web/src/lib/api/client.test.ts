@@ -457,11 +457,29 @@ describe('intake ledger routes', () => {
                 updated_at: '2026-01-01T00:00:00Z',
               },
             ],
+            run: {
+              result: 'running',
+              reason_code: null,
+              workset_id: 'ws-1',
+              step: 'metadata_refresh',
+              phase: 'executing',
+              done: 1,
+              total: 2,
+              passed: 0,
+              attention: 0,
+              deferred: 0,
+              started_at: '2026-01-01T00:00:00Z',
+              finished_at: null,
+            },
           })
     })
     const client = createClient()
 
-    await expect(client.getIntakeLedger('lib-1', { limit: 20, page: 2 })).resolves.toMatchObject({ pending: 1, attention: 1 })
+    await expect(client.getIntakeLedger('lib-1', { limit: 20, page: 2 })).resolves.toMatchObject({
+      pending: 1,
+      attention: 1,
+      run: { result: 'running', done: 1 },
+    })
     await expect(client.ignoreIntakeCopy('lib-1', 'c/1')).resolves.toBeUndefined()
     await expect(client.ignoreIntakeState('lib-1', 'pending')).resolves.toEqual({ ignored: 3 })
 

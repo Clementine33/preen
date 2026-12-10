@@ -35,6 +35,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/conversion"
 	"github.com/Clementine33/preen/backend/internal/conversion/execute"
 	"github.com/Clementine33/preen/backend/internal/fileops"
+	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/notify"
@@ -202,6 +203,8 @@ type services struct {
 	rename   *dirrename.Task
 	// updates is the process's one release check (docs/api/update-check.md).
 	updates *updatecheck.Service
+	// intake runs the unattended Automation Run after a successful scan (ADR 0021).
+	intake *intake.Service
 }
 
 // buildServices wires the process. Direct file management and the managed task
@@ -416,6 +419,8 @@ func runServer(
 	// Startup recovery: any session left queued/running by a previous process
 	// is marked interrupted before the dispatcher starts from an empty queue.
 	interruptStaleSessions(repo)
+	var intakeDone <-chan struct{}
+	services.intake, intakeDone = startIntake(ctx, repo, services.workset)
 	retired, retiredDone := startRetiredPlans(ctx, repo)
 	for _, err := range services.rename.RecoverInterrupted(ctx, repo) {
 		slog.Error("rename startup repair failed", "err", err)
@@ -430,14 +435,7 @@ func runServer(
 		RetiredCleanup:      retired.kick,
 	}
 	maintenanceLoop := NewMaintenanceLoop(repo, services.gate.BeginMaintenance, maintenanceOptions)
-	cleanupService := cleanup.NewService(ctx, repo, services.gate, cleanup.Options{
-		BatchRows: DefaultBatchRows, YieldDelay: DefaultYieldDelay,
-	})
-	if err := cleanupService.Recover(ctx); err != nil {
-		fatal("recover cleanup", err)
-	}
-	cleanupDone := make(chan struct{})
-	go func() { <-ctx.Done(); cleanupService.Shutdown(); close(cleanupDone) }()
+	cleanupService, cleanupDone := startCleanup(ctx, repo, services.gate)
 	// The startup pass runs to completion here, before the server accepts
 	// anything: nothing else is alive yet, so it is the cheapest pass the
 	// process will ever run, and no client can be refused by it.
@@ -484,6 +482,7 @@ func runServer(
 		Covers:      services.covers,
 		Cleanup:     cleanupService,
 		UpdateCheck: services.updates,
+		Intake:      services.intake,
 	}))
 	requestCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
@@ -510,8 +509,43 @@ func runServer(
 	slog.Info("shutting down")
 	shutdownBackend(httpSrv, handlers, services.workset.DispatcherHandle(), map[string]<-chan struct{}{
 		"cleanup": cleanupDone, "maintenance": maintenanceDone, "media facts": mediaFactsDone, "covers": coversDone,
-		"retired plans": retiredDone, "update check": updatesDone,
+		"retired plans": retiredDone, "update check": updatesDone, "intake": intakeDone,
 	}, repo.Close, os.Exit)
+}
+
+// startCleanup recovers the cleanup service's interrupted work and ties its
+// shutdown to ctx; the channel closes once it stopped.
+func startCleanup(
+	ctx context.Context,
+	repo *sqlite.Repository,
+	gate *admission.Gate,
+) (*cleanup.Service, <-chan struct{}) {
+	service := cleanup.NewService(ctx, repo, gate, cleanup.Options{
+		BatchRows: DefaultBatchRows, YieldDelay: DefaultYieldDelay,
+	})
+	if err := service.Recover(ctx); err != nil {
+		fatal("recover cleanup", err)
+	}
+	done := make(chan struct{})
+	go func() { <-ctx.Done(); service.Shutdown(); close(done) }()
+	return service, done
+}
+
+// startIntake builds the intake service and first marks runs a previous process
+// left running as interrupted; nothing resumes. The returned channel closes once
+// ctx ended and every dispatched run finished.
+func startIntake(
+	ctx context.Context,
+	repo *sqlite.Repository,
+	worksets workset.Service,
+) (*intake.Service, <-chan struct{}) {
+	svc := intake.NewService(ctx, repo, worksets)
+	if err := svc.Recover(); err != nil {
+		slog.Error("interrupt stale intake runs failed", "err", err)
+	}
+	done := make(chan struct{})
+	go func() { <-ctx.Done(); svc.Wait(); close(done) }()
+	return svc, done
 }
 
 // interruptStaleSessions marks leftover queued/running sessions of a previous

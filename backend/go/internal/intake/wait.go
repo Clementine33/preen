@@ -1,0 +1,159 @@
+package intake
+
+import (
+	"context"
+	"time"
+
+	"github.com/Clementine33/preen/backend/internal/workset"
+)
+
+// runStep plans the step's Operation over the members, executes only the
+// members the plan judged pass, and returns every member's verdict: the plan
+// verdict for the rest, the execution verdict for those it ran. An empty pass
+// set skips execution; an empty MemberIDs would mean the whole plan.
+func (s *Service) runStep(
+	ctx context.Context, r *activeRun, st step, members []member,
+) (map[string]workset.MemberVerdict, error) {
+	ws := r.sum.WorksetID
+	r.progress(s, st.kind, PhasePlanning, 0, len(members))
+	op, err := s.worksets.GetOperation(ctx, ws, st.kind)
+	if err != nil {
+		return nil, err
+	}
+	gen, err := s.worksets.StartGeneration(ctx, ws, st.kind, workset.StartGenerationRequest{IfMatchVersion: op.Version})
+	if err != nil {
+		return nil, err
+	}
+	planID, err := s.awaitPlan(ctx, r, st, gen, len(members))
+	if err != nil {
+		return nil, err
+	}
+	plan, err := s.worksets.PlanVerdicts(ctx, ws, st.kind, planID)
+	if err != nil {
+		return nil, err
+	}
+	verdicts := make(map[string]workset.MemberVerdict, len(members))
+	var pass []string
+	for _, m := range members {
+		v, ok := plan[m.memberID]
+		switch {
+		case !ok:
+			verdicts[m.memberID] = workset.MemberVerdict{Verdict: workset.VerdictDefer, ReasonCode: ReasonNotPlanned}
+		case v.Verdict == workset.VerdictPass:
+			pass = append(pass, m.memberID)
+		default:
+			verdicts[m.memberID] = v
+		}
+	}
+	if len(pass) == 0 {
+		return verdicts, nil
+	}
+	if op, err = s.worksets.GetOperation(ctx, ws, st.kind); err != nil {
+		return nil, err
+	}
+	started, err := s.worksets.StartExecution(ctx, ws, st.kind, planID,
+		workset.StartExecutionRequest{IfMatchVersion: op.Version, MemberIDs: pass})
+	if err != nil {
+		return nil, err
+	}
+	execID := started.Execution.ExecutionID
+	r.progress(s, st.kind, PhaseExecuting, 0, len(pass))
+	if err = s.awaitExecution(ctx, r, st, execID, len(pass)); err != nil {
+		return nil, err
+	}
+	done, err := s.worksets.ExecutionVerdicts(ctx, ws, st.kind, execID)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range pass {
+		v, ok := done[id]
+		if !ok {
+			v = workset.MemberVerdict{Verdict: workset.VerdictDefer, ReasonCode: workset.VerdictReasonNotRun}
+		}
+		verdicts[id] = v
+	}
+	return verdicts, nil
+}
+
+// awaitPlan waits for the planning session and returns the revision it
+// published. A canceled or interrupted session stops the run; a failed one
+// fails it.
+func (s *Service) awaitPlan(
+	ctx context.Context, r *activeRun, st step, gen *workset.StartGenerationResult, total int,
+) (string, error) {
+	if gen.Generation == nil {
+		return gen.Revision.PlanID, nil // an unchanged plan answered the request
+	}
+	ws, id := r.sum.WorksetID, gen.Generation.GenerationID
+	var planID string
+	err := s.until(ctx, func() (bool, error) {
+		g, err := s.worksets.GetGeneration(ctx, ws, st.kind, id)
+		if err != nil {
+			return false, err
+		}
+		switch g.Status {
+		case workset.GenStatusCompleted:
+			planID = g.RevisionID
+			return true, nil
+		case workset.GenStatusFailed:
+			return false, stop(ResultFailed, orCode(g.ErrorCode, "GENERATION_FAILED"))
+		case workset.GenStatusCanceled, workset.GenStatusInterrupted:
+			return false, stop(ResultStopped, "GENERATION_"+upper(g.Status))
+		}
+		r.progress(s, st.kind, PhasePlanning, g.CompletedRoots, max(g.TotalRoots, total))
+		return false, nil
+	})
+	return planID, err
+}
+
+// awaitExecution waits until the session is terminal; the execution verdicts
+// then judge whatever each member's results say, including a session that
+// failed, was canceled or was interrupted.
+func (s *Service) awaitExecution(ctx context.Context, r *activeRun, st step, id string, total int) error {
+	return s.until(ctx, func() (bool, error) {
+		e, err := s.worksets.GetExecution(ctx, r.sum.WorksetID, st.kind, id, workset.ExecutionRead{})
+		if err != nil {
+			return false, err
+		}
+		switch e.Status {
+		case workset.ExecStatusQueued, workset.ExecStatusRunning:
+			r.progress(s, st.kind, PhaseExecuting, e.CompletedComponents, max(e.TotalComponents, total))
+			return false, nil
+		}
+		return true, nil
+	})
+}
+
+// until polls check on the service's interval until it reports done or fails,
+// or ctx ends. The Workset's own session tables are the source of truth, so
+// nothing is subscribed to and a missed change costs one interval.
+func (s *Service) until(ctx context.Context, check func() (bool, error)) error {
+	t := time.NewTicker(s.poll)
+	defer t.Stop()
+	for {
+		if done, err := check(); done || err != nil {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-t.C:
+		}
+	}
+}
+
+// progress records the running step and its counts when they changed.
+func (r *activeRun) progress(s *Service, step, phase string, done, total int) {
+	if r.sum.Step == step && r.sum.Phase == phase && r.sum.Done == done && r.sum.Total == total {
+		return
+	}
+	r.sum.Step, r.sum.Phase, r.sum.Done, r.sum.Total = step, phase, done, total
+	s.save(r.sum)
+}
+
+func orCode(code, fallback string) string {
+	if code == "" {
+		return fallback
+	}
+	return code
+}

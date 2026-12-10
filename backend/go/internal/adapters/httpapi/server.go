@@ -12,6 +12,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/collections"
 	"github.com/Clementine33/preen/backend/internal/conversion"
 	"github.com/Clementine33/preen/backend/internal/fileops"
+	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/notify"
@@ -66,6 +67,17 @@ type Dependencies struct {
 	Cleanup *cleanup.Service
 	// UpdateCheck is the process's one release check; nil reads as none.
 	UpdateCheck *updatecheck.Service
+	// Intake dispatches the Automation Run after a successful scan and reports
+	// each library's latest run; nil means no intake is wired.
+	Intake IntakeRuns
+}
+
+// IntakeRuns is the intake service as the scan and intake routes use it.
+type IntakeRuns interface {
+	// Dispatch starts a run for the library in the background.
+	Dispatch(libraryID string)
+	// LastRun returns the library's latest run, nil when it has none.
+	LastRun(libraryID string) (*intake.Run, error)
 }
 
 // Dependencies names no storage: every route reaches its business entry, and

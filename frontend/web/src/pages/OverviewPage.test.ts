@@ -192,7 +192,12 @@ describe('workbench overview', () => {
     hidden.wrapper.unmount()
 
     const { wrapper, api } = await mountOverview({
-      getIntakeLedger: vi.fn().mockResolvedValue({ pending: 1, attention: 0, items: [] }),
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 1,
+        attention: 0,
+        items: [],
+        run: null,
+      }),
     })
     expect(api.getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 1 }, expect.anything())
     expect(wrapper.get('[data-testid="intake-counts"]').text()).toBe('待处理 1 · 需注意 0')

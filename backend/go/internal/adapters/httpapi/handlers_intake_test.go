@@ -6,9 +6,11 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
+	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/testutil/wirecheck"
 )
@@ -142,5 +144,47 @@ func TestIntakeLedgerIgnore(t *testing.T) {
 	if code, out := call(http.MethodGet, base); code != 200 || out.Pending != 0 || out.Attention != 0 ||
 		len(out.Items) != 0 {
 		t.Fatalf("empty = %d %+v", code, out)
+	}
+}
+
+type stubRuns struct{ run *intake.Run }
+
+func (stubRuns) Dispatch(string)                       {}
+func (s stubRuns) LastRun(string) (*intake.Run, error) { return s.run, nil }
+
+func TestIntakeLedgerReadCarriesTheLatestRun(t *testing.T) {
+	repo, err := sqlite.NewRepository(filepath.Join(t.TempDir(), "intake.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { repo.Close() })
+	lib, err := repo.CreateLibrary("Music", "/music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC)
+	read := func(runs httpapi.IntakeRuns) map[string]any {
+		handler := wirecheck.Handler(t, httpapi.NewServer(httpapi.Dependencies{
+			Library: library.NewService(repo, nil, repo, nil), Intake: runs,
+		}))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/v1/libraries/"+lib.ID+"/intake", nil))
+		var out map[string]any
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			t.Fatalf("read = %d %s", w.Code, w.Body.String())
+		}
+		return out
+	}
+	if out := read(stubRuns{}); out["run"] != nil {
+		t.Fatalf("a library with no run reads run = %v", out["run"])
+	}
+	run, _ := read(stubRuns{&intake.Run{
+		Result: intake.ResultRunning, WorksetID: "ws-1", Step: "metadata_refresh", Phase: intake.PhaseExecuting,
+		Done: 2, Total: 5, StartedAt: started,
+	}})["run"].(map[string]any)
+	if run["result"] != "running" || run["step"] != "metadata_refresh" || run["phase"] != "executing" ||
+		run["done"] != 2.0 || run["total"] != 5.0 || run["workset_id"] != "ws-1" || run["reason_code"] != nil ||
+		run["finished_at"] != nil {
+		t.Fatalf("run = %v", run)
 	}
 }

@@ -55,6 +55,26 @@ func writeScanAdmissionError(w http.ResponseWriter, err error) {
 	writeInternal(w, err, "failed to admit the scan")
 }
 
+// scanRootPath is the root a scan walks: the library's own, or the explicitly
+// named one when it is that same root. Anything else is answered 400.
+func scanRootPath(w http.ResponseWriter, libraryRoot string, requested *string) (string, bool) {
+	if requested == nil {
+		return libraryRoot, true
+	}
+	isLibraryRoot := librarypath.IsWithinRoot(libraryRoot, *requested) &&
+		librarypath.IsWithinRoot(*requested, libraryRoot)
+	if !isLibraryRoot {
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"ROOT_PATH_OUTSIDE_LIBRARY",
+			"root_path must match the selected library root",
+		)
+		return "", false
+	}
+	return *requested, true
+}
+
 // postLibraryScan streams a scan of the library root over SSE. The handler
 // stays synchronous over the request lifecycle: the scan runs with
 // r.Context(), so a client disconnect cancels the scan.
@@ -79,20 +99,9 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	rootPath := lib.RootPath
-	if req.RootPath != nil {
-		rootPath = *req.RootPath
-		isLibraryRoot := librarypath.IsWithinRoot(lib.RootPath, rootPath) &&
-			librarypath.IsWithinRoot(rootPath, lib.RootPath)
-		if !isLibraryRoot {
-			writeError(
-				w,
-				http.StatusBadRequest,
-				"ROOT_PATH_OUTSIDE_LIBRARY",
-				"root_path must match the selected library root",
-			)
-			return
-		}
+	rootPath, ok := scanRootPath(w, lib.RootPath, req.RootPath)
+	if !ok {
+		return
 	}
 
 	// The scanning entry is optional in Dependencies (nil until wired); guard
@@ -104,6 +113,14 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Registered before release so it runs after it: the intake run must not
+	// start while this scan still holds the admission slot (ADR 0021).
+	scanCompleted := false
+	defer func() {
+		if scanCompleted && s.deps.Intake != nil {
+			s.deps.Intake.Dispatch(lib.ID)
+		}
+	}()
 	release, err := s.deps.Inventory.AdmitLibraryScan(lib.RootPath)
 	if err != nil {
 		writeScanAdmissionError(w, err)
@@ -155,6 +172,8 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 		_ = sw.Send("error", scanEventData{Stage: "scan", Code: code, Message: message})
 		return
 	}
+
+	scanCompleted = true
 
 	// The scanned inventory is the overview's whole input: there is no separate
 	// derived folder table to rebuild, which is why a rescan cannot renumber

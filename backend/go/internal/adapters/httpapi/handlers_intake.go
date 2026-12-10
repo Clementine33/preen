@@ -19,6 +19,24 @@ type intakeLedgerItemResponse struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
+// intakeRunResponse is the library's latest Automation Run. phase, step,
+// done and total show the progress while result is running; passed, attention
+// and deferred count how its copies were settled once it ended.
+type intakeRunResponse struct {
+	Result     string     `json:"result"      jsonschema:"enum=running,enum=succeeded,enum=refused,enum=stopped,enum=failed,enum=interrupted"`
+	ReasonCode *string    `json:"reason_code"`
+	WorksetID  *string    `json:"workset_id"`
+	Step       *string    `json:"step"`
+	Phase      *string    `json:"phase"       jsonschema:"enum=planning,enum=executing"`
+	Done       int        `json:"done"`
+	Total      int        `json:"total"`
+	Passed     int        `json:"passed"`
+	Attention  int        `json:"attention"`
+	Deferred   int        `json:"deferred"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at"`
+}
+
 // intakeLedgerResponse is the GET /api/v1/libraries/{id}/intake payload: the
 // counts of unfinished copies and one page of the attention rows
 // (docs/api/intake.md).
@@ -26,6 +44,8 @@ type intakeLedgerResponse struct {
 	Pending   int                        `json:"pending"`
 	Attention int                        `json:"attention"`
 	Items     []intakeLedgerItemResponse `json:"items"`
+	// Run is the library's latest run; null before its first.
+	Run *intakeRunResponse `json:"run"`
 }
 
 // intakeIgnoreResponse is the bulk ignore payload: how many rows were removed.
@@ -79,8 +99,13 @@ func (s *Server) getIntakeLedger(w http.ResponseWriter, r *http.Request) {
 			Step: nullIfEmpty(e.Step), ReasonCode: nullIfEmpty(e.ReasonCode), UpdatedAt: e.UpdatedAt,
 		})
 	}
+	run, err := s.intakeRun(r.PathValue("id"))
+	if err != nil {
+		writeInternal(w, err, "failed to read intake run")
+		return
+	}
 	writeJSON(w, http.StatusOK, intakeLedgerResponse{
-		Pending: view.Counts.Pending, Attention: view.Counts.Attention, Items: items,
+		Pending: view.Counts.Pending, Attention: view.Counts.Attention, Items: items, Run: run,
 	})
 }
 
@@ -104,4 +129,21 @@ func (s *Server) ignoreIntakeState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, intakeIgnoreResponse{Ignored: n})
+}
+
+// intakeRun reads the library's latest run; nil when none is wired or recorded.
+func (s *Server) intakeRun(libraryID string) (*intakeRunResponse, error) {
+	if s.deps.Intake == nil {
+		return nil, nil
+	}
+	run, err := s.deps.Intake.LastRun(libraryID)
+	if err != nil || run == nil {
+		return nil, err
+	}
+	return &intakeRunResponse{
+		Result: string(run.Result), ReasonCode: nullIfEmpty(run.ReasonCode), WorksetID: nullIfEmpty(run.WorksetID),
+		Step: nullIfEmpty(run.Step), Phase: nullIfEmpty(run.Phase), Done: run.Done, Total: run.Total,
+		Passed: run.Passed, Attention: run.Attention, Deferred: run.Deferred,
+		StartedAt: run.StartedAt, FinishedAt: run.FinishedAt,
+	}, nil
 }

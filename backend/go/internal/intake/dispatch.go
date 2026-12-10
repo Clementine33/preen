@@ -1,0 +1,96 @@
+package intake
+
+import (
+	"log/slog"
+	"time"
+)
+
+// activeRun is a run in flight: its library switches as read at start, and its
+// summary, which only the run's own goroutine changes.
+type activeRun struct {
+	steps []step
+	sum   Run
+}
+
+// Dispatch starts a run for the library in the background. The caller is the
+// scan entry point, after the scan released its admission slot. Starting is
+// synchronous so the running summary is visible before the scan response is
+// read; the run itself is not. A library with no enabled step, or with a run
+// already in flight, starts nothing.
+func (s *Service) Dispatch(libraryID string) {
+	if s.ctx.Err() != nil {
+		return
+	}
+	r, refused := s.start(libraryID)
+	if r == nil {
+		if refused != nil {
+			slog.Warn("intake run refused", "library_id", libraryID, "reason_code", refused.ReasonCode)
+		}
+		return
+	}
+	// WaitGroup.Add must not race Wait: register under the lock Wait closes.
+	s.mu.Lock()
+	if s.closing {
+		s.mu.Unlock()
+		s.finish(r, outcome{result: ResultStopped, code: ReasonShutdown})
+		return
+	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	go func() {
+		defer s.wg.Done()
+		s.finish(r, s.execute(r))
+	}()
+}
+
+// Run starts a run and waits for it, returning its final summary. A library
+// with no enabled step returns nil.
+func (s *Service) Run(libraryID string) *Run {
+	r, refused := s.start(libraryID)
+	if r == nil {
+		return refused
+	}
+	sum := s.finish(r, s.execute(r))
+	return &sum
+}
+
+// start claims the library for a run and records it as running. It returns the
+// refusal instead when a run is already in flight; that refusal is not stored,
+// because the stored summary belongs to the run in flight.
+func (s *Service) start(libraryID string) (*activeRun, *Run) {
+	lib, err := s.store.GetLibrary(libraryID)
+	if err != nil {
+		slog.Warn("intake run not started", "library_id", libraryID, "err", err)
+		return nil, nil
+	}
+	steps := enabledSteps(lib.Intake)
+	if len(steps) == 0 {
+		return nil, nil
+	}
+	now := time.Now()
+	s.mu.Lock()
+	if s.active[libraryID] {
+		s.mu.Unlock()
+		return nil, &Run{
+			LibraryID: libraryID, Result: ResultRefused, ReasonCode: ReasonRunInProgress,
+			StartedAt: now, FinishedAt: &now,
+		}
+	}
+	s.active[libraryID] = true
+	s.mu.Unlock()
+	r := &activeRun{steps: steps, sum: Run{LibraryID: libraryID, Result: ResultRunning, StartedAt: now}}
+	s.save(r.sum)
+	return r, nil
+}
+
+// finish records how the run ended and frees the library for the next one.
+func (s *Service) finish(r *activeRun, o outcome) Run {
+	now := time.Now()
+	r.sum.Result, r.sum.ReasonCode, r.sum.FinishedAt = o.result, o.code, &now
+	r.sum.Phase = ""
+	s.save(r.sum)
+	s.mu.Lock()
+	delete(s.active, r.sum.LibraryID)
+	s.mu.Unlock()
+	return r.sum
+}

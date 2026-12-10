@@ -117,7 +117,10 @@ end with `error` (`code`, `message`); client-initiated cancellation with
 `cancelled`. The scan writes the library's
 inventory — the only listing source: there is no separate derived folder table
 to rebuild, and a rescan cannot renumber anything the workbench navigates by.
-A `completed` scan state is recorded on the library.
+A `completed` scan state is recorded on the library. Once the response ended and
+the scan's admission slot is released, a library with an intake switch on starts an
+[Automation Run](intake.md#automation-run) in the background; a failed or canceled scan
+starts none.
 
 `files_scanned` includes both newly observed files and files carried forward
 from reused directories; it is the reconciled file count, not a count of

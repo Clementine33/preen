@@ -188,6 +188,11 @@ type CreateCurrentRequest struct {
 	Selection         Selection
 	ExpectedCurrentID string
 	IdempotencyKey    string
+	// RefuseUnsettledCovers makes the replace fail with RECORD_COVERS_PENDING
+	// while the replaced record's executions have pending or running cover
+	// deliveries, instead of canceling them. Not exposed over HTTP: only the
+	// unattended intake run asks for it (ADR 0021).
+	RefuseUnsettledCovers bool
 }
 
 // Selection is the members a record is built from: either every scanned work
@@ -398,6 +403,16 @@ type Service interface {
 	GetWorkset(ctx context.Context, id string) (*WorksetView, error)
 	RenameWorkset(ctx context.Context, id string, req RenameRequest) (*WorksetView, error)
 	GetOperation(ctx context.Context, worksetID, operationType string) (*OperationView, error)
+	// PlanVerdicts is the Unattended Verdict of every planned member of one
+	// revision, keyed by member id (ADR 0021). The task judges; the payloads
+	// stay opaque to the caller.
+	PlanVerdicts(ctx context.Context, worksetID, operationType, planID string) (map[string]MemberVerdict, error)
+	// ExecutionVerdicts is the Unattended Verdict of every member the session
+	// ran, keyed by member id, judged after its results landed.
+	ExecutionVerdicts(
+		ctx context.Context,
+		worksetID, operationType, executionID string,
+	) (map[string]MemberVerdict, error)
 	GetDraft(ctx context.Context, worksetID, operationType string) (*Draft, error)
 	SaveDraft(ctx context.Context, worksetID, operationType string, req SaveDraftRequest) (*OperationView, error)
 	GetTaskSettings(ctx context.Context, operationType string) (*TaskSettings, error)

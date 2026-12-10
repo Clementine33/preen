@@ -5,6 +5,7 @@ import type {
   FileOperation,
   FileOperationItem,
   FileOperationResult,
+  IntakeLedger,
   IntakeState,
   Library,
   MemberTreeResponse,
@@ -52,6 +53,9 @@ export function dirsQueryOptions(
 /** Intake Ledger page size: the attention list pages by this many copies. */
 export const INTAKE_PAGE_SIZE = 20
 
+/** While an Automation Run is running the ledger read is polled for its progress. */
+export const INTAKE_RUN_POLL_MS = 1500
+
 /** The Intake Ledger of one library: counts plus one attention page. */
 export function intakeQueryOptions(
   api: ApiClientContract,
@@ -62,6 +66,10 @@ export function intakeQueryOptions(
     queryKey: queryKeys.libraries.intake(libraryId ?? '', page),
     enabled: Boolean(libraryId),
     placeholderData: keepPreviousData,
+    refetchInterval: (query: { state: { data?: IntakeLedger } }) =>
+      query.state.data?.run?.result === 'running'
+        ? INTAKE_RUN_POLL_MS
+        : false,
     queryFn: ({ signal }: { signal?: AbortSignal }) => {
       if (!libraryId)
         throw new Error('intake query requires a library')

@@ -126,6 +126,7 @@ type Store interface {
 		operations []Operation,
 		drafts []OperationDraft,
 		expectedCurrentID string,
+		opts ...ReplaceOption,
 	) error
 	// SaveExecutionComponentResult is one operation of the lifecycle.
 	SaveExecutionComponentResult(executionID string, res ExecutionComponentResult, p ExecutionPosition) error

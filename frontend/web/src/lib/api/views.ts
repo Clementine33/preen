@@ -23,6 +23,9 @@ export type IntakeLedger = WireSchemas['intakeLedgerResponse']
 
 export type IntakeLedgerItem = WireSchemas['intakeLedgerItemResponse']
 
+/** The library's latest Automation Run, as the ledger read carries it. */
+export type IntakeRun = NonNullable<IntakeLedger['run']>
+
 export type IntakeIgnoreResult = WireSchemas['intakeIgnoreResponse']
 
 export type TreeNode = Refine<WireSchemas['memberTreeNodeResponse'], { children?: TreeNode[] }>

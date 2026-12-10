@@ -19,7 +19,12 @@ export function apiStub(overrides: Partial<ApiClientContract> = {}): ApiClientCo
     scanLibrary: vi.fn(),
     streamMediaFactsEvents: vi.fn(),
     listDirs: vi.fn().mockResolvedValue([]),
-    getIntakeLedger: vi.fn().mockResolvedValue({ pending: 0, attention: 0, items: [] }),
+    getIntakeLedger: vi.fn().mockResolvedValue({
+      pending: 0,
+      attention: 0,
+      items: [],
+      run: null,
+    }),
     ignoreIntakeCopy: vi.fn().mockResolvedValue(undefined),
     ignoreIntakeState: vi.fn().mockResolvedValue({ ignored: 0 }),
     getMemberTree: vi.fn(),

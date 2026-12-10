@@ -61,12 +61,128 @@
         },
         "pending": {
           "type": "integer"
+        },
+        "run": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/intakeRunResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "pending",
         "attention",
-        "items"
+        "items",
+        "run"
+      ],
+      "type": "object"
+    },
+    "intakeRunResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "attention": {
+          "type": "integer"
+        },
+        "deferred": {
+          "type": "integer"
+        },
+        "done": {
+          "type": "integer"
+        },
+        "finished_at": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "passed": {
+          "type": "integer"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "enum": [
+                "planning",
+                "executing"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "reason_code": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "result": {
+          "enum": [
+            "running",
+            "succeeded",
+            "refused",
+            "stopped",
+            "failed",
+            "interrupted"
+          ],
+          "type": "string"
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "total": {
+          "type": "integer"
+        },
+        "workset_id": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "result",
+        "reason_code",
+        "workset_id",
+        "step",
+        "phase",
+        "done",
+        "total",
+        "passed",
+        "attention",
+        "deferred",
+        "started_at",
+        "finished_at"
       ],
       "type": "object"
     }

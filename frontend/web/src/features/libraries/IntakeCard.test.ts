@@ -1,4 +1,4 @@
-import type { IntakeLedger, Library } from '@/lib/api/types'
+import type { IntakeLedger, IntakeRun, Library } from '@/lib/api/types'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -59,13 +59,23 @@ enableAutoUnmount(afterEach)
 
 describe('intake card', () => {
   it('is hidden with no ledger rows and both switches off', async () => {
-    const { wrapper, api } = await mountCard({ pending: 0, attention: 0, items: [] })
+    const { wrapper, api } = await mountCard({
+      pending: 0,
+      attention: 0,
+      items: [],
+      run: null,
+    })
     expect(api.getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 1 }, expect.anything())
     expect(wrapper.find('[data-testid="intake-card"]').exists()).toBe(false)
   })
 
   it('shows with a switch on even when the ledger is empty', async () => {
-    const { wrapper } = await mountCard({ pending: 0, attention: 0, items: [] }, { ...library, intake_rename: true })
+    const { wrapper } = await mountCard({
+      pending: 0,
+      attention: 0,
+      items: [],
+      run: null,
+    }, { ...library, intake_rename: true })
     expect(wrapper.get('[data-testid="intake-counts"]').text()).toBe('待处理 0 · 需注意 0')
     expect(wrapper.find('[data-testid="intake-attention-row"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="intake-ignore-attention"]').attributes('disabled')).toBeDefined()
@@ -80,6 +90,7 @@ describe('intake card', () => {
         item(1),
         item(2, { step: null, reason_code: null }),
       ],
+      run: null,
     })
     expect(wrapper.get('[data-testid="intake-counts"]').text()).toBe('待处理 2 · 需注意 2')
     const rows = wrapper.findAll('[data-testid="intake-attention-row"]')
@@ -97,6 +108,7 @@ describe('intake card', () => {
       items: [
         item(1),
       ],
+      run: null,
     })
     await wrapper.get('[data-testid="intake-ignore-one"]').trigger('click')
     await flushPromises()
@@ -115,6 +127,7 @@ describe('intake card', () => {
       items: [
         item(1),
       ],
+      run: null,
     })
     await wrapper.get(`[data-testid="${button}"]`).trigger('click')
     await flushPromises()
@@ -133,7 +146,12 @@ describe('intake card', () => {
         item(page.page),
       ],
     }))
-    const { wrapper } = await mountCard({ pending: 0, attention: 21, items: [] }, library, { getIntakeLedger })
+    const { wrapper } = await mountCard({
+      pending: 0,
+      attention: 21,
+      items: [],
+      run: null,
+    }, library, { getIntakeLedger })
     expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('1 / 2')
     expect(wrapper.get('[data-testid="intake-prev"]').attributes('disabled')).toBeDefined()
 
@@ -142,5 +160,100 @@ describe('intake card', () => {
     expect(getIntakeLedger).toHaveBeenLastCalledWith('lib-1', { limit: 20, page: 2 }, expect.anything())
     expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('2 / 2')
     expect(wrapper.get('[data-testid="intake-next"]').attributes('disabled')).toBeDefined()
+  })
+
+  const run = (over: Partial<IntakeRun>): IntakeRun => ({
+    result: 'running',
+    reason_code: null,
+    workset_id: 'ws-1234567890abc',
+    step: 'metadata_refresh',
+    phase: 'executing',
+    done: 3,
+    total: 10,
+    passed: 0,
+    attention: 0,
+    deferred: 0,
+    started_at: '2026-01-01T00:00:00Z',
+    finished_at: null,
+    ...over,
+  })
+
+  it('shows the running step and progress, and polls the ledger while it runs', async () => {
+    vi.useFakeTimers()
+    try {
+      const getIntakeLedger = vi.fn().mockResolvedValue({
+        pending: 3,
+        attention: 0,
+        items: [],
+        run: run({}),
+      })
+      const { wrapper } = await mountCard({
+        pending: 3,
+        attention: 0,
+        items: [],
+        run: null,
+      }, library, { getIntakeLedger })
+      expect(wrapper.get('[data-testid="intake-running"]').text()).toBe('入库整理进行中 · 刮削 · 执行 3/10')
+      expect(wrapper.find('[data-testid="intake-last-run"]').exists()).toBe(false)
+      const before = getIntakeLedger.mock.calls.length
+      await vi.advanceTimersByTimeAsync(3200)
+      expect(getIntakeLedger.mock.calls.length).toBeGreaterThan(before)
+
+      getIntakeLedger.mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: run({
+          result: 'succeeded',
+          phase: null,
+          passed: 3,
+          finished_at: '2026-01-01T00:05:00Z',
+        }),
+      })
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(wrapper.find('[data-testid="intake-running"]').exists()).toBe(false)
+      const settled = getIntakeLedger.mock.calls.length
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(getIntakeLedger.mock.calls.length).toBe(settled)
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('shows the latest run summary with its result, reason and workset', async () => {
+    const { wrapper } = await mountCard({
+      pending: 1,
+      attention: 0,
+      items: [],
+      run: run({
+        result: 'refused',
+        reason_code: 'RECORD_COVERS_PENDING',
+        phase: null,
+        finished_at: '2026-01-01T00:00:01Z',
+      }),
+    })
+    const text = wrapper.get('[data-testid="intake-last-run"]').text()
+    expect(text).toContain('已拒绝')
+    expect(text).toContain('当前工作集仍有封面在下载')
+    expect(text).toContain('ws-123456789')
+    expect(wrapper.find('[data-testid="intake-running"]').exists()).toBe(false)
+  })
+
+  it('shows the settled counts of a succeeded run, and the card for a run alone', async () => {
+    const { wrapper } = await mountCard({
+      pending: 0,
+      attention: 0,
+      items: [],
+      run: run({
+        result: 'succeeded',
+        phase: null,
+        passed: 2,
+        attention: 1,
+        deferred: 0,
+        finished_at: '2026-01-01T00:00:01Z',
+      }),
+    })
+    expect(wrapper.get('[data-testid="intake-last-run"]').text()).toContain('通过 2 · 需注意 1 · 待重试 0')
   })
 })

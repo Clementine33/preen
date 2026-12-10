@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -131,8 +132,11 @@ func (r *Repository) ReplaceCurrentWorkset(
 	operations []workset.Operation,
 	drafts []workset.OperationDraft,
 	expectedCurrentID string,
+	opts ...workset.ReplaceOption,
 ) error {
-	write := func() error { return r.replaceCurrentWorkset(w, members, operations, drafts, expectedCurrentID) }
+	write := func() error {
+		return r.replaceCurrentWorkset(w, members, operations, drafts, expectedCurrentID, opts)
+	}
 	if r.PlanRetirementGuard != nil {
 		return r.PlanRetirementGuard(write)
 	}
@@ -141,7 +145,7 @@ func (r *Repository) ReplaceCurrentWorkset(
 
 func (r *Repository) replaceCurrentWorkset(
 	w *workset.Workset, members []workset.WorksetMember, operations []workset.Operation,
-	drafts []workset.OperationDraft, expectedCurrentID string,
+	drafts []workset.OperationDraft, expectedCurrentID string, opts []workset.ReplaceOption,
 ) error {
 	tx, err := r.db.Begin()
 	if err != nil {
@@ -167,6 +171,15 @@ func (r *Repository) replaceCurrentWorkset(
 		}
 		if busy {
 			return workset.ErrRecordBusy
+		}
+		if slices.Contains(opts, workset.RefuseUnsettledCovers) {
+			covers, err := recordHasUnsettledCoversTx(tx, current.ID)
+			if err != nil {
+				return err
+			}
+			if covers {
+				return workset.ErrRecordCoversPending
+			}
 		}
 		if err := retireWorksetTx(tx, current.ID); err != nil {
 			return err
@@ -245,6 +258,16 @@ func recordActiveSessionTx(tx *sql.Tx, worksetID string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// recordHasUnsettledCoversTx reports whether any execution of the record still
+// has a pending or running cover delivery, which retiring the record cancels.
+func recordHasUnsettledCoversTx(tx *sql.Tx, worksetID string) (bool, error) {
+	var n int
+	err := tx.QueryRow(`SELECT COUNT(*) FROM cover_deliveries
+		WHERE status IN ('pending','running')
+		AND execution_id IN (SELECT execution_id FROM plan_executions WHERE workset_id = ?)`, worksetID).Scan(&n)
+	return n > 0, err
 }
 
 // InsertWorksetTx is the transaction-scoped form of the workset insert

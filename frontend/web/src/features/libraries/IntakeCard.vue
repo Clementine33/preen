@@ -6,20 +6,20 @@ import { Button } from '@/components/ui/button'
 import Modal from '@/components/ui/modal/Modal.vue'
 import { useToast } from '@/composables/use-toast'
 import { useApiClient } from '@/lib/api/client'
+import { INTAKE_RESULT_TEXT, INTAKE_STEP_TEXT, intakeProgressText, intakeReasonText } from '@/lib/intake-text'
 import { ignoreIntakeMutationOptions, INTAKE_PAGE_SIZE, intakeQueryOptions } from '@/queries/libraries'
 
 /**
  * The 入库整理 card of one library's overview (ADR 0021): how many copies the
  * intake is still holding (pending) or has stopped on (attention), the paged
- * attention list, and ignoring. Ignoring deletes ledger rows; nothing here
- * runs an intake step.
+ * attention list, ignoring, and the latest Automation Run: its step and progress
+ * while it runs (the ledger read polls meanwhile) and its summary after. Ignoring
+ * deletes ledger rows; nothing here starts a run.
  *
  * It is hidden while the ledger is empty and both switches are off, so a
  * library that never used intake shows nothing.
  */
 const props = defineProps<{ library: Library }>()
-
-const STEP_TEXT: Record<string, string> = { metadata_refresh: '刮削', rename: '重命名' }
 
 const api = useApiClient()
 const queryClient = useQueryClient()
@@ -32,7 +32,14 @@ const pending = computed(() => ledger.value?.pending ?? 0)
 const attention = computed(() => ledger.value?.attention ?? 0)
 const pageCount = computed(() => Math.max(1, Math.ceil(attention.value / INTAKE_PAGE_SIZE)))
 const switchesOn = computed(() => props.library.intake_metadata_refresh || props.library.intake_rename)
-const visible = computed(() => switchesOn.value || pending.value + attention.value > 0)
+const lastRun = computed(() => ledger.value?.run ?? null)
+const visible = computed(() => switchesOn.value || pending.value + attention.value > 0 || lastRun.value !== null)
+const finishedAt = computed(() => {
+  const at = lastRun.value?.finished_at ?? lastRun.value?.started_at
+  return at
+    ? new Date(at).toLocaleString()
+    : ''
+})
 
 // Another library, or ignoring the last rows of the final page, must not strand the list past its end.
 watch(() => props.library.id, () => { page.value = 1 })
@@ -90,6 +97,21 @@ async function run(target: { copyId: string } | { state: IntakeState }) {
       </div>
     </div>
 
+    <p
+      v-if="lastRun?.result === 'running'"
+      class="mt-2 text-xs text-[var(--text-secondary)]"
+      data-testid="intake-running"
+    >
+      入库整理进行中 · {{ intakeProgressText(lastRun) }}
+    </p>
+    <p v-else-if="lastRun" class="mt-2 text-xs text-[var(--text-muted)]" data-testid="intake-last-run">
+      最近一次 {{ finishedAt }} · {{ INTAKE_RESULT_TEXT[lastRun.result] }}
+      <template v-if="lastRun.reason_code"> · {{ intakeReasonText(lastRun.reason_code) }}</template>
+      <template v-if="lastRun.result === 'succeeded'">
+        · 通过 {{ lastRun.passed }} · 需注意 {{ lastRun.attention }} · 待重试 {{ lastRun.deferred }}
+      </template>
+      <template v-if="lastRun.workset_id"> · 工作集 <span class="font-mono" :title="lastRun.workset_id">{{ lastRun.workset_id.slice(0, 12) }}</span></template>
+    </p>
     <p v-if="query.isError.value" class="mt-2 text-xs text-destructive" role="alert">
       读取入库整理状态失败
     </p>
@@ -102,7 +124,7 @@ async function run(target: { copyId: string } | { state: IntakeState }) {
       >
         <span class="min-w-0 flex-1 truncate" :title="item.rel_path">{{ item.rel_path }}</span>
         <span class="shrink-0 text-[var(--text-secondary)]">
-          {{ item.step ? (STEP_TEXT[item.step] ?? item.step) : '—' }}
+          {{ item.step ? (INTAKE_STEP_TEXT[item.step] ?? item.step) : '—' }}
         </span>
         <span v-if="item.reason_code" class="shrink-0 font-mono text-[var(--text-muted)]">{{ item.reason_code }}</span>
         <Button

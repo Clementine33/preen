@@ -615,6 +615,23 @@ CREATE TABLE intake_ledger (
 ) STRICT;
 CREATE INDEX idx_intake_ledger_library ON intake_ledger(library_id, state);
 
+-- The latest Automation Run of each library (ADR 0021); no history is kept.
+CREATE TABLE intake_run (
+    library_id TEXT PRIMARY KEY REFERENCES libraries(id) ON DELETE CASCADE,
+    result TEXT NOT NULL CHECK (result IN ('running', 'succeeded', 'refused', 'stopped', 'failed', 'interrupted')),
+    reason_code TEXT NOT NULL DEFAULT '',
+    workset_id TEXT NOT NULL DEFAULT '',
+    step TEXT NOT NULL DEFAULT '',
+    phase TEXT NOT NULL DEFAULT '',
+    done INTEGER NOT NULL DEFAULT 0,
+    total INTEGER NOT NULL DEFAULT 0,
+    passed INTEGER NOT NULL DEFAULT 0,
+    attention INTEGER NOT NULL DEFAULT 0,
+    deferred INTEGER NOT NULL DEFAULT 0,
+    started_at TEXT NOT NULL,
+    finished_at TEXT
+) STRICT;
+
 -- The single user's data about a work. No row is inserted up front: a missing
 -- row reads as unrated with an empty note. Favorites is collection membership.
 CREATE TABLE work_user_data (

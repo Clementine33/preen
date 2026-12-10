@@ -904,6 +904,7 @@ export interface WireSchemas {
   intakeIgnoreResponse: IntakeIgnoreResponse
   intakeLedgerItemResponse: IntakeLedgerItemResponse
   intakeLedgerResponse: IntakeLedgerResponse
+  intakeRunResponse: IntakeRunResponse
   libraryCreateRequest: LibraryCreateRequest
   libraryListResponse: LibraryListResponse
   libraryPatchRequest: LibraryPatchRequest
@@ -3101,6 +3102,7 @@ export interface IntakeLedgerResponse {
   attention: number
   items: IntakeLedgerResponse_IntakeLedgerItemResponse[]
   pending: number
+  run: IntakeLedgerResponse_IntakeRunResponse | null
 }
 export interface IntakeLedgerResponse_IntakeLedgerItemResponse {
   copy_id: string
@@ -3109,6 +3111,34 @@ export interface IntakeLedgerResponse_IntakeLedgerItemResponse {
   step: string | null
   updated_at: string
   work_code: string
+}
+export interface IntakeLedgerResponse_IntakeRunResponse {
+  attention: number
+  deferred: number
+  done: number
+  finished_at: string | null
+  passed: number
+  phase: ('planning' | 'executing') | null
+  reason_code: string | null
+  result: 'running' | 'succeeded' | 'refused' | 'stopped' | 'failed' | 'interrupted'
+  started_at: string
+  step: string | null
+  total: number
+  workset_id: string | null
+}
+export interface IntakeRunResponse {
+  attention: number
+  deferred: number
+  done: number
+  finished_at: string | null
+  passed: number
+  phase: ('planning' | 'executing') | null
+  reason_code: string | null
+  result: 'running' | 'succeeded' | 'refused' | 'stopped' | 'failed' | 'interrupted'
+  started_at: string
+  step: string | null
+  total: number
+  workset_id: string | null
 }
 export interface LibraryCreateRequest {
   name?: string

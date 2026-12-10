@@ -66,6 +66,20 @@ var ErrCurrentRecordChanged = errors.New("current record changed")
 // queued or running planning session or execution.
 var ErrRecordBusy = errors.New("record has a queued or running session")
 
+// ErrRecordCoversPending is returned when a replace that asked to refuse
+// unsettled covers finds a pending or running cover delivery on the record.
+var ErrRecordCoversPending = errors.New("record has a pending or running cover delivery")
+
+// ReplaceOption narrows when ReplaceCurrentWorkset may retire the current
+// record, beyond the always-on refusal of a queued or running session.
+type ReplaceOption int
+
+// RefuseUnsettledCovers refuses the replace while any execution of the current
+// record still has a pending or running cover delivery; retiring the record
+// would otherwise cancel those deliveries. The check shares the replace's
+// transaction, against the record that transaction read as current.
+const RefuseUnsettledCovers ReplaceOption = iota + 1
+
 // PlanStepRecord is one persisted payload row of a plan (task-owned content:
 // the conversion task stores its resolved policy/classifier snapshots here).
 type PlanStepRecord struct {

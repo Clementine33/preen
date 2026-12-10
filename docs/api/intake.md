@@ -17,6 +17,9 @@ row.
 
 An unknown library is 404 `LIBRARY_NOT_FOUND` on every route.
 
+The ledger is written by two paths: the scan merge enrolls copies, and an
+Automation Run (below) settles them. The routes here only read and ignore.
+
 ## Reading
 
 `pending` and `attention` count the library's rows by state, whatever the page.
@@ -24,7 +27,8 @@ An unknown library is 404 `LIBRARY_NOT_FOUND` on every route.
 `copy_id`, `work_code`, the copy's library-relative directory `rel_path`, the
 `step` it stopped at (`metadata_refresh` or `rename`) and the `reason_code`;
 `step` and `reason_code` are `null` while no run has recorded them. `updated_at`
-is when the row last changed.
+is when the row last changed. `run` is the library's latest Automation Run
+([intakeRunResponse](schema/intakeRunResponse.json)), `null` before its first.
 
 `limit` and `page` follow the work listing: an absent `limit` is 50 and a
 supplied one an integer 1–200, an absent `page` is the first and a supplied one
@@ -65,3 +69,45 @@ against the library's bindings as they were before the merge:
 A failed or cancelled scan merges nothing and enrolls nothing. A row is deleted
 with its copy: unbinding it in a later scan or deleting the library removes it. A rename Preen performs keeps the copy id,
 so its row survives.
+
+## Automation Run
+
+After a Library Scan completes successfully and has released its admission slot,
+the backend starts a run in the background for the library when its metadata
+switch is on ([intake switches](libraries.md#intake-switches)); a failed or
+canceled scan starts none. The run replaces the library's current Workset with
+every `pending` and `attention` copy, plans the metadata refresh operation,
+executes only the members the plan judged able to proceed, and settles the ledger:
+a copy that passed every enabled step loses its row, a copy that needs the user
+becomes `attention` with its `step` and `reason_code`, and a copy that must be
+retried stays `pending` with the reason recorded. Settings are the common settings
+of the operation; automation adds no mode of its own.
+
+A run is refused, never queued. The copies stay in the ledger and the refusal is
+the latest run (`result: refused`, `reason_code`):
+
+| `reason_code` | Meaning |
+| --- | --- |
+| `RECORD_BUSY` | the current Workset has a queued or running planning or execution session |
+| `RECORD_COVERS_PENDING` | an execution of the current Workset still has pending or running cover deliveries |
+| `RECORD_REPLACED` | the user replaced the Workset while the run was starting |
+| `TOO_MANY_CANDIDATES` | the unfinished copies exceed the Workset member limit; ignore some or process them by hand |
+
+The busy checks run in the transaction that replaces the Workset, against the
+record that transaction reads, because the replacement cancels the old record's
+cover deliveries. A scan that finds a run already in flight starts none; that
+refusal is not stored, because the stored run is the one in flight.
+
+`result` is `running`, `succeeded`, `refused`, `stopped`, `failed` or `interrupted`.
+A run is `stopped` when the user replaced the Workset mid-run
+(`WORKSET_NOT_FOUND`, `VERSION_CONFLICT`, `PLAN_NOT_EXECUTABLE`), the planning
+session was canceled (`GENERATION_CANCELED`) or the process shut down
+(`SHUTDOWN`); `failed` when planning or execution could not proceed (the Workset
+error code, or `GENERATION_FAILED`). A stopped or failed run leaves the copies it
+had not judged in the ledger; nothing resumes after a restart, and a run still
+`running` at startup becomes `interrupted`. While `running`, `step`
+(`metadata_refresh`), `phase` (`planning` or `executing`) and `done`/`total`
+(members planned or executed so far) show the progress; once it ended
+`passed`, `attention` and `deferred` count how its copies were settled and
+`finished_at` is set. `workset_id` is the Workset the run built.
+Only the latest run per library is kept.

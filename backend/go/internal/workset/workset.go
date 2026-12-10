@@ -226,7 +226,13 @@ func (s *serviceImpl) persistCurrentWorkset(
 			DraftJSON: string(raw), DraftHash: hash, UpdatedAt: now,
 		})
 	}
-	if replaceErr := s.repo.ReplaceCurrentWorkset(ws, rows, ops, drafts, req.ExpectedCurrentID); replaceErr != nil {
+	var opts []ReplaceOption
+	if req.RefuseUnsettledCovers {
+		opts = append(opts, RefuseUnsettledCovers)
+	}
+	if replaceErr := s.repo.ReplaceCurrentWorkset(
+		ws, rows, ops, drafts, req.ExpectedCurrentID, opts...,
+	); replaceErr != nil {
 		switch {
 		case errors.Is(replaceErr, ErrWorksetIdemConflict):
 			if result, replayed, _ := s.replayCreate(ctx, lib, req, requestHash, skipped); replayed {
@@ -238,6 +244,13 @@ func (s *serviceImpl) persistCurrentWorkset(
 				ErrKindConflict,
 				"RECORD_REPLACED",
 				"the current record changed while this request was in flight",
+				replaceErr,
+			)
+		case errors.Is(replaceErr, ErrRecordCoversPending):
+			return nil, NewError(
+				ErrKindConflict,
+				"RECORD_COVERS_PENDING",
+				"the record being replaced has pending or running cover deliveries",
 				replaceErr,
 			)
 		case errors.Is(replaceErr, ErrRecordBusy):

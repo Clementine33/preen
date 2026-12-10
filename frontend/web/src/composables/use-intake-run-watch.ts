@@ -5,6 +5,7 @@ import { useApiClient } from '@/lib/api/client'
 import { intakeReasonText } from '@/lib/intake-text'
 import { intakeQueryOptions } from '@/queries/libraries'
 import { queryKeys } from '@/queries/query-keys'
+import { syncAfterIntakeRun } from '@/queries/worksets'
 import { useTaskResultNotice } from './use-task-toast'
 
 /** How often a run is looked for and followed, and how long a scan waits for one to start. */
@@ -97,6 +98,7 @@ export function useIntakeRunWatch() {
     void queryClient.invalidateQueries({
       queryKey: queryKeys.libraries.intakePrefix(library.id),
     })
+    void syncAfterIntakeRun(queryClient, library.id, run.workset_id)
     notice({
       libraryId: library.id,
       libraryName: library.name,

@@ -56,7 +56,7 @@ const workset: Workset = {
   created_at: '',
   updated_at: '',
 }
-function revision(selectedStale = false) {
+function revision(selectedStale = false, blockedMember = '') {
   return {
     plan_id: 'plan',
     counts,
@@ -73,6 +73,25 @@ function revision(selectedStale = false) {
         ? 'stale'
         : 'valid',
       has_components: true,
+      ...(name === blockedMember
+        ? {
+            task: {
+              status: 'blocked',
+              matched: {
+                applicable: true,
+                blocked: true,
+                unmet: false,
+                changes: false,
+              },
+              unmatched: {
+                applicable: false,
+                blocked: false,
+                unmet: false,
+                changes: false,
+              },
+            },
+          }
+        : {}),
     })),
   }
 }
@@ -151,15 +170,19 @@ describe('selected conversion execution', () => {
     expect(wrapper.get('[data-testid="execute-selected"]').attributes('disabled')).toBeUndefined()
     wrapper.unmount()
   })
-  it('blocks stale selected roots and globally blocked components', async () => {
-    for (const [stale, blocked] of [
-      [true, 0],
-      [false, 1],
+  it('blocks stale selected roots', async () => {
+    const wrapper = await page(vi.fn().mockResolvedValue(revision(true)))
+    expect(wrapper.get('[data-testid="execute-selected"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+  it('ignores blocked components of unselected members but blocks on a selected one', async () => {
+    // Only member `a` is selected; the plan-wide blocked count is 1 either way.
+    for (const [blockedMember, disabled] of [
+      ['b', false],
+      ['a', true],
     ] as const) {
-      const detail = revision(stale)
-      detail.counts = { ...counts, blocked }
-      const wrapper = await page(vi.fn().mockResolvedValue(detail), blocked)
-      expect(wrapper.get('[data-testid="execute-selected"]').attributes('disabled')).toBeDefined()
+      const wrapper = await page(vi.fn().mockResolvedValue(revision(false, blockedMember)), 1)
+      expect(wrapper.get('[data-testid="execute-selected"]').attributes('disabled') !== undefined).toBe(disabled)
       wrapper.unmount()
     }
   })

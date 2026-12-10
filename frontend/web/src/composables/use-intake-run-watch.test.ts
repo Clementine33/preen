@@ -1,10 +1,12 @@
 import type { IntakeRun, Library } from '@/lib/api/types'
+import { useQueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { apiClientKey } from '@/lib/api/client'
+import { queryKeys } from '@/queries/query-keys'
 import { useTaskToastStore } from '@/stores/task-toast'
 import { apiStub } from '@/test/api-stub'
 import { installTestQueryPlugin } from '@/test/query-client'
@@ -67,9 +69,11 @@ async function setup(getIntakeLedger: ReturnType<typeof vi.fn>) {
   })
   await router.push('/')
   let watcher!: ReturnType<typeof useIntakeRunWatch>
+  let queryClient!: ReturnType<typeof useQueryClient>
   mount(defineComponent({
     setup() {
       watcher = useIntakeRunWatch()
+      queryClient = useQueryClient()
       return () => h('div')
     },
   }), {
@@ -84,6 +88,7 @@ async function setup(getIntakeLedger: ReturnType<typeof vi.fn>) {
   })
   return {
     watcher,
+    queryClient,
     toast: useTaskToastStore(),
   }
 }
@@ -129,6 +134,21 @@ describe('intake run watch', () => {
     await vi.advanceTimersByTimeAsync(INTAKE_WATCH_START_GRACE_MS + 2 * INTAKE_WATCH_POLL_MS)
     await quiet
     expect(toast.current).toBeNull()
+  })
+
+  it('refreshes the path, works and current-record caches when the run ends', async () => {
+    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ result: 'succeeded', finished_at: '2026-02-01T00:00:01Z' })))
+    const { watcher, queryClient } = await setup(getIntakeLedger)
+    const keys = [
+      queryKeys.libraries.dirs('lib-1'),
+      queryKeys.libraries.memberTreesPrefix('lib-1'),
+      queryKeys.works.content('RJ01'),
+      queryKeys.worksets.current('lib-1', 'rename'),
+    ]
+    for (const key of keys) queryClient.setQueryData(key, { marker: 'stale' })
+    await watcher.watch(library, null)
+    await flushPromises()
+    for (const key of keys) expect(queryClient.getQueryData(key)).toBeUndefined()
   })
 
   it('follows no run for a library with every intake switch off', async () => {

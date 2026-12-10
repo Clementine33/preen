@@ -13,6 +13,7 @@ import {
   syncAfterExecutionRefusal,
   syncAfterExecutionTerminal,
   syncAfterGenerationTerminal,
+  syncAfterIntakeRun,
 } from './worksets'
 
 const operation: Operation = {
@@ -248,6 +249,26 @@ describe('execution cache synchronization', () => {
     await syncAfterExecutionTerminal(client, 'ws-1', 'conversion')
 
     for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+  })
+
+  it('an intake run terminal refreshes the paths, works, current record and workset views like an execution', async () => {
+    const client = createTestQueryClient()
+    const keys = [
+      queryKeys.libraries.dirs('lib-a'),
+      queryKeys.libraries.memberTreesPrefix('lib-a'),
+      queryKeys.works.content('RJ01'),
+      queryKeys.worksets.current('lib-a', 'rename'),
+      queryKeys.worksets.operation('ws-1', 'metadata_refresh'),
+      queryKeys.worksets.operation('ws-1', 'rename'),
+    ]
+    for (const key of keys) client.setQueryData(key, { marker: 'stale' })
+    const other = queryKeys.libraries.dirs('lib-other')
+    client.setQueryData(other, { marker: 'keep' })
+
+    await syncAfterIntakeRun(client, 'lib-a', 'ws-1')
+
+    for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
+    expect(client.getQueryData(other)).toEqual({ marker: 'keep' })
   })
 })
 

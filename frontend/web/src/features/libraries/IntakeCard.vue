@@ -5,6 +5,7 @@ import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import Modal from '@/components/ui/modal/Modal.vue'
+import { useIntakePage } from '@/composables/use-intake-page'
 import { useToast } from '@/composables/use-toast'
 import { useApiClient } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
@@ -12,7 +13,7 @@ import { RENAME } from '@/lib/api/types'
 import { INTAKE_RESULT_TEXT, INTAKE_STEP_TEXT, intakeLoadErrorText, intakeProgressText, intakeReasonText } from '@/lib/intake-text'
 import { newIdempotencyKey } from '@/lib/utils'
 import { ignoreIntakeMutationOptions, INTAKE_PAGE_SIZE, intakeQueryOptions } from '@/queries/libraries'
-import { currentRecordQueryOptions, loadIntakeWorksetMutationOptions } from '@/queries/worksets'
+import { currentRecordQueryOptions, loadIntakeWorksetMutationOptions, syncAfterIntakeRun } from '@/queries/worksets'
 
 /**
  * The 入库整理 card of one library's overview (ADR 0021): how many copies the
@@ -24,8 +25,10 @@ import { currentRecordQueryOptions, loadIntakeWorksetMutationOptions } from '@/q
  * workset is the one the last run built, else 「载入到工作集」, which replaces the
  * current workset with all attention copies after a confirmation.
  *
- * It is hidden while the ledger is empty and both switches are off, so a
- * library that never used intake shows nothing.
+ * It is hidden while the ledger is empty and both switches are off (a stored
+ * run summary alone does not show it), so a library that never used intake
+ * shows nothing. The attention list is collapsed until asked for; its page is
+ * part of the address.
  */
 const props = defineProps<{ library: Library }>()
 
@@ -33,15 +36,17 @@ const api = useApiClient()
 const queryClient = useQueryClient()
 const toast = useToast()
 
-const page = ref(1)
+const libraryId = computed(() => props.library.id)
+const pageCount = ref<number | null>(null)
+const { page, setPage } = useIntakePage(libraryId, pageCount)
 const query = useQuery(() => intakeQueryOptions(api, props.library.id, page.value))
 const ledger = computed(() => query.data.value)
 const pending = computed(() => ledger.value?.pending ?? 0)
 const attention = computed(() => ledger.value?.attention ?? 0)
-const pageCount = computed(() => Math.max(1, Math.ceil(attention.value / INTAKE_PAGE_SIZE)))
 const switchesOn = computed(() => props.library.intake_metadata_refresh || props.library.intake_rename)
 const lastRun = computed(() => ledger.value?.run ?? null)
-const visible = computed(() => switchesOn.value || pending.value + attention.value > 0 || lastRun.value !== null)
+const visible = computed(() => switchesOn.value || pending.value + attention.value > 0)
+const expanded = ref(page.value > 1)
 const finishedAt = computed(() => {
   const at = lastRun.value?.finished_at ?? lastRun.value?.started_at
   return at
@@ -49,12 +54,13 @@ const finishedAt = computed(() => {
     : ''
 })
 
-// Another library, or ignoring the last rows of the final page, must not strand the list past its end.
-watch(() => props.library.id, () => { page.value = 1 })
-watch([page, pageCount], () => {
-  if (page.value > pageCount.value)
-    page.value = pageCount.value
-})
+// Counts of a placeholder (the previous library's) must not correct the page.
+watch(() => [ledger.value, query.isPlaceholderData.value] as const, ([data, placeholder]) => {
+  pageCount.value = data && !placeholder
+    ? Math.max(1, Math.ceil(data.attention / INTAKE_PAGE_SIZE))
+    : null
+}, { immediate: true })
+const lastPage = computed(() => pageCount.value ?? 1)
 
 // The library's one current workset, read as the workbench reads it. The cache
 // can predate a run that built a new one, so it is re-read on mount and when the run changes.
@@ -64,6 +70,11 @@ const currentQuery = useQuery(() => ({
 }))
 const currentId = computed(() => currentQuery.data.value?.workset?.workset_id ?? '')
 watch(() => [lastRun.value?.workset_id, lastRun.value?.result], () => void currentQuery.refetch())
+// A run seen finishing has moved files and works: refresh what a finished execution refreshes.
+watch(() => lastRun.value?.result, (result, was) => {
+  if (was === 'running' && result && result !== 'running')
+    void syncAfterIntakeRun(queryClient, props.library.id, lastRun.value?.workset_id ?? null)
+})
 const running = computed(() => lastRun.value?.result === 'running')
 const canOpen = computed(() => Boolean(lastRun.value?.workset_id) && currentId.value === lastRun.value?.workset_id)
 const canLoad = computed(() => !canOpen.value && attention.value > 0)
@@ -93,23 +104,35 @@ const loadMutation = useMutation(() => loadIntakeWorksetMutationOptions(api, que
 const loadOpen = ref(false)
 const loadError = ref('')
 let loadKey = ''
+// What the user was shown when the dialog opened: the confirmation covers
+// replacing exactly this workset of this library, never a newer one.
+let pinned = { libraryId: '', currentId: '' }
 
 function askLoad() {
   loadError.value = ''
   loadKey = newIdempotencyKey()
+  pinned = { libraryId: props.library.id, currentId: currentId.value }
   loadOpen.value = true
 }
+watch(libraryId, () => { loadOpen.value = false })
 
 async function load() {
+  if (pinned.libraryId !== props.library.id)
+    return
   loadError.value = ''
   try {
-    await loadMutation.mutateAsync({ expectedCurrentId: currentId.value || undefined, idempotencyKey: loadKey })
+    await loadMutation.mutateAsync({ expectedCurrentId: pinned.currentId || undefined, idempotencyKey: loadKey })
   }
   catch (error) {
     const { code, message } = errorDetails(error, '载入工作集失败')
     loadError.value = intakeLoadErrorText(code) ?? message
-    if (code === 'RECORD_REPLACED')
-      void currentQuery.refetch()
+    if (code === 'RECORD_REPLACED') {
+      // Nothing is resent: the dialog states the replacement, and the user's next
+      // confirmation covers the workset seen now, under a fresh key.
+      await currentQuery.refetch()
+      pinned = { libraryId: pinned.libraryId, currentId: currentId.value }
+      loadKey = newIdempotencyKey()
+    }
     return
   }
   loadOpen.value = false
@@ -145,6 +168,16 @@ async function run(target: { copyId: string } | { state: IntakeState }) {
       </span>
       <div class="ml-auto flex items-center gap-1">
         <Button
+          v-if="attention > 0"
+          size="xs"
+          variant="ghost"
+          data-testid="intake-toggle"
+          :aria-expanded="expanded"
+          @click="expanded = !expanded"
+        >
+          {{ expanded ? '收起' : '展开' }}
+        </Button>
+        <Button
           v-if="canOpen"
           size="xs"
           data-testid="intake-open-workset"
@@ -156,7 +189,7 @@ async function run(target: { copyId: string } | { state: IntakeState }) {
           v-else-if="canLoad"
           size="xs"
           data-testid="intake-load-workset"
-          :disabled="running"
+          :disabled="running || currentQuery.isPending.value"
           @click="askLoad"
         >
           载入到工作集
@@ -200,7 +233,7 @@ async function run(target: { copyId: string } | { state: IntakeState }) {
     <p v-if="query.isError.value" class="mt-2 text-xs text-destructive" role="alert">
       读取入库整理状态失败
     </p>
-    <ul v-if="attention > 0" class="mt-2 divide-y divide-border" data-testid="intake-attention-list">
+    <ul v-if="expanded && attention > 0" class="mt-2 divide-y divide-border" data-testid="intake-attention-list">
       <li
         v-for="item in ledger?.items ?? []"
         :key="item.copy_id"
@@ -223,16 +256,16 @@ async function run(target: { copyId: string } | { state: IntakeState }) {
         </Button>
       </li>
     </ul>
-    <p v-else class="mt-2 text-xs text-[var(--text-muted)]" data-testid="intake-no-attention">
+    <p v-else-if="attention === 0" class="mt-2 text-xs text-[var(--text-muted)]" data-testid="intake-no-attention">
       没有需要注意的副本。
     </p>
 
-    <div v-if="pageCount > 1" class="mt-2 flex items-center justify-end gap-2 text-xs">
-      <Button size="xs" variant="ghost" data-testid="intake-prev" :disabled="page <= 1" @click="page--">
+    <div v-if="expanded && lastPage > 1" class="mt-2 flex items-center justify-end gap-2 text-xs">
+      <Button size="xs" variant="ghost" data-testid="intake-prev" :disabled="page <= 1" @click="setPage(page - 1)">
         上一页
       </Button>
-      <span class="text-[var(--text-muted)]" data-testid="intake-page">{{ page }} / {{ pageCount }}</span>
-      <Button size="xs" variant="ghost" data-testid="intake-next" :disabled="page >= pageCount" @click="page++">
+      <span class="text-[var(--text-muted)]" data-testid="intake-page">{{ page }} / {{ lastPage }}</span>
+      <Button size="xs" variant="ghost" data-testid="intake-next" :disabled="page >= lastPage" @click="setPage(page + 1)">
         下一页
       </Button>
     </div>

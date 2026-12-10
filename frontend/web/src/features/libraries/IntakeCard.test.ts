@@ -4,6 +4,7 @@ import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { apiClientKey, ApiError } from '@/lib/api/client'
+import { queryKeys } from '@/queries/query-keys'
 import { apiStub } from '@/test/api-stub'
 import { installTestQueryPlugin } from '@/test/query-client'
 import IntakeCard from './IntakeCard.vue'
@@ -35,7 +36,7 @@ function item(n: number, over: Partial<IntakeLedger['items'][number]> = {}): Int
   }
 }
 
-async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides: object = {}) {
+async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides: object = {}, start = '/') {
   const api = apiStub({
     getIntakeLedger: vi.fn().mockResolvedValue(ledger),
     ...overrides,
@@ -48,6 +49,8 @@ async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides
       component: { template: '<div />' },
     })),
   })
+  await router.push(start)
+  const queryPlugin = installTestQueryPlugin()
   const wrapper = mount(IntakeCard, {
     props: { library: lib },
     attachTo: document.body,
@@ -55,13 +58,22 @@ async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides
       plugins: [
         router,
         createPinia(),
-        installTestQueryPlugin(),
+        queryPlugin,
       ],
       provide: { [apiClientKey as symbol]: api },
     },
   })
   await flushPromises()
-  return { wrapper, api, router }
+  return {
+    wrapper,
+    api,
+    router,
+    queryClient: queryPlugin[1].queryClient,
+  }
+}
+
+async function expand(wrapper: Awaited<ReturnType<typeof mountCard>>['wrapper']) {
+  await wrapper.get('[data-testid="intake-toggle"]').trigger('click')
 }
 
 afterEach(() => document.body.replaceChildren())
@@ -103,6 +115,9 @@ describe('intake card', () => {
       run: null,
     })
     expect(wrapper.get('[data-testid="intake-counts"]').text()).toBe('待处理 2 · 需注意 2')
+    expect(wrapper.find('[data-testid="intake-attention-row"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="intake-ignore-attention"]').exists()).toBe(true)
+    await expand(wrapper)
     const rows = wrapper.findAll('[data-testid="intake-attention-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('RJ00000001 album')
@@ -120,6 +135,7 @@ describe('intake card', () => {
       ],
       run: null,
     })
+    await expand(wrapper)
     await wrapper.get('[data-testid="intake-ignore-one"]').trigger('click')
     await flushPromises()
     expect(api.ignoreIntakeCopy).toHaveBeenCalledWith('lib-1', 'c-1')
@@ -156,12 +172,13 @@ describe('intake card', () => {
         item(page.page),
       ],
     }))
-    const { wrapper } = await mountCard({
+    const { wrapper, router } = await mountCard({
       pending: 0,
       attention: 21,
       items: [],
       run: null,
     }, library, { getIntakeLedger })
+    await expand(wrapper)
     expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('1 / 2')
     expect(wrapper.get('[data-testid="intake-prev"]').attributes('disabled')).toBeDefined()
 
@@ -170,6 +187,62 @@ describe('intake card', () => {
     expect(getIntakeLedger).toHaveBeenLastCalledWith('lib-1', { limit: 20, page: 2 }, expect.anything())
     expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('2 / 2')
     expect(wrapper.get('[data-testid="intake-next"]').attributes('disabled')).toBeDefined()
+    expect(router.currentRoute.value.query.intake_page).toBe('2')
+
+    await wrapper.get('[data-testid="intake-prev"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.intake_page).toBeUndefined()
+  })
+
+  it('opens on the page named by the address, expanded, and corrects one past the end', async () => {
+    const getIntakeLedger = vi.fn(async (_id: string, page: { page: number }) => ({
+      pending: 0,
+      attention: 21,
+      items: [
+        item(page.page),
+      ],
+    }))
+    const { wrapper, router } = await mountCard({
+      pending: 0,
+      attention: 21,
+      items: [],
+      run: null,
+    }, library, { getIntakeLedger }, '/?intake_page=2&keep=1')
+    expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('2 / 2')
+    expect(getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 2 }, expect.anything())
+
+    await router.replace({
+      query: { intake_page: '9', keep: '1' },
+    })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ intake_page: '2', keep: '1' })
+  })
+
+  it('collapses the attention list by default and toggles it, keeping counts and actions', async () => {
+    const { wrapper } = await mountCard({
+      pending: 0,
+      attention: 1,
+      items: [
+        item(1),
+      ],
+      run: null,
+    })
+    expect(wrapper.find('[data-testid="intake-attention-list"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="intake-counts"]').text()).toContain('需注意 1')
+    await expand(wrapper)
+    expect(wrapper.find('[data-testid="intake-attention-list"]').exists()).toBe(true)
+    await expand(wrapper)
+    expect(wrapper.find('[data-testid="intake-attention-list"]').exists()).toBe(false)
+  })
+
+  it('stays hidden for a stored run summary alone', async () => {
+    const { wrapper } = await mountCard({
+      pending: 0,
+      attention: 0,
+      items: [],
+      run: run({ result: 'succeeded', phase: null, finished_at: '2026-01-01T00:00:01Z' }),
+    })
+    expect(wrapper.find('[data-testid="intake-card"]').exists()).toBe(false)
   })
 
   const run = (over: Partial<IntakeRun>): IntakeRun => ({
@@ -231,6 +304,48 @@ describe('intake card', () => {
     }
   })
 
+  it('refreshes path and works caches when it sees the run finish', async () => {
+    vi.useFakeTimers()
+    try {
+      const getIntakeLedger = vi.fn().mockResolvedValue({
+        pending: 1,
+        attention: 0,
+        items: [],
+        run: run({}),
+      })
+      const { queryClient } = await mountCard({
+        pending: 1,
+        attention: 0,
+        items: [],
+        run: null,
+      }, library, { getIntakeLedger })
+      const keys = [
+        queryKeys.libraries.dirs('lib-1'),
+        queryKeys.works.content('RJ01'),
+      ]
+      for (const key of keys) queryClient.setQueryData(key, { marker: 'stale' })
+      await vi.advanceTimersByTimeAsync(1600)
+      expect(queryClient.getQueryData(keys[0])).toBeDefined() // still running
+
+      getIntakeLedger.mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: run({
+          result: 'succeeded',
+          phase: null,
+          passed: 1,
+          finished_at: '2026-01-01T00:05:00Z',
+        }),
+      })
+      await vi.advanceTimersByTimeAsync(1600)
+      for (const key of keys) expect(queryClient.getQueryData(key)).toBeUndefined()
+    }
+    finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows the latest run summary with its result, reason and workset', async () => {
     const { wrapper } = await mountCard({
       pending: 1,
@@ -250,7 +365,7 @@ describe('intake card', () => {
     expect(wrapper.find('[data-testid="intake-running"]').exists()).toBe(false)
   })
 
-  it('shows the settled counts of a succeeded run, and the card for a run alone', async () => {
+  it('shows the settled counts of a succeeded run', async () => {
     const { wrapper } = await mountCard({
       pending: 0,
       attention: 0,
@@ -263,7 +378,7 @@ describe('intake card', () => {
         deferred: 0,
         finished_at: '2026-01-01T00:00:01Z',
       }),
-    })
+    }, { ...library, intake_rename: true })
     expect(wrapper.get('[data-testid="intake-last-run"]').text()).toContain('通过 2 · 需注意 1 · 待重试 0')
   })
 
@@ -367,6 +482,41 @@ describe('intake card', () => {
       await flushPromises()
       expect(api.loadIntakeWorkset).toHaveBeenCalledWith('lib-1', 'ws-other', expect.any(String))
       expect(router.currentRoute.value.name).toBe('rename')
+    })
+
+    it('sends the workset pinned when the dialog opened, and after RECORD_REPLACED only on a new confirmation', async () => {
+      let id = 'ws-seen'
+      const getCurrentRecord = vi.fn(async () => ({
+        workset: { workset_id: id },
+      }))
+      const loadIntakeWorkset = vi.fn()
+        .mockRejectedValueOnce(new ApiError(409, 'RECORD_REPLACED', 'replaced'))
+        .mockResolvedValue({
+          workset: { workset_id: 'ws-new' },
+          created: true,
+          recorded: 1,
+          skipped: [],
+        })
+      const { wrapper, router, queryClient } = await mountCard(ledgerOf(1, null), library, { getCurrentRecord, loadIntakeWorkset })
+      await wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+      await flushPromises()
+      // A newer workset lands after the dialog opened.
+      id = 'ws-newer'
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.worksets.currentPrefix('lib-1'),
+      })
+      await flushPromises()
+      ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
+      await flushPromises()
+      expect(loadIntakeWorkset).toHaveBeenCalledTimes(1)
+      expect(loadIntakeWorkset).toHaveBeenLastCalledWith('lib-1', 'ws-seen', expect.any(String))
+      expect(document.body.querySelector('[data-testid="intake-load-error"]')?.textContent).toContain('已被替换')
+      expect(router.currentRoute.value.name).toBe('home')
+
+      ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
+      await flushPromises()
+      expect(loadIntakeWorkset).toHaveBeenCalledTimes(2)
+      expect(loadIntakeWorkset).toHaveBeenLastCalledWith('lib-1', 'ws-newer', expect.any(String))
     })
 
     it('stays on the card without a request when the confirmation is canceled', async () => {

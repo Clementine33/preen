@@ -287,7 +287,8 @@ function executionBlocked(selected = false): string | null {
     return '输入已变化，需重新生成计划版本'
   if (op.current_revision.validation_state === 'unavailable')
     return '媒体库不可用，无法校验该版本'
-  if ((counts.value?.blocked ?? 0) > 0)
+  // Selected execution counts only the selected members' blocked components, checked below.
+  if (!selected && (counts.value?.blocked ?? 0) > 0)
     return '存在阻塞项，处理后才能执行'
   return null
 }
@@ -361,6 +362,10 @@ const selectedExecuteBlocked = computed(() => {
     && member.has_components
     && (member.input === 'stale' || member.input === 'missing'))) {
     return '选中文件夹输入已变化，需重新生成计划版本'
+  }
+  if (view.members.some(member => ui.selectedMemberIds.has(member.member_id)
+    && (member.task?.matched.blocked || member.task?.unmatched.blocked))) {
+    return '选中文件夹存在阻塞项，处理后才能执行'
   }
   return null
 })

@@ -21,7 +21,7 @@ import type {
 import { infiniteQueryOptions, queryOptions } from '@tanstack/vue-query'
 import { executionViewFor } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
-import { RENAME } from '@/lib/api/types'
+import { METADATA_REFRESH, RENAME } from '@/lib/api/types'
 import { refreshOrRemoveQueries } from './cache-sync'
 import { queryKeys } from './query-keys'
 
@@ -580,6 +580,35 @@ export async function syncAfterExecutionTerminal(
     ?.workset
     ?.library
     ?.library_id ?? null
+  await syncExecutionOutcome(queryClient, libraryId, worksetId, operation)
+}
+
+// An Automation Run (ADR 0021) executes steps on the library's current workset
+// without a page observing them; once it is terminal the caches a finished
+// execution refreshes are stale the same way. The run may have run both steps.
+export async function syncAfterIntakeRun(
+  queryClient: QueryClient,
+  libraryId: string,
+  worksetId: string | null,
+): Promise<void> {
+  await Promise.all([
+    refreshOrRemoveQueries(queryClient, queryKeys.worksets.currentPrefix(libraryId)),
+    refreshOrRemoveQueries(queryClient, queryKeys.works.all()),
+    refreshOrRemoveQueries(queryClient, queryKeys.libraries.dirs(libraryId)),
+    refreshOrRemoveQueries(queryClient, queryKeys.libraries.memberTreesPrefix(libraryId)),
+    ...(worksetId
+      ? [METADATA_REFRESH, RENAME].map(operation =>
+          syncExecutionOutcome(queryClient, libraryId, worksetId, operation))
+      : []),
+  ])
+}
+
+async function syncExecutionOutcome(
+  queryClient: QueryClient,
+  libraryId: string | null,
+  worksetId: string,
+  operation: OperationType,
+): Promise<void> {
   await Promise.all([
     ...(operation === 'rename' && libraryId
       ? [

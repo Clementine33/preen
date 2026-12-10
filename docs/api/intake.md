@@ -94,12 +94,18 @@ so its row survives.
 
 After a Library Scan completes successfully and has released its admission slot,
 the backend starts a run in the background for the library when one of its
-switches is on ([intake switches](libraries.md#intake-switches)); a failed or
-canceled scan starts none. The run replaces the library's current Workset with
+switches is on ([intake switches](libraries.md#intake-switches)) and the ledger has
+an unfinished copy; a failed or canceled scan starts none. A run with no
+unfinished copy does nothing at all: no summary is stored (the previous one stays)
+and the Workset is untouched. On a library's first scan the ledger is still empty
+when the scan's completion reaches the run, because enrollment happens in the
+merge, so switching intake on right after that scan cannot start a run. The run replaces the library's current Workset with
 every `pending` and `attention` copy and runs the enabled steps in a fixed order,
 `metadata_refresh` then `rename`. Each step plans its operation, executes only the
 members the plan judged able to proceed, and judges every member. A copy stops at
-the first step that does not pass it, the others go on. The ledger is settled
+the first step that does not pass it, the others go on. A copy the user ignores
+while the run is working is not executed by a later part of the run, and the
+settlement never recreates its row. The ledger is settled
 from the verdicts: a copy that passed every enabled step loses its row, a copy
 that needs the user becomes `attention` with the `step` it stopped at and its
 `reason_code`, and a copy that must be retried stays `pending` with the reason
@@ -124,8 +130,7 @@ rename execution only after every cover delivery its metadata execution queued h
 ended (`succeeded`, `skipped`, `failed` or `canceled`; a failed cover does not
 stop a rename), and shows `phase: waiting_covers` meanwhile. If the admission
 still refuses with `COVER_DELIVERY_PENDING`, for example because the user retried
-the covers meanwhile, the run is `stopped` and the copies it had not judged stay
-as they were.
+the covers meanwhile, the run is `stopped` and the copies it had not judged go back to `pending`.
 
 A run is refused, never queued. The copies stay in the ledger and the refusal is
 the latest run (`result: refused`, `reason_code`):
@@ -148,8 +153,11 @@ A run is `stopped` when the user replaced the Workset mid-run
 execution was refused for pending covers (`COVER_DELIVERY_PENDING`), the planning
 session was canceled (`GENERATION_CANCELED`) or the process shut down
 (`SHUTDOWN`); `failed` when planning or execution could not proceed (the Workset
-error code, or `GENERATION_FAILED`). A stopped or failed run leaves the copies it
-had not judged in the ledger; nothing resumes after a restart, and a run still
+error code, or `GENERATION_FAILED`). A stopped or failed run settles the copies it had
+already judged as usual; every other copy still in the ledger goes back to
+`pending` with `step` and `reason_code` cleared, so an old `attention` reason is
+not shown for a copy the run never judged (they count as `deferred`). A run that
+was refused changes no row. Nothing resumes after a restart, and a run still
 `running` at startup becomes `interrupted`. While `running`, `step`
 (`metadata_refresh` or `rename`), `phase` (`planning`, `executing` or
 `waiting_covers`) and `done`/`total` (members planned or executed so far, or

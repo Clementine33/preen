@@ -5,11 +5,11 @@
 // Verdicts. It only sequences Operations and reads verdicts; Task payloads stay
 // opaque (ADR 0004).
 //
-// A run is refused, never queued, when the library already has a run, when the
+// A library with no unfinished copy starts no run at all. A run is refused, never queued, when the library already has a run, when the
 // current Workset is busy (the guard shares the replacement's transaction), when
 // the user replaced the Workset meanwhile, or when the candidates exceed the
 // Workset member limit. A run stopped by a replaced Workset, a failure or process
-// shutdown leaves the unjudged copies in the ledger; nothing resumes after a
+// shutdown sets the copies it did not judge back to pending; nothing resumes after a
 // restart. The latest run per library is kept as a summary and no history.
 //
 // Steps are an ordered list (steps in step.go), so a further step plugs in as one

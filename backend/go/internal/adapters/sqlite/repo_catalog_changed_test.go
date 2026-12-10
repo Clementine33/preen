@@ -6,6 +6,7 @@ import (
 
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/inventory"
+	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/works"
 )
 
@@ -72,7 +73,10 @@ func TestCatalogChangedFiresOnceAfterEachCommitThatChangesTheListing(t *testing.
 	}
 	expect(3, "rolled-back relocation")
 
-	if _, err = repo.UpdateLibrary(lib.ID, new("renamed"), nil); err != nil {
+	if _, err = repo.UpdateLibrary(
+		lib.ID,
+		func(l *library.Library) error { l.Name = "renamed"; return nil },
+	); err != nil {
 		t.Fatal(err)
 	}
 	expect(3, "name-only update")

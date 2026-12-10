@@ -92,12 +92,3 @@ func NewService(ctx context.Context, store Store, worksets Worksets) *Service {
 		poll: 500 * time.Millisecond, active: map[string]bool{},
 	}
 }
-
-// Wait blocks until every dispatched run has finished; call it after the
-// context ended.
-func (s *Service) Wait() {
-	s.mu.Lock()
-	s.closing = true
-	s.mu.Unlock()
-	s.wg.Wait()
-}

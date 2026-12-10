@@ -3,6 +3,7 @@ package sqlite_test
 import (
 	"errors"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -59,14 +60,26 @@ func TestLibraryIntakeDefaultsOffAndRefusesWithoutSuccessfulScan(t *testing.T) {
 		if status != "" {
 			f.scanned(status)
 		}
-		if err := f.svc.SetIntake(f.id, &on, nil); !errors.Is(err, library.ErrIntakeRequiresSuccessfulScan) {
+		if _, err := f.svc.Patch(
+			f.id,
+			library.PatchRequest{MetadataRefresh: &on},
+		); !errors.Is(
+			err,
+			library.ErrIntakeRequiresSuccessfulScan,
+		) {
 			t.Fatalf("status %q: err = %v, want refusal", status, err)
 		}
 		if in := f.intake(); in.MetadataRefresh || in.EnabledAt != nil {
 			t.Fatalf("status %q: refused enable changed state: %+v", status, in)
 		}
 	}
-	if err := f.svc.SetIntake("missing", &on, nil); !errors.Is(err, library.ErrLibraryNotFound) {
+	if _, err := f.svc.Patch(
+		"missing",
+		library.PatchRequest{MetadataRefresh: &on},
+	); !errors.Is(
+		err,
+		library.ErrLibraryNotFound,
+	) {
 		t.Fatalf("unknown library err = %v", err)
 	}
 }
@@ -76,7 +89,7 @@ func TestLibraryIntakeEnabledAtIsFixedWidthAndKeptByTheSecondSwitch(t *testing.T
 	on := true
 	f.scanned(library.ScanCompleted)
 	before := time.Now().Add(-time.Second)
-	if err := f.svc.SetIntake(f.id, &on, nil); err != nil {
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{MetadataRefresh: &on}); err != nil {
 		t.Fatal(err)
 	}
 	first := f.intake()
@@ -93,7 +106,7 @@ func TestLibraryIntakeEnabledAtIsFixedWidthAndKeptByTheSecondSwitch(t *testing.T
 	if _, err := time.Parse(works.TimestampFormat, raw); err != nil || len(raw) != len(works.TimestampFormat) {
 		t.Fatalf("intake_enabled_at %q is not in works.TimestampFormat: %v", raw, err)
 	}
-	if err := f.svc.SetIntake(f.id, nil, &on); err != nil {
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{Rename: &on}); err != nil {
 		t.Fatal(err)
 	}
 	if second := f.intake(); !second.Rename || !second.EnabledAt.Equal(*first.EnabledAt) {
@@ -105,21 +118,21 @@ func TestLibraryIntakeDisableIsAlwaysAllowedAndClearsTimeWhenBothOff(t *testing.
 	f := newIntakeFixture(t)
 	on, off := true, false
 	f.scanned(library.ScanCompleted)
-	if err := f.svc.SetIntake(f.id, &on, &on); err != nil {
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{MetadataRefresh: &on, Rename: &on}); err != nil {
 		t.Fatal(err)
 	}
 	f.scanned("failed")
-	if err := f.svc.SetIntake(f.id, &off, nil); err != nil {
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{MetadataRefresh: &off}); err != nil {
 		t.Fatal(err)
 	}
 	if in := f.intake(); in.MetadataRefresh || !in.Rename || in.EnabledAt == nil {
 		t.Fatalf("one off = %+v", in)
 	}
 	// Setting an already-on switch to on is not an enable, so it is not refused.
-	if err := f.svc.SetIntake(f.id, nil, &on); err != nil {
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{Rename: &on}); err != nil {
 		t.Fatalf("no-op enable refused: %v", err)
 	}
-	if err := f.svc.SetIntake(f.id, nil, &off); err != nil {
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{Rename: &off}); err != nil {
 		t.Fatal(err)
 	}
 	if in := f.intake(); in.MetadataRefresh || in.Rename || in.EnabledAt != nil {
@@ -142,7 +155,7 @@ func TestLibraryDeleteRemovesIntakeConfig(t *testing.T) {
 	if err = repo.UpdateLibraryScanState(lib.ID, library.ScanCompleted, "", time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if err = svc.SetIntake(lib.ID, &on, &on); err != nil {
+	if _, err = svc.Patch(lib.ID, library.PatchRequest{MetadataRefresh: &on, Rename: &on}); err != nil {
 		t.Fatal(err)
 	}
 	if err = repo.DeleteLibrary(lib.ID); err != nil {
@@ -160,5 +173,35 @@ func TestLibraryDeleteRemovesIntakeConfig(t *testing.T) {
 	}
 	if again.Intake.MetadataRefresh || again.Intake.Rename || again.Intake.EnabledAt != nil {
 		t.Fatalf("recreated library inherited intake config: %+v", again.Intake)
+	}
+}
+
+func TestLibraryPatchTouchesOnlyTheSentFieldsAndRefusalChangesNothing(t *testing.T) {
+	f := newIntakeFixture(t)
+	on, name := true, "renamed"
+	// Refused enable: the name sent with it is not applied either.
+	if _, err := f.svc.Patch(f.id, library.PatchRequest{Name: &name, Rename: &on}); !errors.Is(
+		err, library.ErrIntakeRequiresSuccessfulScan,
+	) {
+		t.Fatalf("err = %v, want refusal", err)
+	}
+	if got, _ := f.repo.GetLibrary(f.id); got.Name != "Music" || got.Intake.Rename {
+		t.Fatalf("refused patch changed the library: %+v", got)
+	}
+	f.scanned(library.ScanCompleted)
+	// Different switches sent concurrently both survive: each PATCH judges and
+	// writes the row it read in its own transaction.
+	var wg sync.WaitGroup
+	for _, req := range []library.PatchRequest{{MetadataRefresh: &on}, {Rename: &on}, {Name: &name}} {
+		wg.Go(func() {
+			if _, err := f.svc.Patch(f.id, req); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	got, _ := f.repo.GetLibrary(f.id)
+	if got.Name != name || !got.Intake.MetadataRefresh || !got.Intake.Rename || got.Intake.EnabledAt == nil {
+		t.Fatalf("a concurrent patch lost an update: %+v", got)
 	}
 }

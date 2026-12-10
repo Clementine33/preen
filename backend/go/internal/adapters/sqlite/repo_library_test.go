@@ -141,7 +141,10 @@ func TestListAndUpdateAndDeleteLibrary(t *testing.T) {
 	}
 
 	// Update the name; the root is fixed at creation.
-	updated, err := repo.UpdateLibrary(lib2.ID, new("Second Renamed"), nil)
+	updated, err := repo.UpdateLibrary(
+		lib2.ID,
+		func(l *library.Library) error { l.Name = "Second Renamed"; return nil },
+	)
 	if err != nil {
 		t.Fatalf("UpdateLibrary failed: %v", err)
 	}
@@ -150,7 +153,13 @@ func TestListAndUpdateAndDeleteLibrary(t *testing.T) {
 	}
 
 	// Updating an unknown library must fail with ErrLibraryNotFound.
-	if _, err := repo.UpdateLibrary("no-such-id", new("Nope"), nil); !errors.Is(err, library.ErrLibraryNotFound) {
+	if _, err := repo.UpdateLibrary(
+		"no-such-id",
+		func(*library.Library) error { return nil },
+	); !errors.Is(
+		err,
+		library.ErrLibraryNotFound,
+	) {
 		t.Errorf("expected library.ErrLibraryNotFound on update of unknown id, got %v", err)
 	}
 

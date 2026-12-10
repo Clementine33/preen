@@ -13,20 +13,13 @@ import (
 type member struct{ copyID, memberID string }
 
 // execute runs every enabled step over the ledger's unfinished copies and
-// settles the ledger from the verdicts. Copies the run could not judge are
-// left as they are.
+// settles the ledger from the verdicts. Copies a stopped or failed run could not
+// judge go back to pending.
 func (s *Service) execute(r *activeRun) outcome {
 	ctx := s.ctx
 	libraryID := r.sum.LibraryID
-	cands, err := s.store.IntakeCandidates(libraryID)
-	if err != nil {
-		slog.Error("intake candidates not read", "library_id", libraryID, "err", err)
-		return outcome{ResultFailed, "INTERNAL"}
-	}
-	switch {
-	case len(cands) == 0:
-		return outcome{ResultSucceeded, ""} // nothing unfinished: the user's Workset stays
-	case len(cands) > workset.MaxMembers:
+	cands := r.cands
+	if len(cands) > workset.MaxMembers {
 		return outcome{ResultRefused, ReasonTooManyCandidates}
 	}
 	lib, err := s.store.GetLibrary(libraryID)
@@ -59,6 +52,19 @@ func (s *Service) execute(r *activeRun) outcome {
 	if runErr == nil {
 		for _, m := range members {
 			settle = append(settle, Settlement{CopyID: m.copyID, Done: true})
+		}
+	}
+	if runErr != nil {
+		// A copy this run did not judge is not re-judged: it goes back to pending
+		// rather than keep an attention reason a later step never confirmed.
+		judged := make(map[string]bool, len(settle))
+		for _, st := range settle {
+			judged[st.CopyID] = true
+		}
+		for _, c := range cands {
+			if !judged[c.CopyID] {
+				settle = append(settle, Settlement{CopyID: c.CopyID, State: string(library.IntakePending)})
+			}
 		}
 	}
 	// Settle even after shutdown began: the verdicts already judged are final.

@@ -57,6 +57,13 @@ func (s *Service) runStep(
 	if err = s.awaitCovers(ctx, r, st); err != nil {
 		return nil, err
 	}
+	// The cover wait can be long: a copy the user ignored meanwhile is not executed.
+	if pass, err = s.dropIgnored(r, members, pass, verdicts); err != nil {
+		return nil, err
+	}
+	if len(pass) == 0 {
+		return verdicts, nil
+	}
 	if op, err = s.worksets.GetOperation(ctx, ws, st.kind); err != nil {
 		return nil, err
 	}
@@ -83,6 +90,34 @@ func (s *Service) runStep(
 		verdicts[id] = v
 	}
 	return verdicts, nil
+}
+
+// dropIgnored removes from pass the members whose ledger row is gone and records
+// them as deferred; the settlement does not recreate a row.
+func (s *Service) dropIgnored(
+	r *activeRun, members []member, pass []string, verdicts map[string]workset.MemberVerdict,
+) ([]string, error) {
+	cands, err := s.store.IntakeCandidates(r.sum.LibraryID)
+	if err != nil {
+		return nil, err
+	}
+	live := make(map[string]bool, len(cands))
+	for _, c := range cands {
+		live[c.CopyID] = true
+	}
+	copyOf := make(map[string]string, len(members))
+	for _, m := range members {
+		copyOf[m.memberID] = m.copyID
+	}
+	kept := pass[:0:0]
+	for _, id := range pass {
+		if live[copyOf[id]] {
+			kept = append(kept, id)
+			continue
+		}
+		verdicts[id] = workset.MemberVerdict{Verdict: workset.VerdictDefer, ReasonCode: ReasonIgnored}
+	}
+	return kept, nil
 }
 
 // excludeMembers saves the exclusion of the members in the step's draft under

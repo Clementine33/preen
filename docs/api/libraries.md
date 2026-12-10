@@ -29,7 +29,9 @@ New libraries default to `storage_class: "hdd"`. `PATCH` applies only the fields
 present (`name`, `storage_class`, the intake switches in [libraryPatchRequest](schema/libraryPatchRequest.json));
 any other `storage_class` value (including `""` and `null`) returns
 400 `INVALID_STORAGE_CLASS`. An omitted value preserves the current setting,
-including when edits to different fields overlap. Renaming a library
+including when edits to different fields overlap: one `PATCH` reads the row and
+writes its changes in a single transaction, so concurrent requests never undo each
+other's fields. Renaming a library
 preserves its storage class; deleting it deletes that setting with the library.
 Storage-class edits need no idle admission slot: started execution sessions and
 media-facts batches keep their captured concurrency, and later work reads the
@@ -53,7 +55,8 @@ the same fixed-width UTC form as `work_copies.created_at`
 
 A request that turns a switch on (a switch going from `false` to `true`) is
 refused with 409 `INTAKE_REQUIRES_SUCCESSFUL_SCAN` unless the library's most
-recent scan completed (`last_scan_status` is `completed`); a library that was
+recent scan completed (`last_scan_status` is `completed`, judged against the row the
+request itself writes); a library that was
 never scanned, or whose last scan failed or was cancelled, is refused. A refusal
 changes nothing, including any `name` or `storage_class` in the same request.
 Turning switches off is always allowed, and repeating a switch already on is not

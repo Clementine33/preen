@@ -90,7 +90,7 @@ func TestLegacyOverlappingLibrariesCanBeRepaired(t *testing.T) {
 		t.Fatalf("canonical duplicate changed error in legacy config: %v", err)
 	}
 	name, class := "renamed", library.StorageSSD
-	if _, err := service.Patch("inner", &name, &class); err != nil {
+	if _, err := service.Patch("inner", library.PatchRequest{Name: &name, StorageClass: &class}); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.Delete("inner"); err != nil {

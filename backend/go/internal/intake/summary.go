@@ -33,6 +33,7 @@ const (
 	ReasonShutdown          = "SHUTDOWN"
 	ReasonMemberUnavailable = "MEMBER_UNAVAILABLE"
 	ReasonNotPlanned        = "NOT_PLANNED"
+	ReasonIgnored           = "IGNORED" // the user ignored the copy during the run
 )
 
 // Run is the latest run of one library. Step, Phase, Done and Total show

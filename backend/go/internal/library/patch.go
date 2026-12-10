@@ -1,13 +1,52 @@
 package library
 
-// Patch applies a partial edit of the name and storage class: only the fields
-// the caller sent change, the rest keep the value the current row holds. The
-// root is fixed at creation, so no path moves and no admission slot is needed.
-func (s *Service) Patch(id string, name *string, storageClass *StorageClass) (*Library, error) {
-	if storageClass != nil {
-		if *storageClass != StorageHDD && *storageClass != StorageSSD {
-			return nil, ErrInvalidStorageClass
-		}
+import "time"
+
+// PatchRequest is a partial library edit: only the fields the caller sent
+// (non-nil) change.
+type PatchRequest struct {
+	Name            *string
+	StorageClass    *StorageClass
+	MetadataRefresh *bool
+	Rename          *bool
+}
+
+// Patch applies a partial edit of the name, storage class and intake switches
+// in one storage transaction, so concurrent edits of different fields never
+// overwrite each other and a refused edit changes nothing. Turning a switch on
+// is refused unless the last scan completed, judged against the row the
+// transaction reads; turning one off is always allowed. The root is fixed at
+// creation, so no path moves and no admission slot is needed.
+func (s *Service) Patch(id string, req PatchRequest) (*Library, error) {
+	if sc := req.StorageClass; sc != nil && *sc != StorageHDD && *sc != StorageSSD {
+		return nil, ErrInvalidStorageClass
 	}
-	return s.store.UpdateLibrary(id, name, storageClass)
+	return s.store.UpdateLibrary(id, func(lib *Library) error {
+		before := lib.Intake
+		if req.Name != nil {
+			lib.Name = *req.Name
+		}
+		if req.StorageClass != nil {
+			lib.StorageClass = *req.StorageClass
+		}
+		if req.MetadataRefresh != nil {
+			lib.Intake.MetadataRefresh = *req.MetadataRefresh
+		}
+		if req.Rename != nil {
+			lib.Intake.Rename = *req.Rename
+		}
+		in := lib.Intake
+		if ((in.MetadataRefresh && !before.MetadataRefresh) || (in.Rename && !before.Rename)) &&
+			lib.LastScanStatus != ScanCompleted {
+			return ErrIntakeRequiresSuccessfulScan
+		}
+		switch {
+		case !in.MetadataRefresh && !in.Rename:
+			lib.Intake.EnabledAt = nil
+		case lib.Intake.EnabledAt == nil:
+			now := time.Now()
+			lib.Intake.EnabledAt = &now
+		}
+		return nil
+	})
 }

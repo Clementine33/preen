@@ -87,13 +87,13 @@ func (r *Repository) ListLibraries() ([]*library.Library, error) {
 	return libraries, nil
 }
 
+// selectLibrary is the column list scanLibrary decodes.
+const selectLibrary = `SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error,
+	storage_class, intake_metadata_refresh, intake_rename, intake_enabled_at FROM libraries`
+
 // GetLibrary retrieves a library by id.
 func (r *Repository) GetLibrary(id string) (*library.Library, error) {
-	row := r.db.QueryRow(`
-		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class,
-		       intake_metadata_refresh, intake_rename, intake_enabled_at
-		FROM libraries WHERE id = ?
-	`, id)
+	row := r.db.QueryRow(selectLibrary+" WHERE id = ?", id)
 	lib, err := scanLibrary(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -104,53 +104,45 @@ func (r *Repository) GetLibrary(id string) (*library.Library, error) {
 	return lib, nil
 }
 
-// UpdateLibrary updates a library's name and storage class and returns the
-// updated row. The root is fixed at creation: paths stored under it (member
-// paths, the inventory, copy bindings) are relative to it, so there is no
-// rebinding. Omitted fields retain their value inside this transaction.
-func (r *Repository) UpdateLibrary(
-	id string,
-	name *string,
-	storageClass *library.StorageClass,
-) (*library.Library, error) {
-	res, err := r.db.Exec(
-		`UPDATE libraries
-		SET name = COALESCE(?, name), updated_at = ?, storage_class = COALESCE(?, storage_class)
-		WHERE id = ?`,
-		name, time.Now().Format(timeFormat), storageClass, id,
-	)
-	if err != nil {
-		return nil, err
-	}
-	if n, err := res.RowsAffected(); err != nil {
-		return nil, err
-	} else if n == 0 {
-		return nil, library.ErrLibraryNotFound
-	}
-	return r.GetLibrary(id)
-}
-
-// UpdateLibraryIntake stores the intake switches. enabled_at is written in
+// UpdateLibrary reads the library row inside a write transaction, lets edit
+// change it and writes the name, storage class and intake switches back, so
+// the edit's rules judge the row that is written. The root is fixed at
+// creation: paths stored under it (member paths, the inventory, copy bindings)
+// are relative to it, so there is no rebinding. enabled_at is written in
 // works.TimestampFormat so it compares as text with work_copies.created_at; the
 // library row's own RFC3339Nano timestamps do not.
-func (r *Repository) UpdateLibraryIntake(id string, in library.Intake) error {
-	var at any
-	if in.EnabledAt != nil {
-		at = formatWorksTimestamp(*in.EnabledAt)
-	}
-	res, err := r.db.Exec(
-		`UPDATE libraries SET intake_metadata_refresh = ?, intake_rename = ?, intake_enabled_at = ? WHERE id = ?`,
-		in.MetadataRefresh, in.Rename, at, id,
-	)
+func (r *Repository) UpdateLibrary(id string, edit func(*library.Library) error) (*library.Library, error) {
+	tx, err := r.db.Begin()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if n, err := res.RowsAffected(); err != nil {
-		return err
-	} else if n == 0 {
-		return library.ErrLibraryNotFound
+	defer tx.Rollback()
+	lib, err := scanLibrary(tx.QueryRow(selectLibrary+" WHERE id = ?", id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, library.ErrLibraryNotFound
 	}
-	return nil
+	if err != nil {
+		return nil, err
+	}
+	if err = edit(lib); err != nil {
+		return nil, err
+	}
+	var at any
+	if lib.Intake.EnabledAt != nil {
+		at = formatWorksTimestamp(*lib.Intake.EnabledAt)
+	}
+	if _, err = tx.Exec(
+		`UPDATE libraries SET name = ?, storage_class = ?, updated_at = ?,
+		 intake_metadata_refresh = ?, intake_rename = ?, intake_enabled_at = ? WHERE id = ?`,
+		lib.Name, lib.StorageClass, time.Now().Format(timeFormat),
+		lib.Intake.MetadataRefresh, lib.Intake.Rename, at, id,
+	); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, err
+	}
+	return r.GetLibrary(id)
 }
 
 // DeleteLibrary removes a library and retires its current record atomically.

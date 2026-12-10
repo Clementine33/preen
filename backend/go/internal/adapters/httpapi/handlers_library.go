@@ -86,7 +86,8 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toLibraryResponse(lib))
 }
 
-// patchLibrary edits one library's name and storage class. Only the fields the
+// patchLibrary edits one library's name, storage class and intake switches in one
+// transaction (library.Patch), so a refusal changes nothing. Only the fields the
 // request carries change; the root is fixed at creation, so a root_path field
 // is an unknown field.
 func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
@@ -110,15 +111,10 @@ func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 		storageClass = &value
 	}
-	// Intake first: a refusal must not leave the name or storage class edited.
-	var err error
-	if req.IntakeMetadataRefresh != nil || req.IntakeRename != nil {
-		err = s.deps.Library.SetIntake(r.PathValue("id"), req.IntakeMetadataRefresh, req.IntakeRename)
-	}
-	var updated *library.Library
-	if err == nil {
-		updated, err = s.deps.Library.Patch(r.PathValue("id"), req.Name, storageClass)
-	}
+	updated, err := s.deps.Library.Patch(r.PathValue("id"), library.PatchRequest{
+		Name: req.Name, StorageClass: storageClass,
+		MetadataRefresh: req.IntakeMetadataRefresh, Rename: req.IntakeRename,
+	})
 	if err != nil {
 		switch {
 		case errors.Is(err, library.ErrIntakeRequiresSuccessfulScan):

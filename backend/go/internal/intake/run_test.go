@@ -32,7 +32,7 @@ func TestRunSettlesLedgerFromVerdicts(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.root, goneDir)); err != nil {
 		t.Fatal(err)
 	}
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultSucceeded, "")
 	if got.Passed != 1 || got.Attention != 1 || got.Deferred != 1 ||
 		got.WorksetID != f.currentWorksetID() || got.FinishedAt == nil {
@@ -52,7 +52,7 @@ func TestRunSettlesLedgerFromVerdicts(t *testing.T) {
 	}
 	// Attention is re-evaluated by the next run, and a run with nothing left
 	// to do leaves the user's Workset alone.
-	if again := f.intake.Run(f.libID); again.Result != intake.ResultSucceeded || again.Attention != 1 {
+	if again := f.run(); again.Result != intake.ResultSucceeded || again.Attention != 1 {
 		t.Fatalf("second run = %+v", again)
 	}
 }
@@ -62,7 +62,7 @@ func TestRunWithNoPassingMemberStartsNoExecution(t *testing.T) {
 	if err := os.Remove(filepath.Join(f.root, goneDir)); err != nil {
 		t.Fatal(err)
 	}
-	wantRun(t, f.intake.Run(f.libID), intake.ResultSucceeded, "")
+	wantRun(t, f.run(), intake.ResultSucceeded, "")
 	op, err := f.worksets.GetOperation(t.Context(), f.currentWorksetID(), refresh.Kind)
 	if err != nil || op.LatestExecution != nil {
 		t.Fatalf("execution started for an empty pass set: %+v %v", op, err)
@@ -79,7 +79,11 @@ func TestRunWithNothingUnfinishedKeepsTheUsersWorkset(t *testing.T) {
 	if _, err := f.repo.DB().Exec("DELETE FROM intake_ledger"); err != nil {
 		t.Fatal(err)
 	}
-	wantRun(t, f.intake.Run(f.libID), intake.ResultSucceeded, "")
+	f.intake.Dispatch(f.libID)
+	f.intake.Wait()
+	if saved, _ := f.intake.LastRun(f.libID); saved != nil {
+		t.Fatalf("a run with no candidates stored a summary: %+v", saved)
+	}
 	if f.currentWorksetID() != before {
 		t.Fatal("a run with no candidates replaced the Workset")
 	}
@@ -98,11 +102,9 @@ func TestRunRefusedWhileARunIsInProgress(t *testing.T) {
 		return nil
 	}
 	f := newFixture(t, []string{passDir}, block, nil)
-	done := make(chan *intake.Run)
-	go func() { done <- f.intake.Run(f.libID) }()
+	f.intake.Dispatch(f.libID)
 	<-started
-	second := f.intake.Run(f.libID)
-	wantRun(t, second, intake.ResultRefused, intake.ReasonRunInProgress)
+	f.intake.Dispatch(f.libID) // refused: nothing is stored for it
 	var saved *intake.Run
 	for range 200 { // the executing phase is recorded just after the session starts
 		if saved, _ = f.intake.LastRun(f.libID); saved != nil && saved.Phase == intake.PhaseExecuting {
@@ -118,10 +120,10 @@ func TestRunRefusedWhileARunIsInProgress(t *testing.T) {
 		t.Fatal("a refused run changed the ledger")
 	}
 	close(release)
-	if first := <-done; first.Result == intake.ResultRunning {
+	if first := f.await(); first.Result == intake.ResultRunning {
 		t.Fatalf("first run = %+v", first)
 	}
-	if f.intake.Run(f.libID).Result == intake.ResultRefused {
+	if f.run().Result == intake.ResultRefused {
 		t.Fatal("the library stayed claimed after its run ended")
 	}
 }
@@ -131,7 +133,7 @@ func TestRunRefusedWhileTheWorksetHasAnActiveSession(t *testing.T) {
 	userReplaces(t, f.worksets, f.libID, "")
 	id := f.currentWorksetID()
 	f.blockPlanning(id)
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultRefused, "RECORD_BUSY")
 	if f.currentWorksetID() != id || !f.row(passDir).ok {
 		t.Fatal("a refused run replaced the Workset or touched the ledger")
@@ -154,7 +156,7 @@ func (f *fixture) blockPlanning(worksetID string) {
 func TestRunRefusedWhileCoverDeliveriesArePending(t *testing.T) {
 	f := newFixture(t, []string{passDir, noneDir}, nil, nil)
 	f.enableCoverDownload()
-	first := f.intake.Run(f.libID)
+	first := f.run()
 	wantRun(t, first, intake.ResultSucceeded, "")
 	current := f.currentWorksetID()
 	pending := func() int {
@@ -168,7 +170,7 @@ func TestRunRefusedWhileCoverDeliveriesArePending(t *testing.T) {
 	if pending() == 0 {
 		t.Fatal("the fixture queued no cover delivery")
 	}
-	wantRun(t, f.intake.Run(f.libID), intake.ResultRefused, "RECORD_COVERS_PENDING")
+	wantRun(t, f.run(), intake.ResultRefused, "RECORD_COVERS_PENDING")
 	if f.currentWorksetID() != current || pending() == 0 {
 		t.Fatal("the refused replacement retired the Workset or canceled its cover deliveries")
 	}
@@ -214,7 +216,7 @@ func TestRunRefusedWhenTheUserReplacedTheWorksetFirst(t *testing.T) {
 		func(s workset.Service) intake.Worksets { wrapper.Service = s; return wrapper },
 	)
 	wrapper.libID = f.libID
-	wantRun(t, f.intake.Run(f.libID), intake.ResultRefused, "RECORD_REPLACED")
+	wantRun(t, f.run(), intake.ResultRefused, "RECORD_REPLACED")
 	if !f.row(passDir).ok {
 		t.Fatal("ledger changed")
 	}
@@ -229,7 +231,7 @@ func TestRunStopsWhenTheWorksetIsReplacedMidRun(t *testing.T) {
 		func(s workset.Service) intake.Worksets { wrapper.Service = s; return wrapper },
 	)
 	wrapper.libID = f.libID
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultStopped, "WORKSET_NOT_FOUND")
 	for _, name := range []string{passDir, noneDir} {
 		if r := f.row(name); !r.ok || r.state != "pending" {
@@ -238,25 +240,31 @@ func TestRunStopsWhenTheWorksetIsReplacedMidRun(t *testing.T) {
 	}
 }
 
-// fakeStore serves a library with an enormous ledger and refuses everything else.
+// fakeStore serves a library with an enormous ledger, remembers the summary and
+// refuses everything else.
 type fakeStore struct {
 	intake.Store
 
 	candidates int
+	saved      *intake.Run
 }
 
-func (s fakeStore) GetLibrary(string) (*library.Library, error) {
+func (s *fakeStore) GetLibrary(string) (*library.Library, error) {
 	return &library.Library{ID: "lib", Intake: library.Intake{MetadataRefresh: true}}, nil
 }
 
-func (s fakeStore) IntakeCandidates(string) ([]intake.Candidate, error) {
+func (s *fakeStore) IntakeCandidates(string) ([]intake.Candidate, error) {
 	return make([]intake.Candidate, s.candidates), nil
 }
-func (fakeStore) SaveIntakeRun(intake.Run) error { return nil }
+
+func (s *fakeStore) SaveIntakeRun(run intake.Run) error { s.saved = &run; return nil }
 
 func TestRunRefusesMoreCandidatesThanWorksetMembers(t *testing.T) {
-	svc := intake.NewService(t.Context(), fakeStore{candidates: workset.MaxMembers + 1}, nil)
-	wantRun(t, svc.Run("lib"), intake.ResultRefused, intake.ReasonTooManyCandidates)
+	store := &fakeStore{candidates: workset.MaxMembers + 1}
+	svc := intake.NewService(t.Context(), store, nil)
+	svc.Dispatch("lib")
+	svc.Wait()
+	wantRun(t, store.saved, intake.ResultRefused, intake.ReasonTooManyCandidates)
 }
 
 func TestRecoverMarksARunningSummaryInterrupted(t *testing.T) {
@@ -284,7 +292,8 @@ func TestDispatchRunsInTheBackgroundOnlyWhenAStepIsEnabled(t *testing.T) {
 		t.Fatalf("dispatched run = %+v", got)
 	}
 	off := false
-	if err := library.NewService(f.repo, nil, f.repo, nil).SetIntake(f.libID, &off, &off); err != nil {
+	if _, err := library.NewService(f.repo, nil, f.repo, nil).
+		Patch(f.libID, library.PatchRequest{MetadataRefresh: &off, Rename: &off}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.repo.SaveIntakeRun(
@@ -296,5 +305,21 @@ func TestDispatchRunsInTheBackgroundOnlyWhenAStepIsEnabled(t *testing.T) {
 	f.intake.Wait()
 	if got, _ := f.intake.LastRun(f.libID); got.Result != intake.ResultFailed {
 		t.Fatalf("a library with every step off started a run: %+v", got)
+	}
+}
+
+func TestDispatchWithAnEnabledSwitchButNoUnfinishedCopyStartsNothing(t *testing.T) {
+	f := newFixture(t, []string{passDir}, nil, nil)
+	if _, err := f.repo.DB().Exec("DELETE FROM intake_ledger"); err != nil {
+		t.Fatal(err)
+	}
+	f.intake.Dispatch(f.libID)
+	f.intake.Wait()
+	var n int
+	if err := f.repo.DB().QueryRow("SELECT COUNT(*) FROM intake_run").Scan(&n); err != nil || n != 0 {
+		t.Fatalf("summary rows = %d %v, want none", n, err)
+	}
+	if f.currentWorksetID() != "" {
+		t.Fatal("a run with no candidates created a Workset")
 	}
 }

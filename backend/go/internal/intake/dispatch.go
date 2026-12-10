@@ -9,6 +9,8 @@ import (
 // summary, which only the run's own goroutine changes.
 type activeRun struct {
 	steps []step
+	// cands are the unfinished copies read when the run started.
+	cands []Candidate
 	sum   Run
 	// executions are the sessions this run started; their cover deliveries must
 	// end before a later step moves directories.
@@ -18,8 +20,10 @@ type activeRun struct {
 // Dispatch starts a run for the library in the background. The caller is the
 // scan entry point, after the scan released its admission slot. Starting is
 // synchronous so the running summary is visible before the scan response is
-// read; the run itself is not. A library with no enabled step, or with a run
-// already in flight, starts nothing.
+// read; the run itself is not. A library with no enabled step, no unfinished
+// copy (so a first scan, whose ledger is still empty, never runs) or a run
+// already in flight starts nothing, and a run that starts nothing writes no
+// summary.
 func (s *Service) Dispatch(libraryID string) {
 	if s.ctx.Err() != nil {
 		return
@@ -46,18 +50,17 @@ func (s *Service) Dispatch(libraryID string) {
 	}()
 }
 
-// Run starts a run and waits for it, returning its final summary. A library
-// with no enabled step returns nil.
-func (s *Service) Run(libraryID string) *Run {
-	r, refused := s.start(libraryID)
-	if r == nil {
-		return refused
-	}
-	sum := s.finish(r, s.execute(r))
-	return &sum
+// Wait blocks until every dispatched run has finished; call it after the
+// context ended.
+func (s *Service) Wait() {
+	s.mu.Lock()
+	s.closing = true
+	s.mu.Unlock()
+	s.wg.Wait()
 }
 
-// start claims the library for a run and records it as running. It returns the
+// start reads the unfinished copies, then claims the library for a run and
+// records it as running. It returns the
 // refusal instead when a run is already in flight; that refusal is not stored,
 // because the stored summary belongs to the run in flight.
 func (s *Service) start(libraryID string) (*activeRun, *Run) {
@@ -70,6 +73,14 @@ func (s *Service) start(libraryID string) (*activeRun, *Run) {
 	if len(steps) == 0 {
 		return nil, nil
 	}
+	cands, err := s.store.IntakeCandidates(libraryID)
+	if err != nil {
+		slog.Error("intake candidates not read", "library_id", libraryID, "err", err)
+		return nil, nil
+	}
+	if len(cands) == 0 {
+		return nil, nil // nothing unfinished: no summary, and the user's Workset stays
+	}
 	now := time.Now()
 	s.mu.Lock()
 	if s.active[libraryID] {
@@ -81,7 +92,7 @@ func (s *Service) start(libraryID string) (*activeRun, *Run) {
 	}
 	s.active[libraryID] = true
 	s.mu.Unlock()
-	r := &activeRun{steps: steps, sum: Run{LibraryID: libraryID, Result: ResultRunning, StartedAt: now}}
+	r := &activeRun{steps: steps, cands: cands, sum: Run{LibraryID: libraryID, Result: ResultRunning, StartedAt: now}}
 	s.save(r.sum)
 	return r, nil
 }

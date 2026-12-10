@@ -10,6 +10,7 @@ import (
 
 	"github.com/Clementine33/preen/backend/internal/dirrename"
 	"github.com/Clementine33/preen/backend/internal/intake"
+	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/works"
 	"github.com/Clementine33/preen/backend/internal/works/refresh"
 	"github.com/Clementine33/preen/backend/internal/workset"
@@ -100,7 +101,7 @@ func eventually(t *testing.T, what string, cond func() bool) {
 func TestRunRenamesTheCopiesThatPassedMetadata(t *testing.T) {
 	f := newFixture(t, []string{passDir, noneDir}, nil, nil)
 	f.enableRename()
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultSucceeded, "")
 	if got.Passed != 1 || got.Attention != 1 || got.Deferred != 0 {
 		t.Fatalf("summary = %+v", got)
@@ -147,8 +148,7 @@ func TestRunWaitsForCoverDeliveriesBeforeRenaming(t *testing.T) {
 	f := newFixture(t, []string{passDir}, nil, nil)
 	f.enableCoverDownload()
 	f.enableRename()
-	done := make(chan *intake.Run, 1)
-	go func() { done <- f.intake.Run(f.libID) }()
+	f.intake.Dispatch(f.libID)
 	f.awaitCoverWait()
 	saved, _ := f.intake.LastRun(f.libID)
 	if saved.Step != dirrename.Kind || saved.Total == 0 || saved.Done != 0 {
@@ -158,20 +158,15 @@ func TestRunWaitsForCoverDeliveriesBeforeRenaming(t *testing.T) {
 		op.LatestExecution != nil || !f.exists(passDir) {
 		t.Fatalf("rename started while a cover was pending: %+v %v", op, err)
 	}
-	select {
-	case got := <-done:
-		t.Fatalf("run ended with a cover pending: %+v", got)
-	case <-time.After(50 * time.Millisecond):
+	time.Sleep(50 * time.Millisecond)
+	if again, _ := f.intake.LastRun(f.libID); again.Result != intake.ResultRunning {
+		t.Fatalf("run ended with a cover pending: %+v", again)
 	}
 	f.setCovers("failed") // a failed cover does not keep the folder from being renamed
-	select {
-	case got := <-done:
-		wantRun(t, got, intake.ResultSucceeded, "")
-		if got.Passed != 1 {
-			t.Fatalf("summary = %+v", got)
-		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("the run did not go on after the covers ended")
+	got := f.await()
+	wantRun(t, got, intake.ResultSucceeded, "")
+	if got.Passed != 1 {
+		t.Fatalf("summary = %+v", got)
 	}
 	if !f.exists(renamedDir) || f.row(passDir).ok {
 		t.Fatal("the copy was not renamed and settled")
@@ -186,17 +181,10 @@ func TestRunStopsWhenCoversArePendingAgainAtRenameAdmission(t *testing.T) {
 	})
 	f.enableCoverDownload()
 	f.enableRename()
-	done := make(chan *intake.Run, 1)
-	go func() { done <- f.intake.Run(f.libID) }()
+	f.intake.Dispatch(f.libID)
 	f.awaitCoverWait()
 	f.setCovers("succeeded")
-	select {
-	case got := <-done:
-		wantRun(t, got, intake.ResultStopped, "COVER_DELIVERY_PENDING")
-	case <-time.After(5 * time.Second):
-		saved, _ := f.intake.LastRun(f.libID)
-		t.Fatalf("the run did not end: %+v", saved)
-	}
+	wantRun(t, f.await(), intake.ResultStopped, "COVER_DELIVERY_PENDING")
 	if r := f.row(passDir); !r.ok || r.state != "pending" || r.step != "" {
 		t.Fatalf("the copy the run could not judge must stay pending: %+v", r)
 	}
@@ -209,6 +197,49 @@ func TestRunStopsWhenCoversArePendingAgainAtRenameAdmission(t *testing.T) {
 	}
 }
 
+func TestStoppedRunSetsUnjudgedAttentionCopiesBackToPending(t *testing.T) {
+	f := newHookedFixture(t, []string{passDir}, func(f *fixture, call, kind string) {
+		if call == "StartExecution" && kind == dirrename.Kind {
+			f.setCovers("pending")
+		}
+	})
+	f.enableCoverDownload()
+	f.enableRename()
+	if _, err := f.repo.DB().Exec(
+		"UPDATE intake_ledger SET state = 'attention', step = ?, reason_code = 'TARGET_EXISTS'", dirrename.Kind,
+	); err != nil {
+		t.Fatal(err)
+	}
+	f.intake.Dispatch(f.libID)
+	f.awaitCoverWait()
+	f.setCovers("succeeded")
+	got := f.await()
+	wantRun(t, got, intake.ResultStopped, "COVER_DELIVERY_PENDING")
+	if r := f.row(passDir); !r.ok || r.state != "pending" || r.step != "" || r.reason != "" || got.Deferred != 1 {
+		t.Fatalf("a copy the stopped run did not judge keeps its old attention: %+v %+v", r, got)
+	}
+}
+
+func TestCopyIgnoredDuringTheCoverWaitIsNotRenamed(t *testing.T) {
+	f := newFixture(t, []string{passDir}, nil, nil)
+	f.enableCoverDownload()
+	f.enableRename()
+	f.intake.Dispatch(f.libID)
+	f.awaitCoverWait()
+	if err := library.NewService(f.repo, nil, f.repo, nil).IgnoreIntakeCopy(f.libID, f.copies[passDir]); err != nil {
+		t.Fatal(err)
+	}
+	f.setCovers("succeeded")
+	wantRun(t, f.await(), intake.ResultSucceeded, "")
+	op, err := f.worksets.GetOperation(t.Context(), f.currentWorksetID(), dirrename.Kind)
+	if err != nil || op.LatestExecution != nil || !f.exists(passDir) || f.exists(renamedDir) {
+		t.Fatalf("the ignored copy was renamed: %+v %v", op, err)
+	}
+	if f.row(passDir).ok {
+		t.Fatal("the settlement recreated an ignored row")
+	}
+}
+
 func TestRenameOnlyPlansFromExistingMetadata(t *testing.T) {
 	f := newFixture(t, []string{passDir, noneDir}, nil, nil)
 	f.setIntake(false, true)
@@ -218,7 +249,7 @@ func TestRenameOnlyPlansFromExistingMetadata(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultSucceeded, "")
 	if got.Passed != 1 || got.Attention != 1 {
 		t.Fatalf("summary = %+v", got)
@@ -246,7 +277,7 @@ func TestRenameBlockedReasonIsRecordedAgainstTheRenameStep(t *testing.T) {
 		}
 	})
 	f.enableRename()
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultSucceeded, "")
 	if got.Attention != 1 {
 		t.Fatalf("summary = %+v", got)
@@ -268,7 +299,7 @@ func TestRenameDefersWhenTheFolderVanishesBetweenSteps(t *testing.T) {
 		}
 	})
 	f.enableRename()
-	got := f.intake.Run(f.libID)
+	got := f.run()
 	wantRun(t, got, intake.ResultSucceeded, "")
 	if got.Deferred != 1 {
 		t.Fatalf("summary = %+v", got)

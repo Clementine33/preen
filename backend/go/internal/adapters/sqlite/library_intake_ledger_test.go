@@ -49,7 +49,8 @@ func (f *ledgerFixture) enable() {
 		f.t.Fatal(err)
 	}
 	on := true
-	if err := library.NewService(f.repo, nil, f.repo, nil).SetIntake(f.libID, &on, &on); err != nil {
+	if _, err := library.NewService(f.repo, nil, f.repo, nil).
+		Patch(f.libID, library.PatchRequest{MetadataRefresh: &on, Rename: &on}); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -131,7 +132,8 @@ func TestScanEnrollsNothingWhileSwitchesAreOff(t *testing.T) {
 	// Enabled then disabled again: enrollment stops with the switches.
 	f.enable()
 	off := false
-	if err := library.NewService(f.repo, nil, f.repo, nil).SetIntake(f.libID, &off, &off); err != nil {
+	if _, err := library.NewService(f.repo, nil, f.repo, nil).
+		Patch(f.libID, library.PatchRequest{MetadataRefresh: &off, Rename: &off}); err != nil {
 		t.Fatal(err)
 	}
 	f.scan("RJ00000001 old", "RJ00000002 new", "RJ00000003 newer")

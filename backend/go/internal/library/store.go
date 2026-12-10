@@ -13,10 +13,10 @@ type Store interface {
 	ListLibraries() ([]*Library, error)
 	// GetLibrary loads one library by id.
 	GetLibrary(id string) (*Library, error)
-	// UpdateLibrary applies a partial name and storage-class edit; the root is fixed at creation.
-	UpdateLibrary(id string, name *string, storageClass *StorageClass) (*Library, error)
-	// UpdateLibraryIntake stores the intake switches and their enabled-at time.
-	UpdateLibraryIntake(id string, intake Intake) error
+	// UpdateLibrary reads the row, lets edit change it and writes its name,
+	// storage class and intake switches back in one transaction; an edit error
+	// writes nothing. The root is fixed at creation.
+	UpdateLibrary(id string, edit func(*Library) error) (*Library, error)
 	// DeleteLibrary removes the library and hides its record and sessions atomically.
 	DeleteLibrary(id string) error
 	// UpdateLibraryScanState records the outcome of a scan of this library.

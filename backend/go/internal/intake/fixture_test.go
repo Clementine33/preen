@@ -156,7 +156,8 @@ func (f *fixture) enableIntake() {
 // setIntake sets both intake switches.
 func (f *fixture) setIntake(metadata, rename bool) {
 	f.t.Helper()
-	if err := library.NewService(f.repo, nil, f.repo, nil).SetIntake(f.libID, &metadata, &rename); err != nil {
+	if _, err := library.NewService(f.repo, nil, f.repo, nil).
+		Patch(f.libID, library.PatchRequest{MetadataRefresh: &metadata, Rename: &rename}); err != nil {
 		f.t.Fatal(err)
 	}
 }
@@ -224,4 +225,29 @@ func userReplaces(t *testing.T, svc workset.Service, libID, expected string) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// run dispatches a run and returns the summary it ends with.
+func (f *fixture) run() *intake.Run {
+	f.t.Helper()
+	f.intake.Dispatch(f.libID)
+	return f.await()
+}
+
+// await waits until the library's stored summary is no longer running.
+func (f *fixture) await() *intake.Run {
+	f.t.Helper()
+	var saved *intake.Run
+	for range 1000 {
+		var err error
+		if saved, err = f.intake.LastRun(f.libID); err != nil {
+			f.t.Fatal(err)
+		}
+		if saved != nil && saved.Result != intake.ResultRunning {
+			return saved
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	f.t.Fatalf("the run did not end: %+v", saved)
+	return nil
 }

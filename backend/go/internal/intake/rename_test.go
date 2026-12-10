@@ -148,7 +148,7 @@ func TestRunWaitsForCoverDeliveriesBeforeRenaming(t *testing.T) {
 	f := newFixture(t, []string{passDir}, nil, nil)
 	f.enableCoverDownload()
 	f.enableRename()
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.awaitCoverWait()
 	saved, _ := f.intake.LastRun(f.libID)
 	if saved.Step != dirrename.Kind || saved.Total == 0 || saved.Done != 0 {
@@ -181,7 +181,7 @@ func TestRunStopsWhenCoversArePendingAgainAtRenameAdmission(t *testing.T) {
 	})
 	f.enableCoverDownload()
 	f.enableRename()
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.awaitCoverWait()
 	f.setCovers("succeeded")
 	wantRun(t, f.await(), intake.ResultStopped, "COVER_DELIVERY_PENDING")
@@ -210,7 +210,7 @@ func TestStoppedRunSetsUnjudgedAttentionCopiesBackToPending(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.awaitCoverWait()
 	f.setCovers("succeeded")
 	got := f.await()
@@ -224,13 +224,17 @@ func TestCopyIgnoredDuringTheCoverWaitIsNotRenamed(t *testing.T) {
 	f := newFixture(t, []string{passDir}, nil, nil)
 	f.enableCoverDownload()
 	f.enableRename()
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.awaitCoverWait()
 	if err := library.NewService(f.repo, nil, f.repo, nil).IgnoreIntakeCopy(f.libID, f.copies[passDir]); err != nil {
 		t.Fatal(err)
 	}
 	f.setCovers("succeeded")
-	wantRun(t, f.await(), intake.ResultSucceeded, "")
+	got := f.await()
+	wantRun(t, got, intake.ResultSucceeded, "")
+	if got.Passed != 0 || got.Attention != 0 || got.Deferred != 0 {
+		t.Fatalf("an ignored copy was counted: %+v", got)
+	}
 	op, err := f.worksets.GetOperation(t.Context(), f.currentWorksetID(), dirrename.Kind)
 	if err != nil || op.LatestExecution != nil || !f.exists(passDir) || f.exists(renamedDir) {
 		t.Fatalf("the ignored copy was renamed: %+v %v", op, err)
@@ -310,5 +314,91 @@ func TestRenameDefersWhenTheFolderVanishesBetweenSteps(t *testing.T) {
 	if op, err := f.worksets.GetOperation(t.Context(), f.currentWorksetID(), dirrename.Kind); err != nil ||
 		op.LatestExecution != nil {
 		t.Fatalf("execution started for an empty pass set: %+v %v", op, err)
+	}
+}
+
+// admissionHooks lets a test act at the last read before a step's execution is
+// admitted: the first GetOperation after the step's generation started.
+type admissionHooks struct {
+	workset.Service
+
+	afterGeneration bool
+	beforeAdmission func()
+	startExecution  error
+}
+
+func (h *admissionHooks) StartGeneration(
+	ctx context.Context, worksetID, kind string, req workset.StartGenerationRequest,
+) (*workset.StartGenerationResult, error) {
+	h.afterGeneration = true
+	return h.Service.StartGeneration(ctx, worksetID, kind, req)
+}
+
+func (h *admissionHooks) GetOperation(ctx context.Context, worksetID, kind string) (*workset.OperationView, error) {
+	op, err := h.Service.GetOperation(ctx, worksetID, kind)
+	if h.afterGeneration && h.beforeAdmission != nil {
+		h.afterGeneration = false
+		h.beforeAdmission()
+	}
+	return op, err
+}
+
+func (h *admissionHooks) StartExecution(
+	ctx context.Context, worksetID, kind, planID string, req workset.StartExecutionRequest,
+) (*workset.StartExecutionResult, error) {
+	if h.startExecution != nil {
+		return nil, h.startExecution
+	}
+	return h.Service.StartExecution(ctx, worksetID, kind, planID, req)
+}
+
+func newAdmissionFixture(t *testing.T, names []string) (*fixture, *admissionHooks) {
+	t.Helper()
+	hooks := &admissionHooks{}
+	f := newFixture(t, names, nil, func(s workset.Service) intake.Worksets { hooks.Service = s; return hooks })
+	return f, hooks
+}
+
+func TestCopyIgnoredJustBeforeAdmissionIsNotExecuted(t *testing.T) {
+	f, hooks := newAdmissionFixture(t, []string{passDir})
+	hooks.beforeAdmission = func() {
+		svc := library.NewService(f.repo, nil, f.repo, nil)
+		if err := svc.IgnoreIntakeCopy(f.libID, f.copies[passDir]); err != nil {
+			t.Error(err)
+		}
+	}
+	got := f.run()
+	wantRun(t, got, intake.ResultSucceeded, "")
+	if got.Passed != 0 || got.Attention != 0 || got.Deferred != 0 {
+		t.Fatalf("an ignored copy was counted: %+v", got)
+	}
+	if op, err := f.worksets.GetOperation(t.Context(), f.currentWorksetID(), refresh.Kind); err != nil ||
+		op.LatestExecution != nil {
+		t.Fatalf("the ignored copy was executed: %+v %v", op, err)
+	}
+}
+
+func TestFailedAdmissionKeepsTheVerdictsPlanningAlreadyGave(t *testing.T) {
+	f, hooks := newAdmissionFixture(t, []string{passDir, noneDir})
+	f.setIntake(false, true)
+	title := "fresh"
+	if _, err := works.NewService(f.repo, nil, nil, nil, "").Import("RJ00000001", works.ImportRequest{
+		Core: &works.ImportCore{Source: "dlsite", FetchedAt: "2020-01-01T00:00:00.000000000Z", Title: &title},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	hooks.startExecution = workset.NewError(workset.ErrKindConflict, "COVER_DELIVERY_PENDING", "covers pending", nil)
+	got := f.run()
+	wantRun(t, got, intake.ResultStopped, "COVER_DELIVERY_PENDING")
+	// The plan judged noneDir attention (no metadata) before the admission failed.
+	r := f.row(noneDir)
+	if !r.ok || r.state != "attention" || r.step != dirrename.Kind || r.reason != "METADATA_MISSING" {
+		t.Fatalf("the plan's attention verdict was wiped: %+v", r)
+	}
+	if r = f.row(passDir); !r.ok || r.state != "pending" || r.step != "" || r.reason != "" {
+		t.Fatalf("the unjudged copy must go back to pending: %+v", r)
+	}
+	if got.Attention != 1 || got.Deferred != 1 || got.Passed != 0 {
+		t.Fatalf("summary = %+v", got)
 	}
 }

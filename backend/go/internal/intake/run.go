@@ -30,22 +30,35 @@ func (s *Service) execute(r *activeRun) outcome {
 	if err != nil {
 		return classify(ctx, err)
 	}
+	judged := make(map[string]bool, len(cands)) // copies this run is done with
+	for _, st := range settle {
+		judged[st.CopyID] = true
+	}
 	var runErr error
 	var excluded []string // members an earlier step did not pass
 	for _, st := range r.steps {
 		var verdicts map[string]workset.MemberVerdict
-		if verdicts, runErr = s.runStep(ctx, r, st, members, excluded); runErr != nil {
-			break
-		}
+		verdicts, runErr = s.runStep(ctx, r, st, members, excluded)
 		next := members[:0:0]
+		// A failed step still hands back the verdicts it had; a member without
+		// one is unjudged.
 		for _, m := range members {
-			v := verdicts[m.memberID]
-			if v.Verdict == workset.VerdictPass {
+			v, ok := verdicts[m.memberID]
+			switch {
+			case !ok:
+			case v.Verdict == workset.VerdictPass:
 				next = append(next, m)
-				continue
+			default:
+				excluded = append(excluded, m.memberID)
+				judged[m.copyID] = true
+				// An ignored copy has no row left to settle and is not counted.
+				if v.ReasonCode != ReasonIgnored {
+					settle = append(settle, verdictSettlement(m.copyID, st.kind, v))
+				}
 			}
-			excluded = append(excluded, m.memberID)
-			settle = append(settle, verdictSettlement(m.copyID, st.kind, v))
+		}
+		if runErr != nil {
+			break
 		}
 		members = next
 	}
@@ -53,14 +66,9 @@ func (s *Service) execute(r *activeRun) outcome {
 		for _, m := range members {
 			settle = append(settle, Settlement{CopyID: m.copyID, Done: true})
 		}
-	}
-	if runErr != nil {
+	} else {
 		// A copy this run did not judge is not re-judged: it goes back to pending
 		// rather than keep an attention reason a later step never confirmed.
-		judged := make(map[string]bool, len(settle))
-		for _, st := range settle {
-			judged[st.CopyID] = true
-		}
 		for _, c := range cands {
 			if !judged[c.CopyID] {
 				settle = append(settle, Settlement{CopyID: c.CopyID, State: string(library.IntakePending)})

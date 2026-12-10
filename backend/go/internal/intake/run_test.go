@@ -79,7 +79,7 @@ func TestRunWithNothingUnfinishedKeepsTheUsersWorkset(t *testing.T) {
 	if _, err := f.repo.DB().Exec("DELETE FROM intake_ledger"); err != nil {
 		t.Fatal(err)
 	}
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.intake.Wait()
 	if saved, _ := f.intake.LastRun(f.libID); saved != nil {
 		t.Fatalf("a run with no candidates stored a summary: %+v", saved)
@@ -102,9 +102,9 @@ func TestRunRefusedWhileARunIsInProgress(t *testing.T) {
 		return nil
 	}
 	f := newFixture(t, []string{passDir}, block, nil)
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	<-started
-	f.intake.Dispatch(f.libID) // refused: nothing is stored for it
+	f.intake.Dispatch(f.libID) // refused: nothing is stored for it, and it does not move the await mark
 	var saved *intake.Run
 	for range 200 { // the executing phase is recorded just after the session starts
 		if saved, _ = f.intake.LastRun(f.libID); saved != nil && saved.Phase == intake.PhaseExecuting {
@@ -120,11 +120,18 @@ func TestRunRefusedWhileARunIsInProgress(t *testing.T) {
 		t.Fatal("a refused run changed the ledger")
 	}
 	close(release)
-	if first := f.await(); first.Result == intake.ResultRunning {
+	first := f.await()
+	if first.Result == intake.ResultRefused {
 		t.Fatalf("first run = %+v", first)
 	}
-	if f.run().Result == intake.ResultRefused {
-		t.Fatal("the library stayed claimed after its run ended")
+	// The copy is still unfinished (the blocked executor fetched nothing), so
+	// the next dispatch must start a run of its own.
+	if !f.row(passDir).ok {
+		t.Fatal("the fixture left no unfinished copy for a second run")
+	}
+	second := f.run()
+	if second.Result == intake.ResultRefused || !second.StartedAt.After(first.StartedAt) {
+		t.Fatalf("the library stayed claimed after its run ended: %+v then %+v", first, second)
 	}
 }
 
@@ -268,7 +275,13 @@ func TestRunRefusesMoreCandidatesThanWorksetMembers(t *testing.T) {
 }
 
 func TestRecoverMarksARunningSummaryInterrupted(t *testing.T) {
-	f := newFixture(t, []string{passDir}, nil, nil)
+	f := newFixture(t, []string{passDir, noneDir}, nil, nil)
+	if _, err := f.repo.DB().Exec(
+		"UPDATE intake_ledger SET state = 'attention', step = ?, reason_code = 'X' WHERE copy_id = ?",
+		refresh.Kind, f.copies[noneDir],
+	); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.repo.SaveIntakeRun(intake.Run{
 		LibraryID: f.libID, Result: intake.ResultRunning, Step: refresh.Kind, Phase: intake.PhaseExecuting,
 		StartedAt: time.Now(),
@@ -282,11 +295,61 @@ func TestRecoverMarksARunningSummaryInterrupted(t *testing.T) {
 	if err != nil || got == nil || got.Result != intake.ResultInterrupted || got.FinishedAt == nil || got.Phase != "" {
 		t.Fatalf("summary = %+v %v", got, err)
 	}
+	// The interrupted run settled nothing, so its old attention reason is stale.
+	if r := f.row(noneDir); !r.ok || r.state != "pending" || r.step != "" || r.reason != "" {
+		t.Fatalf("attention row after an interrupted run = %+v", r)
+	}
+}
+
+// claimGate blocks the first candidate read until released and counts the reads.
+type claimGate struct {
+	intake.Store
+
+	mu      sync.Mutex
+	reads   int
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (g *claimGate) IntakeCandidates(libraryID string) ([]intake.Candidate, error) {
+	g.mu.Lock()
+	g.reads++
+	first := g.reads == 1
+	g.mu.Unlock()
+	cands, err := g.Store.IntakeCandidates(libraryID)
+	if first {
+		close(g.entered)
+		<-g.release
+	}
+	return cands, err
+}
+
+func TestDispatchReadsCandidatesUnderTheLibraryClaim(t *testing.T) {
+	f := newFixture(t, []string{passDir}, nil, nil)
+	gate := &claimGate{Store: f.repo, entered: make(chan struct{}), release: make(chan struct{})}
+	svc := intake.NewService(t.Context(), gate, f.worksets)
+	svc.SetPoll(5 * time.Millisecond)
+	done := make(chan struct{})
+	go func() { svc.Dispatch(f.libID); close(done) }()
+	<-gate.entered // the first dispatch holds a candidate snapshot
+	svc.Dispatch(f.libID)
+	gate.mu.Lock()
+	reads := gate.reads
+	gate.mu.Unlock()
+	close(gate.release)
+	<-done
+	svc.Wait()
+	if reads != 1 {
+		t.Fatalf("a second dispatch read its own snapshot while the first held the claim: %d reads", reads)
+	}
+	if got, _ := svc.LastRun(f.libID); got == nil || got.Result == intake.ResultRefused {
+		t.Fatalf("the first dispatch lost its run: %+v", got)
+	}
 }
 
 func TestDispatchRunsInTheBackgroundOnlyWhenAStepIsEnabled(t *testing.T) {
 	f := newFixture(t, []string{passDir}, nil, nil)
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.intake.Wait()
 	if got, _ := f.intake.LastRun(f.libID); got == nil || got.Result != intake.ResultSucceeded {
 		t.Fatalf("dispatched run = %+v", got)
@@ -301,7 +364,7 @@ func TestDispatchRunsInTheBackgroundOnlyWhenAStepIsEnabled(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	f.intake.Wait()
 	if got, _ := f.intake.LastRun(f.libID); got.Result != intake.ResultFailed {
 		t.Fatalf("a library with every step off started a run: %+v", got)
@@ -313,8 +376,7 @@ func TestDispatchWithAnEnabledSwitchButNoUnfinishedCopyStartsNothing(t *testing.
 	if _, err := f.repo.DB().Exec("DELETE FROM intake_ledger"); err != nil {
 		t.Fatal(err)
 	}
-	f.intake.Dispatch(f.libID)
-	f.intake.Wait()
+	f.dispatch() // starting is synchronous, so a run that started nothing needs no Wait
 	var n int
 	if err := f.repo.DB().QueryRow("SELECT COUNT(*) FROM intake_run").Scan(&n); err != nil || n != 0 {
 		t.Fatalf("summary rows = %d %v, want none", n, err)
@@ -322,4 +384,6 @@ func TestDispatchWithAnEnabledSwitchButNoUnfinishedCopyStartsNothing(t *testing.
 	if f.currentWorksetID() != "" {
 		t.Fatal("a run with no candidates created a Workset")
 	}
+	f.enroll(f.copies[passDir]) // the empty read must not leave the library claimed
+	wantRun(t, f.run(), intake.ResultSucceeded, "")
 }

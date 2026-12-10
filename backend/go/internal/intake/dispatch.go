@@ -59,10 +59,12 @@ func (s *Service) Wait() {
 	s.wg.Wait()
 }
 
-// start reads the unfinished copies, then claims the library for a run and
-// records it as running. It returns the
-// refusal instead when a run is already in flight; that refusal is not stored,
-// because the stored summary belongs to the run in flight.
+// start claims the library for a run, then reads the unfinished copies, so the
+// snapshot cannot predate a run that settled while this one waited, and records
+// the run as running. It returns the refusal instead when a run is already in
+// flight; that refusal is not stored, because the stored summary belongs to the
+// run in flight. A read that fails or finds nothing releases the claim and
+// writes no summary.
 func (s *Service) start(libraryID string) (*activeRun, *Run) {
 	lib, err := s.store.GetLibrary(libraryID)
 	if err != nil {
@@ -72,14 +74,6 @@ func (s *Service) start(libraryID string) (*activeRun, *Run) {
 	steps := enabledSteps(lib.Intake)
 	if len(steps) == 0 {
 		return nil, nil
-	}
-	cands, err := s.store.IntakeCandidates(libraryID)
-	if err != nil {
-		slog.Error("intake candidates not read", "library_id", libraryID, "err", err)
-		return nil, nil
-	}
-	if len(cands) == 0 {
-		return nil, nil // nothing unfinished: no summary, and the user's Workset stays
 	}
 	now := time.Now()
 	s.mu.Lock()
@@ -92,9 +86,23 @@ func (s *Service) start(libraryID string) (*activeRun, *Run) {
 	}
 	s.active[libraryID] = true
 	s.mu.Unlock()
+	cands, err := s.store.IntakeCandidates(libraryID)
+	if err != nil || len(cands) == 0 { // nothing unfinished: no summary, and the user's Workset stays
+		if err != nil {
+			slog.Error("intake candidates not read", "library_id", libraryID, "err", err)
+		}
+		s.release(libraryID)
+		return nil, nil
+	}
 	r := &activeRun{steps: steps, cands: cands, sum: Run{LibraryID: libraryID, Result: ResultRunning, StartedAt: now}}
 	s.save(r.sum)
 	return r, nil
+}
+
+func (s *Service) release(libraryID string) {
+	s.mu.Lock()
+	delete(s.active, libraryID)
+	s.mu.Unlock()
 }
 
 // finish records how the run ended and frees the library for the next one.
@@ -103,8 +111,6 @@ func (s *Service) finish(r *activeRun, o outcome) Run {
 	r.sum.Result, r.sum.ReasonCode, r.sum.FinishedAt = o.result, o.code, &now
 	r.sum.Phase = ""
 	s.save(r.sum)
-	s.mu.Lock()
-	delete(s.active, r.sum.LibraryID)
-	s.mu.Unlock()
+	s.release(r.sum.LibraryID)
 	return r.sum
 }

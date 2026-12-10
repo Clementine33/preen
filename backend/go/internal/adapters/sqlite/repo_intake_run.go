@@ -103,14 +103,31 @@ func (r *Repository) GetIntakeRun(libraryID string) (*intake.Run, error) {
 	return &run, nil
 }
 
-// InterruptIntakeRuns marks every summary a dead process left running.
+// InterruptIntakeRuns marks every summary a dead process left running and sets
+// those libraries' attention rows back to pending with step and reason cleared:
+// settlement is one transaction at the end of a run, so an interrupted run
+// judged nothing and an old attention reason would be stale.
 func (r *Repository) InterruptIntakeRuns(finishedAt time.Time) (int, error) {
-	res, err := r.db.Exec(`
+	tx, err := r.db.Begin()
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback()
+	if _, err = tx.Exec(`
+		UPDATE intake_ledger SET state = 'pending', step = '', reason_code = '', updated_at = ?
+		WHERE state = 'attention' AND library_id IN (SELECT library_id FROM intake_run WHERE result = 'running')
+	`, formatWorksTimestamp(finishedAt)); err != nil {
+		return 0, err
+	}
+	res, err := tx.Exec(`
 		UPDATE intake_run SET result = 'interrupted', phase = '', finished_at = ? WHERE result = 'running'
 	`, formatWorksTimestamp(finishedAt))
 	if err != nil {
 		return 0, err
 	}
 	n, err := res.RowsAffected()
-	return int(n), err
+	if err != nil {
+		return 0, err
+	}
+	return int(n), tx.Commit()
 }

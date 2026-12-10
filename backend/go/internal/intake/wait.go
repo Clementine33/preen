@@ -11,7 +11,8 @@ import (
 // runStep plans the step's Operation over the members, executes only the
 // members the plan judged pass, and returns every member's verdict: the plan
 // verdict for the rest, the execution verdict for those it ran. An empty pass
-// set skips execution; an empty MemberIDs would mean the whole plan. The
+// set skips execution; an empty MemberIDs would mean the whole plan. A failure
+// after planning returns the verdicts obtained so far with the error. The
 // excluded members, which an earlier step did not pass, are marked in the
 // Operation's own draft first so they take no part in this step's planning.
 func (s *Service) runStep(
@@ -54,33 +55,40 @@ func (s *Service) runStep(
 	if len(pass) == 0 {
 		return verdicts, nil
 	}
+	// From here an error returns the verdicts already obtained; the caller
+	// settles them and resets only the members still unjudged.
 	if err = s.awaitCovers(ctx, r, st); err != nil {
-		return nil, err
+		return verdicts, err
 	}
-	// The cover wait can be long: a copy the user ignored meanwhile is not executed.
+	if op, err = s.worksets.GetOperation(ctx, ws, st.kind); err != nil {
+		return verdicts, err
+	}
+	// The cover wait can be long: a copy the user ignored meanwhile is not
+	// executed. The check sits right before admission to keep its window small.
+	// shortcut: a copy ignored between this check and StartExecution is still
+	// executed (microseconds); upgrade by passing a ledger check into the
+	// Workset's admission transaction if that ever matters, which today would
+	// make workset depend on the ledger (ADR 0004/0007).
 	if pass, err = s.dropIgnored(r, members, pass, verdicts); err != nil {
-		return nil, err
+		return verdicts, err
 	}
 	if len(pass) == 0 {
 		return verdicts, nil
 	}
-	if op, err = s.worksets.GetOperation(ctx, ws, st.kind); err != nil {
-		return nil, err
-	}
 	started, err := s.worksets.StartExecution(ctx, ws, st.kind, planID,
 		workset.StartExecutionRequest{IfMatchVersion: op.Version, MemberIDs: pass})
 	if err != nil {
-		return nil, err
+		return verdicts, err
 	}
 	execID := started.Execution.ExecutionID
 	r.executions = append(r.executions, execID)
 	r.progress(s, st.kind, PhaseExecuting, 0, len(pass))
 	if err = s.awaitExecution(ctx, r, st, execID, len(pass)); err != nil {
-		return nil, err
+		return verdicts, err
 	}
 	done, err := s.worksets.ExecutionVerdicts(ctx, ws, st.kind, execID)
 	if err != nil {
-		return nil, err
+		return verdicts, err
 	}
 	for _, id := range pass {
 		v, ok := done[id]

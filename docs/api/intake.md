@@ -154,11 +154,15 @@ execution was refused for pending covers (`COVER_DELIVERY_PENDING`), the plannin
 session was canceled (`GENERATION_CANCELED`) or the process shut down
 (`SHUTDOWN`); `failed` when planning or execution could not proceed (the Workset
 error code, or `GENERATION_FAILED`). A stopped or failed run settles the copies it had
-already judged as usual; every other copy still in the ledger goes back to
+already judged as usual, including the plan verdicts of the step that failed; every other copy still in the ledger goes back to
 `pending` with `step` and `reason_code` cleared, so an old `attention` reason is
 not shown for a copy the run never judged (they count as `deferred`). A run that
 was refused changes no row. Nothing resumes after a restart, and a run still
-`running` at startup becomes `interrupted`. While `running`, `step`
+`running` at startup becomes `interrupted`; because a run settles the ledger in one
+transaction at its end, an interrupted run settled nothing, so that library's
+`attention` rows go back to `pending` with `step` and `reason_code` cleared, the
+same rule as a stopped run. A copy the user ignored while the run was in flight is
+not settled and is not counted in `passed`, `attention` or `deferred`. While `running`, `step`
 (`metadata_refresh` or `rename`), `phase` (`planning`, `executing` or
 `waiting_covers`) and `done`/`total` (members planned or executed so far, or
 cover deliveries ended and queued while waiting) show the progress; once it ended

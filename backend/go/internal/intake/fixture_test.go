@@ -35,6 +35,9 @@ type fixture struct {
 	worksets workset.Service
 	covers   *coverdelivery.Service
 	intake   *intake.Service
+	// dispatched is when the last dispatch through the fixture began; await
+	// only accepts a summary of a run that started after it.
+	dispatched time.Time
 }
 
 type transport struct{ server *httptest.Server }
@@ -227,14 +230,23 @@ func userReplaces(t *testing.T, svc workset.Service, libID, expected string) {
 	}
 }
 
+// dispatch starts a run and remembers when, so await cannot be satisfied by the
+// summary of an earlier run.
+func (f *fixture) dispatch() {
+	f.t.Helper()
+	f.dispatched = time.Now()
+	f.intake.Dispatch(f.libID)
+}
+
 // run dispatches a run and returns the summary it ends with.
 func (f *fixture) run() *intake.Run {
 	f.t.Helper()
-	f.intake.Dispatch(f.libID)
+	f.dispatch()
 	return f.await()
 }
 
-// await waits until the library's stored summary is no longer running.
+// await waits until the summary of a run started by the last dispatch is no
+// longer running.
 func (f *fixture) await() *intake.Run {
 	f.t.Helper()
 	var saved *intake.Run
@@ -243,7 +255,7 @@ func (f *fixture) await() *intake.Run {
 		if saved, err = f.intake.LastRun(f.libID); err != nil {
 			f.t.Fatal(err)
 		}
-		if saved != nil && saved.Result != intake.ResultRunning {
+		if saved != nil && saved.Result != intake.ResultRunning && !saved.StartedAt.Before(f.dispatched) {
 			return saved
 		}
 		time.Sleep(5 * time.Millisecond)

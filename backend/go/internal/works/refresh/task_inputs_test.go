@@ -137,3 +137,26 @@ func TestMetadataWorkerStillChecksSkipDirectories(t *testing.T) {
 		})
 	}
 }
+
+func TestEvaluateRevisionBlockedOnlyCountsInScopeRoots(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	task := refresh.NewTask(taskCatalog{}, filesystem.CheckWorkDirectory)
+	facts := workset.RevisionFacts{Detail: &workset.PlanDetail{
+		Plan: workset.Plan{TaskSchemaVersion: 1},
+		Steps: []workset.PlanStepRecord{
+			{PolicySchemaVersion: 1, PolicyJSON: `{"mode":"fill_missing","locale":"ja-jp","download_cover":true}`},
+		},
+		Roots:      []workset.PlanRootRecord{{RootIndex: 0, RootPath: a}, {RootIndex: 1, RootPath: b}},
+		Components: []workset.PlanComponentRecord{{RootIndex: 1, Status: "blocked"}},
+	}}
+	for _, c := range []struct {
+		scope   []string
+		blocked bool
+	}{{nil, true}, {[]string{a}, false}, {[]string{b}, true}} {
+		facts.InputRoots = c.scope
+		health, err := task.EvaluateRevision(context.Background(), facts)
+		if err != nil || health.UnitsBlocked != c.blocked {
+			t.Fatalf("scope %v: blocked=%v err=%v, want %v", c.scope, health.UnitsBlocked, err, c.blocked)
+		}
+	}
+}

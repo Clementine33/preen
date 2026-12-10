@@ -34,10 +34,12 @@ func (t *Task) EvaluateRevision(ctx context.Context, in workset.RevisionFacts) (
 	if err := validate(in); err != nil {
 		return h, err
 	}
+	inScope := map[int]bool{}
 	for _, r := range in.Detail.Roots {
 		if in.InputRoots != nil && !slices.Contains(in.InputRoots, r.RootPath) {
 			continue
 		}
+		inScope[r.RootIndex] = true
 		if err := ctx.Err(); err != nil {
 			return h, err
 		}
@@ -55,7 +57,7 @@ func (t *Task) EvaluateRevision(ctx context.Context, in workset.RevisionFacts) (
 		}
 	}
 	for _, c := range in.Detail.Components {
-		h.UnitsBlocked = h.UnitsBlocked || c.Status == "blocked"
+		h.UnitsBlocked = h.UnitsBlocked || c.Status == "blocked" && inScope[c.RootIndex]
 	}
 	h.InputMoved = len(h.StaleRoots) > 0
 	return h, nil

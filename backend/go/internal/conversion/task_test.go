@@ -1,6 +1,7 @@
 package conversion_test
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -370,5 +371,23 @@ func TestParticipantsCountsAllButExcluded(t *testing.T) {
 	n, err := task.Participants([]byte(raw), members)
 	if err != nil || n != 2 || task.ParticipationLimit() != 3000 {
 		t.Fatalf("participants=%d limit=%d err=%v", n, task.ParticipationLimit(), err)
+	}
+}
+
+func TestEvaluateRevisionBlockedOnlyCountsInScopeRoots(t *testing.T) {
+	task := conversion.New(&recordingInventory{}, nil, nil, nil, nil, nil)
+	facts := workset.RevisionFacts{Detail: &workset.PlanDetail{
+		Roots:      []workset.PlanRootRecord{{RootIndex: 0, RootPath: "a"}, {RootIndex: 1, RootPath: "b"}},
+		Components: []workset.PlanComponentRecord{{RootIndex: 1, Status: "blocked"}},
+	}}
+	for _, c := range []struct {
+		scope   []string
+		blocked bool
+	}{{nil, true}, {[]string{"a"}, false}, {[]string{"b"}, true}} {
+		facts.InputRoots = c.scope
+		health, err := task.EvaluateRevision(context.Background(), facts)
+		if err != nil || health.UnitsBlocked != c.blocked {
+			t.Fatalf("scope %v: blocked=%v err=%v, want %v", c.scope, health.UnitsBlocked, err, c.blocked)
+		}
 	}
 }

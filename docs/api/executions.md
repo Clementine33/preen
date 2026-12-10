@@ -17,7 +17,7 @@ the plan's own facts, re-read at execution time:
 | `PLAN_NOT_EXECUTABLE` + `NOT_CURRENT_REVISION` | the plan is not the operation's current revision |
 | `PLAN_NOT_EXECUTABLE` + `DRAFT_CHANGED` | the live draft no longer matches the revision's frozen draft hash |
 | `PLAN_NOT_EXECUTABLE` + `INPUT_CHANGED` | task-owned input freshness failed: conversion inventory changed, metadata's frozen directory is missing/renamed/non-directory, rename naming inputs changed, or revision members no longer resolve |
-| `PLAN_NOT_EXECUTABLE` + `BLOCKED_COMPONENTS` | the frozen snapshot has a blocked component (a rename plan skips blocked components instead) |
+| `PLAN_NOT_EXECUTABLE` + `BLOCKED_COMPONENTS` | the frozen snapshot has a blocked component in the executed scope; blocked components of unselected members do not count (a rename plan skips blocked components instead) |
 | `PLAN_NOT_EXECUTABLE` + `ALREADY_EXECUTED` | this revision already ran (any terminal status) |
 | `PLAN_NOT_EXECUTABLE` (no details) | a guard predicate refused the start under a concurrent change; re-read the operation |
 | `EXECUTION_IN_PROGRESS` | another session of this operation is queued/running |
@@ -57,8 +57,9 @@ revision — a revision never runs twice.
 **Fresh facts before writing.** Conversion admission compares stored inventory
 only for the roots owned by actual execution units. Revision detail continues
 to evaluate the whole plan; clients use each root's existing `stale` and missing
-status for selected execution, while draft, version, global blocked components
-and one-session rules still apply. An empty worklist checks no input roots.
+status for selected execution, while draft, version and one-session rules still
+apply. Blocked components count only within the selected scope. An empty worklist
+checks no input roots.
 
 Before preparing any conversion unit, the worker walks those same roots with
 bounded folder concurrency and sequential descendants. Audio count and

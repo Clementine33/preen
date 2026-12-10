@@ -328,16 +328,12 @@ func (t *Task) EvaluateRevision(
 	if err := ctx.Err(); err != nil {
 		return out, err
 	}
-	for _, c := range in.Detail.Components {
-		if c.Status == "blocked" {
-			out.UnitsBlocked = true
-			break
-		}
-	}
+	inScope := map[int]bool{}
 	for _, r := range in.Detail.Roots {
 		if in.InputRoots != nil && !slices.Contains(in.InputRoots, r.RootPath) {
 			continue
 		}
+		inScope[r.RootIndex] = true
 		if err := ctx.Err(); err != nil {
 			return out, err
 		}
@@ -349,6 +345,13 @@ func (t *Task) EvaluateRevision(
 		// matches what was frozen".
 		if r.RootStatus == "missing" || stale {
 			out.InputMoved = true
+		}
+	}
+	// Only components of in-scope roots can block a selected execution.
+	for _, c := range in.Detail.Components {
+		if c.Status == "blocked" && inScope[c.RootIndex] {
+			out.UnitsBlocked = true
+			break
 		}
 	}
 	return out, nil

@@ -9,6 +9,7 @@ import type {
   ExecutionView,
   GenerationEvent,
   GenerationView,
+  IntakeRun,
   ListWorksetsParams,
   Operation,
   OperationType,
@@ -585,22 +586,41 @@ export async function syncAfterExecutionTerminal(
 
 // An Automation Run (ADR 0021) executes steps on the library's current workset
 // without a page observing them; once it is terminal the caches a finished
-// execution refreshes are stale the same way. The run may have run both steps.
+// execution refreshes are stale the same way. The run may have run both steps
+// and saved member exclusions into either operation's draft (staleTime
+// Infinity), so both drafts are refreshed. The prefixes below do not overlap:
+// each query is refreshed once. The watcher and the overview card both see a
+// run finish; the run's identity (library + start time) lets one of them sync.
+const syncedIntakeRuns = new WeakMap<QueryClient, Map<string, string>>()
+
 export async function syncAfterIntakeRun(
   queryClient: QueryClient,
   libraryId: string,
-  worksetId: string | null,
+  run: Pick<IntakeRun, 'workset_id' | 'started_at'>,
 ): Promise<void> {
+  const synced = syncedIntakeRuns.get(queryClient) ?? new Map<string, string>()
+  syncedIntakeRuns.set(queryClient, synced)
+  if (synced.get(libraryId) === run.started_at)
+    return
+  synced.set(libraryId, run.started_at)
+  const worksetId = run.workset_id
+  const operations = [METADATA_REFRESH, RENAME]
   await Promise.all([
-    refreshOrRemoveQueries(queryClient, queryKeys.worksets.currentPrefix(libraryId)),
-    refreshOrRemoveQueries(queryClient, queryKeys.works.all()),
-    refreshOrRemoveQueries(queryClient, queryKeys.libraries.dirs(libraryId)),
-    refreshOrRemoveQueries(queryClient, queryKeys.libraries.memberTreesPrefix(libraryId)),
+    queryKeys.worksets.currentPrefix(libraryId),
+    queryKeys.works.all(),
+    queryKeys.libraries.dirs(libraryId),
+    queryKeys.libraries.memberTreesPrefix(libraryId),
     ...(worksetId
-      ? [METADATA_REFRESH, RENAME].map(operation =>
-          syncExecutionOutcome(queryClient, libraryId, worksetId, operation))
+      ? [
+          queryKeys.worksets.listPrefix(),
+          queryKeys.worksets.detail(worksetId),
+          queryKeys.worksets.operationPrefix(worksetId),
+          queryKeys.worksets.revisionsRecordPrefix(worksetId),
+          ...operations.map(operation => queryKeys.worksets.draft(worksetId, operation)),
+          ...operations.map(operation => queryKeys.worksets.executionsPrefix(worksetId, operation)),
+        ]
       : []),
-  ])
+  ].map(prefix => refreshOrRemoveQueries(queryClient, prefix)))
 }
 
 async function syncExecutionOutcome(

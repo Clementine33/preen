@@ -72,8 +72,9 @@ const currentId = computed(() => currentQuery.data.value?.workset?.workset_id ??
 watch(() => [lastRun.value?.workset_id, lastRun.value?.result], () => void currentQuery.refetch())
 // A run seen finishing has moved files and works: refresh what a finished execution refreshes.
 watch(() => lastRun.value?.result, (result, was) => {
-  if (was === 'running' && result && result !== 'running')
-    void syncAfterIntakeRun(queryClient, props.library.id, lastRun.value?.workset_id ?? null)
+  const run = lastRun.value
+  if (run && was === 'running' && result && result !== 'running')
+    void syncAfterIntakeRun(queryClient, props.library.id, run)
 })
 const running = computed(() => lastRun.value?.result === 'running')
 const canOpen = computed(() => Boolean(lastRun.value?.workset_id) && currentId.value === lastRun.value?.workset_id)
@@ -103,35 +104,45 @@ function openWorkset() {
 const loadMutation = useMutation(() => loadIntakeWorksetMutationOptions(api, queryClient, props.library.id))
 const loadOpen = ref(false)
 const loadError = ref('')
-let loadKey = ''
 // What the user was shown when the dialog opened: the confirmation covers
-// replacing exactly this workset of this library, never a newer one.
-let pinned = { libraryId: '', currentId: '' }
+// replacing exactly this workset of this library, never a newer one. Each
+// opening is its own session object, so an async result of an earlier opening
+// (compared by identity) never touches the pin, key or message of a later one.
+interface LoadSession { libraryId: string, currentId: string, key: string }
+let session: LoadSession = { libraryId: '', currentId: '', key: '' }
 
 function askLoad() {
   loadError.value = ''
-  loadKey = newIdempotencyKey()
-  pinned = { libraryId: props.library.id, currentId: currentId.value }
+  session = {
+    libraryId: props.library.id,
+    currentId: currentId.value,
+    key: newIdempotencyKey(),
+  }
   loadOpen.value = true
 }
 watch(libraryId, () => { loadOpen.value = false })
 
 async function load() {
-  if (pinned.libraryId !== props.library.id)
+  const mine = session
+  if (mine.libraryId !== props.library.id)
     return
   loadError.value = ''
   try {
-    await loadMutation.mutateAsync({ expectedCurrentId: pinned.currentId || undefined, idempotencyKey: loadKey })
+    await loadMutation.mutateAsync({ expectedCurrentId: mine.currentId || undefined, idempotencyKey: mine.key })
   }
   catch (error) {
+    if (session !== mine)
+      return
     const { code, message } = errorDetails(error, '载入工作集失败')
     loadError.value = intakeLoadErrorText(code) ?? message
     if (code === 'RECORD_REPLACED') {
       // Nothing is resent: the dialog states the replacement, and the user's next
       // confirmation covers the workset seen now, under a fresh key.
       await currentQuery.refetch()
-      pinned = { libraryId: pinned.libraryId, currentId: currentId.value }
-      loadKey = newIdempotencyKey()
+      if (session !== mine)
+        return
+      mine.currentId = currentId.value
+      mine.key = newIdempotencyKey()
     }
     return
   }

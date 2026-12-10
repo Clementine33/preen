@@ -100,6 +100,13 @@ describe('cleaned query', () => {
     expect(cleanedQuery(route)).toEqual({})
   })
 
+  it('keeps the overview intake page when it is a positive integer, and drops anything else', () => {
+    const overview = (query: string) => cleanedQuery(routeOf(guardRouter(), `/worksets/lib-1${query}`))
+    expect(overview('?intake_page=2')).toBeNull()
+    for (const bad of ['0', '-1', 'x', '1.5', '1000000'])
+      expect(overview(`?intake_page=${bad}`), bad).toEqual({})
+  })
+
   it('removes a fragment even when the query is already clean', () => {
     const route = routeOf(guardRouter(), '/worksets/lib-1/conversion#frag')
     expect(cleanedQuery(route)).toEqual({})

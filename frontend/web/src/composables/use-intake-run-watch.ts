@@ -98,7 +98,7 @@ export function useIntakeRunWatch() {
     void queryClient.invalidateQueries({
       queryKey: queryKeys.libraries.intakePrefix(library.id),
     })
-    void syncAfterIntakeRun(queryClient, library.id, run.workset_id)
+    void syncAfterIntakeRun(queryClient, library.id, run)
     notice({
       libraryId: library.id,
       libraryName: library.name,

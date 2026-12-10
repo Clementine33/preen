@@ -77,6 +77,8 @@ const OPEN_VALUE: Record<string, RegExp> = {
   // The personal rating: the unrated set, or an inclusive `from-to` range.
   rating: /^(?:none|(?:10|[1-9])-(?:10|[1-9]))$/,
   page: /^[1-9]\d{0,5}$/,
+  // The overview's attention-list page, same shape as the wall's `page`.
+  intake_page: /^[1-9]\d{0,5}$/,
 }
 
 /**
@@ -115,6 +117,7 @@ const ALLOWED_PARAMS: Record<string, readonly string[]> = {
   ])),
   'conversion-member-files': ['filter', 'view'],
   'collection-detail': ['sort', 'direction'],
+  'workbench-overview': ['intake_page'],
   'works': [
     'library',
     'rj',

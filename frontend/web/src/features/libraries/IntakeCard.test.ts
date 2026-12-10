@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { installAddressHygiene } from '@/app/route-params'
 import { apiClientKey, ApiError } from '@/lib/api/client'
 import { queryKeys } from '@/queries/query-keys'
 import { apiStub } from '@/test/api-stub'
@@ -36,19 +37,32 @@ function item(n: number, over: Partial<IntakeLedger['items'][number]> = {}): Int
   }
 }
 
-async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides: object = {}, start = '/') {
+async function mountCard(ledger: IntakeLedger, lib: Library = library, overrides: object = {}, start = '/', guarded = false) {
   const api = apiStub({
     getIntakeLedger: vi.fn().mockResolvedValue(ledger),
     ...overrides,
   } as never)
   const router = createRouter({
     history: createMemoryHistory(),
-    routes: ['/', '/worksets/:libraryId/rename', '/worksets/:libraryId/metadata'].map((path, i) => ({
+    routes: [
+      '/',
+      '/worksets/:libraryId/rename',
+      '/worksets/:libraryId/metadata',
+      '/worksets/:libraryId',
+    ].map((path, i) => ({
       path,
-      name: ['home', 'rename', 'metadata-refresh'][i],
+      name: [
+        'home',
+        'rename',
+        'metadata-refresh',
+        'workbench-overview',
+      ][i],
       component: { template: '<div />' },
     })),
   })
+  // The production address guard strips every query key a route does not declare.
+  if (guarded)
+    installAddressHygiene(router)
   await router.push(start)
   const queryPlugin = installTestQueryPlugin()
   const wrapper = mount(IntakeCard, {
@@ -216,6 +230,38 @@ describe('intake card', () => {
     })
     await flushPromises()
     expect(router.currentRoute.value.query).toEqual({ intake_page: '2', keep: '1' })
+  })
+
+  it('keeps the intake page through the production address guard, deep link and paging', async () => {
+    const getIntakeLedger = vi.fn(async (_id: string, page: { page: number }) => ({
+      pending: 0,
+      attention: 61,
+      items: [
+        item(page.page),
+      ],
+    }))
+    const start = '/worksets/lib-1?intake_page=2&bogus=1'
+    const { wrapper, router } = await mountCard({
+      pending: 0,
+      attention: 61,
+      items: [],
+      run: null,
+    }, library, { getIntakeLedger }, start, true)
+    // The guard drops the stray key but the deep link's page survives.
+    expect(router.currentRoute.value.query).toEqual({ intake_page: '2' })
+    expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('2 / 4')
+
+    await wrapper.get('[data-testid="intake-next"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ intake_page: '3' })
+    expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('3 / 4')
+
+    await router.replace({
+      query: { intake_page: 'abc' },
+    })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({})
+    expect(wrapper.get('[data-testid="intake-page"]').text()).toBe('1 / 4')
   })
 
   it('collapses the attention list by default and toggles it, keeping counts and actions', async () => {
@@ -517,6 +563,55 @@ describe('intake card', () => {
       await flushPromises()
       expect(loadIntakeWorkset).toHaveBeenCalledTimes(2)
       expect(loadIntakeWorkset).toHaveBeenLastCalledWith('lib-1', 'ws-newer', expect.any(String))
+    })
+
+    it('keeps a reopened dialog\'s pin and message when an earlier opening\'s RECORD_REPLACED refresh lands late', async () => {
+      let release: (id: string) => void = () => {}
+      let reads = 0
+      const getCurrentRecord = vi.fn(() => {
+        reads += 1
+        if (reads < 2) {
+          return Promise.resolve({
+            workset: { workset_id: 'ws-seen' },
+          })
+        }
+        return new Promise((resolve) => {
+          release = id => resolve({
+            workset: { workset_id: id },
+          })
+        })
+      })
+      const loadIntakeWorkset = vi.fn()
+        .mockRejectedValueOnce(new ApiError(409, 'RECORD_REPLACED', 'replaced'))
+        .mockResolvedValue({
+          workset: { workset_id: 'ws-new' },
+          created: true,
+          recorded: 1,
+          skipped: [],
+        })
+      const { wrapper } = await mountCard(ledgerOf(1, null), library, { getCurrentRecord, loadIntakeWorkset })
+      const click = (selector: string) => (document.body.querySelector(selector) as HTMLElement).click()
+
+      await wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+      await flushPromises()
+      click('[data-testid="intake-confirm-load"]')
+      await flushPromises() // rejected; the refresh of the current record is now pending
+      expect(document.body.querySelector('[data-testid="intake-load-error"]')?.textContent).toContain('已被替换')
+
+      // Close and reopen while the earlier opening's refresh is still running.
+      ;(document.body.querySelector('[data-testid="intake-confirm-load"]')!.previousElementSibling as HTMLElement).click()
+      await flushPromises()
+      await wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+      await flushPromises()
+      release('ws-newer')
+      await flushPromises()
+
+      expect(document.body.querySelector('[data-testid="intake-load-error"]')).toBeNull()
+      click('[data-testid="intake-confirm-load"]')
+      await flushPromises()
+      expect(loadIntakeWorkset).toHaveBeenCalledTimes(2)
+      // The reopened dialog confirmed the workset it showed, not the late result.
+      expect(loadIntakeWorkset).toHaveBeenLastCalledWith('lib-1', 'ws-seen', expect.any(String))
     })
 
     it('stays on the card without a request when the confirmation is canceled', async () => {

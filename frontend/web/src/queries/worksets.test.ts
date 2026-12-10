@@ -1,5 +1,6 @@
 import type { ExecutionView, Operation, Workset } from '@/lib/api/types'
 import { describe, expect, it, vi } from 'vitest'
+import { METADATA_REFRESH, RENAME } from '@/lib/api/types'
 import { apiStub } from '@/test/api-stub'
 import { createTestQueryClient } from '@/test/query-client'
 import { queryKeys } from './query-keys'
@@ -15,6 +16,8 @@ import {
   syncAfterGenerationTerminal,
   syncAfterIntakeRun,
 } from './worksets'
+
+const RUN = { workset_id: 'ws-1', started_at: '2026-01-01T00:00:00Z' }
 
 const operation: Operation = {
   workset_id: 'ws-1',
@@ -265,10 +268,46 @@ describe('execution cache synchronization', () => {
     const other = queryKeys.libraries.dirs('lib-other')
     client.setQueryData(other, { marker: 'keep' })
 
-    await syncAfterIntakeRun(client, 'lib-a', 'ws-1')
+    await syncAfterIntakeRun(client, 'lib-a', RUN)
 
     for (const key of keys) expect(client.getQueryData(key)).toBeUndefined()
     expect(client.getQueryData(other)).toEqual({ marker: 'keep' })
+  })
+
+  it('an intake run terminal refreshes the drafts of both operations, which never go stale on their own', async () => {
+    const client = createTestQueryClient()
+    const drafts = [METADATA_REFRESH, RENAME].map(operation => queryKeys.worksets.draft('ws-1', operation))
+    for (const key of drafts) client.setQueryData(key, { marker: 'stale' })
+
+    await syncAfterIntakeRun(client, 'lib-a', RUN)
+
+    for (const key of drafts) expect(client.getQueryData(key)).toBeUndefined()
+  })
+
+  it('an intake run terminal refreshes each prefix once, and one run only once however many callers see it', async () => {
+    const client = createTestQueryClient()
+    const cancel = vi.spyOn(client, 'cancelQueries')
+
+    await Promise.all([
+      syncAfterIntakeRun(client, 'lib-a', RUN),
+      syncAfterIntakeRun(client, 'lib-a', RUN),
+    ])
+    await syncAfterIntakeRun(client, 'lib-a', RUN)
+
+    const keys = cancel.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))
+    expect(keys.length).toBeGreaterThan(0)
+    expect(new Set(keys).size).toBe(keys.length)
+    // No prefix is covered by another prefix of the same sync.
+    const prefixes = cancel.mock.calls.map(([filters]) => filters?.queryKey as readonly string[])
+    for (const a of prefixes) {
+      for (const b of prefixes)
+        expect(a !== b && a.length < b.length && a.every((part, i) => part === b[i])).toBe(false)
+    }
+
+    // A later run of the same library is a new run.
+    cancel.mockClear()
+    await syncAfterIntakeRun(client, 'lib-a', { ...RUN, started_at: '2026-01-02T00:00:00Z' })
+    expect(cancel).toHaveBeenCalledTimes(keys.length)
   })
 })
 

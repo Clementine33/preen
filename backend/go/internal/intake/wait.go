@@ -2,6 +2,7 @@ package intake
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/Clementine33/preen/backend/internal/workset"
@@ -10,12 +11,17 @@ import (
 // runStep plans the step's Operation over the members, executes only the
 // members the plan judged pass, and returns every member's verdict: the plan
 // verdict for the rest, the execution verdict for those it ran. An empty pass
-// set skips execution; an empty MemberIDs would mean the whole plan.
+// set skips execution; an empty MemberIDs would mean the whole plan. The
+// excluded members, which an earlier step did not pass, are marked in the
+// Operation's own draft first so they take no part in this step's planning.
 func (s *Service) runStep(
-	ctx context.Context, r *activeRun, st step, members []member,
+	ctx context.Context, r *activeRun, st step, members []member, excluded []string,
 ) (map[string]workset.MemberVerdict, error) {
 	ws := r.sum.WorksetID
 	r.progress(s, st.kind, PhasePlanning, 0, len(members))
+	if err := s.excludeMembers(ctx, ws, st, excluded); err != nil {
+		return nil, err
+	}
 	op, err := s.worksets.GetOperation(ctx, ws, st.kind)
 	if err != nil {
 		return nil, err
@@ -48,6 +54,9 @@ func (s *Service) runStep(
 	if len(pass) == 0 {
 		return verdicts, nil
 	}
+	if err = s.awaitCovers(ctx, r, st); err != nil {
+		return nil, err
+	}
 	if op, err = s.worksets.GetOperation(ctx, ws, st.kind); err != nil {
 		return nil, err
 	}
@@ -57,6 +66,7 @@ func (s *Service) runStep(
 		return nil, err
 	}
 	execID := started.Execution.ExecutionID
+	r.executions = append(r.executions, execID)
 	r.progress(s, st.kind, PhaseExecuting, 0, len(pass))
 	if err = s.awaitExecution(ctx, r, st, execID, len(pass)); err != nil {
 		return nil, err
@@ -73,6 +83,55 @@ func (s *Service) runStep(
 		verdicts[id] = v
 	}
 	return verdicts, nil
+}
+
+// excludeMembers saves the exclusion of the members in the step's draft under
+// the operation version. Only member records change; the common section is
+// the common settings' to write (ADR 0008).
+func (s *Service) excludeMembers(ctx context.Context, ws string, st step, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if st.exclude == nil {
+		return fmt.Errorf("step %s cannot exclude members", st.kind)
+	}
+	draft, err := s.worksets.GetDraft(ctx, ws, st.kind)
+	if err != nil {
+		return err
+	}
+	doc, err := st.exclude(draft.Document, ids)
+	if err != nil {
+		return err
+	}
+	_, err = s.worksets.SaveDraft(
+		ctx, ws, st.kind, workset.SaveDraftRequest{Document: doc, IfMatchVersion: draft.Version},
+	)
+	return err
+}
+
+// awaitCovers waits until every cover delivery the run's earlier executions
+// queued has ended, however it ended: a failed cover does not hold the step
+// back, but a pending one would make the execution's admission refuse.
+func (s *Service) awaitCovers(ctx context.Context, r *activeRun, st step) error {
+	if len(r.executions) == 0 {
+		return nil
+	}
+	return s.until(ctx, func() (bool, error) {
+		pending, all := 0, 0
+		for _, id := range r.executions {
+			report, err := s.store.CoverReport(ctx, id)
+			if err != nil {
+				return false, err
+			}
+			pending += report.Counts["pending"] + report.Counts["running"]
+			all += len(report.Items)
+		}
+		if pending == 0 {
+			return true, nil
+		}
+		r.progress(s, st.kind, PhaseWaitingCovers, all-pending, all)
+		return false, nil
+	})
 }
 
 // awaitPlan waits for the planning session and returns the revision it

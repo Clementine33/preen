@@ -38,9 +38,10 @@ func (s *Service) execute(r *activeRun) outcome {
 		return classify(ctx, err)
 	}
 	var runErr error
+	var excluded []string // members an earlier step did not pass
 	for _, st := range r.steps {
 		var verdicts map[string]workset.MemberVerdict
-		if verdicts, runErr = s.runStep(ctx, r, st, members); runErr != nil {
+		if verdicts, runErr = s.runStep(ctx, r, st, members, excluded); runErr != nil {
 			break
 		}
 		next := members[:0:0]
@@ -50,6 +51,7 @@ func (s *Service) execute(r *activeRun) outcome {
 				next = append(next, m)
 				continue
 			}
+			excluded = append(excluded, m.memberID)
 			settle = append(settle, verdictSettlement(m.copyID, st.kind, v))
 		}
 		members = next

@@ -27,7 +27,7 @@ type intakeRunResponse struct {
 	ReasonCode *string    `json:"reason_code"`
 	WorksetID  *string    `json:"workset_id"`
 	Step       *string    `json:"step"`
-	Phase      *string    `json:"phase"       jsonschema:"enum=planning,enum=executing"`
+	Phase      *string    `json:"phase"       jsonschema:"enum=planning,enum=executing,enum=waiting_covers"`
 	Done       int        `json:"done"`
 	Total      int        `json:"total"`
 	Passed     int        `json:"passed"`

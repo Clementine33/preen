@@ -3,7 +3,7 @@ import type { IntakeRun } from '@/lib/api/types'
 /** Chinese wording of an Automation Run (ADR 0021), shared by the overview card and the result notice. */
 export const INTAKE_STEP_TEXT: Record<string, string> = { metadata_refresh: '刮削', rename: '重命名' }
 
-export const INTAKE_PHASE_TEXT: Record<string, string> = { planning: '规划', executing: '执行' }
+export const INTAKE_PHASE_TEXT: Record<string, string> = { planning: '规划', executing: '执行', waiting_covers: '等待封面' }
 
 export const INTAKE_RESULT_TEXT: Record<IntakeRun['result'], string> = {
   running: '进行中',

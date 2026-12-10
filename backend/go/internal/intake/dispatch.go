@@ -10,6 +10,9 @@ import (
 type activeRun struct {
 	steps []step
 	sum   Run
+	// executions are the sessions this run started; their cover deliveries must
+	// end before a later step moves directories.
+	executions []string
 }
 
 // Dispatch starts a run for the library in the background. The caller is the

@@ -69,7 +69,10 @@ func New(
 	return t
 }
 
-func (*Task) Kind() string                     { return "rename" }
+// Kind is the rename operation type.
+const Kind = "rename"
+
+func (*Task) Kind() string                     { return Kind }
 func (*Task) RequiresExclusiveExecution() bool { return true }
 
 var _ workset.Task = (*Task)(nil)

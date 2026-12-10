@@ -21,6 +21,9 @@ const (
 const (
 	PhasePlanning  = "planning"
 	PhaseExecuting = "executing"
+	// PhaseWaitingCovers is the wait for the cover deliveries earlier steps
+	// queued, before a step that moves directories may start.
+	PhaseWaitingCovers = "waiting_covers"
 )
 
 // Reason codes the run itself records; Workset errors keep their own codes.

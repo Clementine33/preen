@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/works/coverdelivery"
 	"github.com/Clementine33/preen/backend/internal/workset"
 )
 
@@ -35,6 +36,8 @@ type Store interface {
 	// SettleIntake applies the settlements in one transaction; a row that is
 	// already gone (ignored meanwhile) is skipped.
 	SettleIntake(libraryID string, settlements []Settlement) error
+	// CoverReport counts the cover deliveries one execution queued by status.
+	CoverReport(ctx context.Context, executionID string) (coverdelivery.Report, error)
 	// SaveIntakeRun replaces the library's summary; a deleted library is no error.
 	SaveIntakeRun(run Run) error
 	// GetIntakeRun returns the library's summary, nil when it has none.
@@ -47,6 +50,10 @@ type Store interface {
 type Worksets interface {
 	GetCurrentWorkset(ctx context.Context, libraryID, operationType string) (*workset.WorksetView, error)
 	CreateCurrentWorkset(ctx context.Context, req workset.CreateCurrentRequest) (*workset.CreateCurrentResult, error)
+	GetDraft(ctx context.Context, worksetID, operationType string) (*workset.Draft, error)
+	SaveDraft(
+		ctx context.Context, worksetID, operationType string, req workset.SaveDraftRequest,
+	) (*workset.OperationView, error)
 	GetOperation(ctx context.Context, worksetID, operationType string) (*workset.OperationView, error)
 	StartGeneration(
 		ctx context.Context, worksetID, operationType string, req workset.StartGenerationRequest,

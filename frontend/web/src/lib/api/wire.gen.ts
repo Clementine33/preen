@@ -3118,7 +3118,7 @@ export interface IntakeLedgerResponse_IntakeRunResponse {
   done: number
   finished_at: string | null
   passed: number
-  phase: ('planning' | 'executing') | null
+  phase: ('planning' | 'executing' | 'waiting_covers') | null
   reason_code: string | null
   result: 'running' | 'succeeded' | 'refused' | 'stopped' | 'failed' | 'interrupted'
   started_at: string
@@ -3132,7 +3132,7 @@ export interface IntakeRunResponse {
   done: number
   finished_at: string | null
   passed: number
-  phase: ('planning' | 'executing') | null
+  phase: ('planning' | 'executing' | 'waiting_covers') | null
   reason_code: string | null
   result: 'running' | 'succeeded' | 'refused' | 'stopped' | 'failed' | 'interrupted'
   started_at: string

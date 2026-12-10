@@ -285,7 +285,10 @@ func TestNamesBlockMissingMetadataOccupiedTargetsAndUnsafeLengths(t *testing.T) 
 	}
 }
 
-func TestTwoCopiesCannotPlanTheSameTarget(t *testing.T) {
+// twoCopies is a library with two copies of the same work, so the template
+// gives both the same target name.
+func twoCopies(t *testing.T) (*dirrename.Task, *workset.WorksetMember, *workset.WorksetMember) {
+	t.Helper()
 	repo, task, member := fixture(t, "title")
 	root := filepath.Dir(member.FolderPath)
 	other := "RJ000001 second"
@@ -305,12 +308,16 @@ func TestTwoCopiesCannotPlanTheSameTarget(t *testing.T) {
 	if _, scanErr := pipeline.ScanRootCtx(t.Context(), root, inventory.WithLibrary(libs[0].ID)); scanErr != nil {
 		t.Fatal(scanErr)
 	}
-	second := &workset.WorksetMember{
+	return task, member, &workset.WorksetMember{
 		MemberID:   "member-2",
 		RelPath:    other,
 		FolderName: other,
 		FolderPath: filepath.ToSlash(filepath.Join(root, other)),
 	}
+}
+
+func TestTwoCopiesCannotPlanTheSameTarget(t *testing.T) {
+	task, member, second := twoCopies(t)
 	draft, _, _ := task.SeedDraft(nil)
 	snapshot, err := task.PlanSession(
 		t.Context(),
@@ -331,6 +338,34 @@ func TestTwoCopiesCannotPlanTheSameTarget(t *testing.T) {
 	health, err := task.EvaluateRevision(context.Background(), workset.RevisionFacts{Detail: detail(snapshot)})
 	if err != nil || health.InputMoved || health.UnitsBlocked {
 		t.Fatalf("frozen batch collision: %+v %v", health, err)
+	}
+}
+
+func TestExcludedCopyTakesNoPartInTargetCollision(t *testing.T) {
+	task, member, second := twoCopies(t)
+	seed, _, _ := task.SeedDraft(nil)
+	draft, err := dirrename.ExcludeMembers(seed, []string{second.MemberID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var d dirrename.Draft
+	if err = json.Unmarshal(draft, &d); err != nil || d.Common.Template != "[{rj}] {title}" ||
+		len(d.Members) != 1 || !d.Members[0].Excluded {
+		t.Fatalf("draft = %s %v", draft, err)
+	}
+	snapshot, err := task.PlanSession(
+		t.Context(),
+		workset.PlanSessionInput{
+			LibraryRoot: filepath.ToSlash(filepath.Dir(filepath.FromSlash(member.FolderPath))),
+			RawDraft:    draft,
+			Members:     []*workset.WorksetMember{member, second},
+		},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(snapshot.Units) != 1 || snapshot.Units[0].ReasonCode != "" {
+		t.Fatalf("the excluded copy still collides: %+v", snapshot.Units)
 	}
 }
 

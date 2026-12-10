@@ -14,6 +14,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/scraper"
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/admission"
+	"github.com/Clementine33/preen/backend/internal/dirrename"
 	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
@@ -100,7 +101,14 @@ func newFixture(
 	if batch != nil {
 		run = batch
 	}
-	svc := workset.NewService(repo, 1, 1, []workset.Task{refresh.NewTask(repo, filesystem.CheckWorkDirectory)},
+	renameTask := dirrename.New(repo, filesystem.ReadRenameDirectory, dirrename.ExecutionIO{
+		ResolveDirectory: filesystem.ResolveMember,
+		Rename:           filesystem.RenameNoReplace,
+		Relocate:         repo.RelocateDirectoryAs,
+		PendingCovers:    repo.HasPendingRenameCovers,
+	})
+	svc := workset.NewService(repo, 1, 1,
+		[]workset.Task{refresh.NewTask(repo, filesystem.CheckWorkDirectory), renameTask},
 		func(context.Context, string, string) error { return nil }, gate.Enqueue,
 		map[string]workset.BatchExecutor{refresh.Kind: run})
 	svc.DispatcherHandle().Start()
@@ -142,8 +150,13 @@ func (f *fixture) enableIntake() {
 	if err := f.repo.UpdateLibraryScanState(f.libID, library.ScanCompleted, "", time.Now()); err != nil {
 		f.t.Fatal(err)
 	}
-	on := true
-	if err := library.NewService(f.repo, nil, f.repo, nil).SetIntake(f.libID, &on, nil); err != nil {
+	f.setIntake(true, false)
+}
+
+// setIntake sets both intake switches.
+func (f *fixture) setIntake(metadata, rename bool) {
+	f.t.Helper()
+	if err := library.NewService(f.repo, nil, f.repo, nil).SetIntake(f.libID, &metadata, &rename); err != nil {
 		f.t.Fatal(err)
 	}
 }

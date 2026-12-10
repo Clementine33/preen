@@ -13,5 +13,8 @@
 // restart. The latest run per library is kept as a summary and no history.
 //
 // Steps are an ordered list (steps in step.go), so a further step plugs in as one
-// more entry. Storage and the Workset service arrive as consumer-defined ports.
+// more entry. A member stops at the first step that does not pass it; the later
+// steps get it as an exclusion in their own draft, and a step starts executing
+// only after the cover deliveries the run's earlier executions queued have ended
+// (rename refuses admission while one is pending). Storage and the Workset service arrive as consumer-defined ports.
 package intake

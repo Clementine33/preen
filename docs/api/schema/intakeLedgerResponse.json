@@ -112,7 +112,8 @@
             {
               "enum": [
                 "planning",
-                "executing"
+                "executing",
+                "waiting_covers"
               ],
               "type": "string"
             },

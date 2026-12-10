@@ -39,7 +39,7 @@ func classify(ctx context.Context, err error) outcome {
 	switch {
 	case we.Code == "RECORD_BUSY" || we.Code == "RECORD_COVERS_PENDING" || we.Code == "RECORD_REPLACED":
 		return outcome{ResultRefused, we.Code}
-	case we.Kind == workset.ErrKindNotFound || we.Code == "VERSION_CONFLICT":
+	case we.Kind == workset.ErrKindNotFound || we.Code == "VERSION_CONFLICT" || we.Code == "COVER_DELIVERY_PENDING":
 		return outcome{ResultStopped, we.Code}
 	case we.Code == "PLAN_NOT_EXECUTABLE" &&
 		(slices.Contains(we.Details, workset.ExecBlockedNotCurrent) || slices.Contains(we.Details, workset.ExecBlockedDraft)):

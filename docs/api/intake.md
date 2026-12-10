@@ -73,15 +73,39 @@ so its row survives.
 ## Automation Run
 
 After a Library Scan completes successfully and has released its admission slot,
-the backend starts a run in the background for the library when its metadata
-switch is on ([intake switches](libraries.md#intake-switches)); a failed or
+the backend starts a run in the background for the library when one of its
+switches is on ([intake switches](libraries.md#intake-switches)); a failed or
 canceled scan starts none. The run replaces the library's current Workset with
-every `pending` and `attention` copy, plans the metadata refresh operation,
-executes only the members the plan judged able to proceed, and settles the ledger:
-a copy that passed every enabled step loses its row, a copy that needs the user
-becomes `attention` with its `step` and `reason_code`, and a copy that must be
-retried stays `pending` with the reason recorded. Settings are the common settings
-of the operation; automation adds no mode of its own.
+every `pending` and `attention` copy and runs the enabled steps in a fixed order,
+`metadata_refresh` then `rename`. Each step plans its operation, executes only the
+members the plan judged able to proceed, and judges every member. A copy stops at
+the first step that does not pass it, the others go on. The ledger is settled
+from the verdicts: a copy that passed every enabled step loses its row, a copy
+that needs the user becomes `attention` with the `step` it stopped at and its
+`reason_code`, and a copy that must be retried stays `pending` with the reason
+recorded. Settings are the common settings of the operations; automation adds no
+mode of its own.
+
+Before the `rename` step plans, the copies that did not pass an earlier step of
+the run are saved as excluded members in the rename operation's own draft (the
+common section is untouched), so they take no part in target-name collisions.
+Rename plans from the metadata the library already has: with only the rename
+switch on, no metadata step runs and a copy without the metadata the template
+needs stops with `METADATA_MISSING` (`attention`). A rename block reason such as
+`TARGET_EXISTS`, `TARGET_COLLISION` or `NAME_TOO_LONG` is `attention`; a folder
+that is missing, not a directory or unbound (`SOURCE_MISSING`,
+`SOURCE_NOT_DIRECTORY`, `WORK_UNBOUND`) or that changed after planning
+(`INPUT_CHANGED`) is retried by the next run and stays `pending`. A rename keeps
+the copy id, so the settlement finds its row at the new path.
+
+Renaming is refused while a cover delivery under a renamed folder is pending
+(`COVER_DELIVERY_PENDING`, [rename tasks](tasks.md)). The run therefore starts the
+rename execution only after every cover delivery its metadata execution queued has
+ended (`succeeded`, `skipped`, `failed` or `canceled`; a failed cover does not
+stop a rename), and shows `phase: waiting_covers` meanwhile. If the admission
+still refuses with `COVER_DELIVERY_PENDING`, for example because the user retried
+the covers meanwhile, the run is `stopped` and the copies it had not judged stay
+as they were.
 
 A run is refused, never queued. The copies stay in the ledger and the refusal is
 the latest run (`result: refused`, `reason_code`):
@@ -100,14 +124,16 @@ refusal is not stored, because the stored run is the one in flight.
 
 `result` is `running`, `succeeded`, `refused`, `stopped`, `failed` or `interrupted`.
 A run is `stopped` when the user replaced the Workset mid-run
-(`WORKSET_NOT_FOUND`, `VERSION_CONFLICT`, `PLAN_NOT_EXECUTABLE`), the planning
+(`WORKSET_NOT_FOUND`, `VERSION_CONFLICT`, `PLAN_NOT_EXECUTABLE`), the rename
+execution was refused for pending covers (`COVER_DELIVERY_PENDING`), the planning
 session was canceled (`GENERATION_CANCELED`) or the process shut down
 (`SHUTDOWN`); `failed` when planning or execution could not proceed (the Workset
 error code, or `GENERATION_FAILED`). A stopped or failed run leaves the copies it
 had not judged in the ledger; nothing resumes after a restart, and a run still
 `running` at startup becomes `interrupted`. While `running`, `step`
-(`metadata_refresh`), `phase` (`planning` or `executing`) and `done`/`total`
-(members planned or executed so far) show the progress; once it ended
+(`metadata_refresh` or `rename`), `phase` (`planning`, `executing` or
+`waiting_covers`) and `done`/`total` (members planned or executed so far, or
+cover deliveries ended and queued while waiting) show the progress; once it ended
 `passed`, `attention` and `deferred` count how its copies were settled and
 `finished_at` is set. `workset_id` is the Workset the run built.
 Only the latest run per library is kept.

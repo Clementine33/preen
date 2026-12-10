@@ -74,6 +74,25 @@ func (*Task) SeedDraft(common json.RawMessage) ([]byte, string, int) {
 	return raw, workset.CanonicalJSONHash(raw), 1
 }
 
+// ExcludeMembers marks the members excluded in a draft document and leaves
+// the rest of it, the common section included, as it was. A member that
+// already has a record keeps its literal name.
+func ExcludeMembers(raw []byte, ids []string) ([]byte, error) {
+	d, err := decodeDraft(raw)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range ids {
+		i := slices.IndexFunc(d.Members, func(m Member) bool { return m.MemberID == id })
+		if i < 0 {
+			d.Members = append(d.Members, Member{MemberID: id, Excluded: true})
+		} else {
+			d.Members[i].Excluded = true
+		}
+	}
+	return json.Marshal(d)
+}
+
 func decodeDraft(raw []byte) (Draft, error) {
 	var d Draft
 	dec := json.NewDecoder(bytes.NewReader(raw))

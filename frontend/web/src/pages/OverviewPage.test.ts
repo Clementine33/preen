@@ -5,8 +5,9 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { installAddressHygiene } from '@/app/route-params'
 import { useToast } from '@/composables/use-toast'
-import { apiClientKey } from '@/lib/api/client'
+import { apiClientKey, ApiError } from '@/lib/api/client'
 import { useLibraryUiStore } from '@/stores/library-ui'
 import { useMediaFactsStore } from '@/stores/media-facts'
 import { apiStub } from '@/test/api-stub'
@@ -86,8 +87,8 @@ const record: Workset = {
   created_at: '',
 }
 
-function routerFor(): Router {
-  return createRouter({
+function routerFor(guarded = false): Router {
+  const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/worksets/:libraryId', name: 'workbench-overview', component: OverviewPage },
@@ -123,9 +124,16 @@ function routerFor(): Router {
       },
     ],
   })
+  if (guarded)
+    installAddressHygiene(router)
+  return router
 }
 
-async function mountOverview(overrides: Partial<Record<string, unknown>> = {}): Promise<{
+async function mountOverview(
+  overrides: Partial<Record<string, unknown>> = {},
+  start = '/worksets/lib-1',
+  guarded = false,
+): Promise<{
   wrapper: VueWrapper
   api: ReturnType<typeof apiStub>
   router: Router
@@ -136,8 +144,8 @@ async function mountOverview(overrides: Partial<Record<string, unknown>> = {}): 
     getCurrentRecord: vi.fn().mockResolvedValue({ workset: null }),
     ...overrides,
   } as never)
-  const router = routerFor()
-  await router.push('/worksets/lib-1')
+  const router = routerFor(guarded)
+  await router.push(start)
   await router.isReady()
   const wrapper = mount(OverviewPage, {
     attachTo: document.body,
@@ -154,6 +162,7 @@ async function mountOverview(overrides: Partial<Record<string, unknown>> = {}): 
   return { wrapper, api, router }
 }
 
+afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
 
 beforeEach(() => {
@@ -186,21 +195,29 @@ it.each([
 })
 
 describe('workbench overview', () => {
-  it('shows the intake card only when the ledger has rows or a switch is on', async () => {
-    const hidden = await mountOverview()
-    expect(hidden.wrapper.find('[data-testid="intake-card"]').exists()).toBe(false)
-    hidden.wrapper.unmount()
-
+  it('reads the intake ledger and surfaces counts inside the control cabin', async () => {
     const { wrapper, api } = await mountOverview({
       getIntakeLedger: vi.fn().mockResolvedValue({
         pending: 1,
-        attention: 0,
-        items: [],
+        attention: 2,
+        items: [
+          {
+            copy_id: 'c-1',
+            work_code: 'RJ00000001',
+            rel_path: 'albumA',
+            step: 'rename',
+            reason_code: 'TARGET_EXISTS',
+            updated_at: '2026-01-01T00:00:00Z',
+          },
+        ],
         run: null,
       }),
     })
     expect(api.getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 1 }, expect.anything())
-    expect(wrapper.get('[data-testid="intake-counts"]').text()).toBe('待处理 1 · 需注意 0')
+    expect(wrapper.get('[data-testid="lens-attention"]').text()).toContain('2')
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="intake-counts"]')?.textContent).toBe('待处理 1 · 需注意 2')
   })
 
   it('lists what the scan saw, and offers no action until something is selected', async () => {
@@ -568,5 +585,225 @@ describe('media facts status line', () => {
         { library_id: 'other', pending: 5, unmeasurable: 5 },
       ],
     })).toBeNull()
+  })
+})
+
+describe('intake lenses, attention table and control cabin', () => {
+  const attentionItems = [
+    {
+      copy_id: 'c-1',
+      work_code: 'RJ00000001',
+      rel_path: 'albumA',
+      step: 'rename',
+      reason_code: 'TARGET_EXISTS',
+      updated_at: '2026-01-01T00:00:00Z',
+    },
+    {
+      copy_id: 'c-2',
+      work_code: 'RJ00000002',
+      rel_path: 'docs',
+      step: 'metadata_refresh',
+      reason_code: 'METADATA_MISSING',
+      updated_at: '2026-01-01T00:00:00Z',
+    },
+  ]
+
+  it('switches to the attention lens, ignores one copy without confirm and bulk-ignores with confirm', async () => {
+    const ignoreIntakeCopy = vi.fn().mockResolvedValue(undefined)
+    const ignoreIntakeState = vi.fn().mockResolvedValue({ ignored: 1 })
+    const { wrapper } = await mountOverview({
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 2,
+        attention: 2,
+        items: attentionItems,
+        run: null,
+      }),
+      ignoreIntakeCopy,
+      ignoreIntakeState,
+    })
+
+    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    await flushPromises()
+    const rows = wrapper.findAll('[data-testid="intake-attention-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('albumA')
+    expect(rows[0].text()).toContain('TARGET_EXISTS')
+
+    await rows[0].get('[data-testid="intake-ignore-one"]').trigger('click')
+    await flushPromises()
+    expect(ignoreIntakeCopy).toHaveBeenCalledWith('lib-1', 'c-1')
+
+    await wrapper.get('[data-testid="intake-ignore-attention"]').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('忽略全部需注意？')
+    ;(document.body.querySelector('[data-testid="intake-confirm-ignore"]') as HTMLElement).click()
+    await flushPromises()
+    expect(ignoreIntakeState).toHaveBeenCalledWith('lib-1', 'attention')
+  })
+
+  it('opens the workset directly when it matches the last run, or loads with RECORD_REPLACED recovery', async () => {
+    const { wrapper, router } = await mountOverview({
+      getCurrentRecord: vi.fn().mockResolvedValue({ workset: record }),
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 1,
+        items: [attentionItems[0]],
+        run: {
+          result: 'succeeded',
+          step: 'rename',
+          phase: null,
+          done: 1,
+          total: 1,
+          passed: 0,
+          attention: 1,
+          deferred: 0,
+          reason_code: null,
+          started_at: '2026-01-01T00:00:00Z',
+          finished_at: '2026-01-01T00:01:00Z',
+          workset_id: 'ws-1',
+        },
+      }),
+    })
+
+    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="intake-open-workset"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('rename')
+    wrapper.unmount()
+
+    const loadIntakeWorkset = vi.fn()
+      .mockRejectedValueOnce(new ApiError(409, 'RECORD_REPLACED', 'replaced'))
+      .mockResolvedValueOnce({
+        workset: { ...record, workset_id: 'ws-3' },
+        created: true,
+        recorded: 1,
+        skipped: [],
+      })
+    let renameReads = 0
+    const getCurrentRecord = vi.fn().mockImplementation(async (_id: string, op: string) => {
+      if (op === 'rename') {
+        renameReads += 1
+        return {
+          workset: renameReads === 1
+            ? record
+            : { ...record, workset_id: 'ws-2' },
+        }
+      }
+      return { workset: record }
+    })
+
+    const second = await mountOverview({
+      getCurrentRecord,
+      loadIntakeWorkset,
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 1,
+        items: [attentionItems[1]],
+        run: {
+          result: 'succeeded',
+          step: 'metadata_refresh',
+          phase: null,
+          done: 1,
+          total: 1,
+          passed: 0,
+          attention: 1,
+          deferred: 0,
+          reason_code: null,
+          started_at: '2026-01-01T00:00:00Z',
+          finished_at: '2026-01-01T00:01:00Z',
+          workset_id: 'ws-old',
+        },
+      }),
+    })
+
+    await second.wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    await flushPromises()
+    await second.wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
+    await flushPromises()
+    ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="intake-load-error"]')?.textContent).toContain('已被替换')
+    ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
+    await flushPromises()
+    expect(loadIntakeWorkset).toHaveBeenLastCalledWith('lib-1', 'ws-2', expect.any(String))
+    expect(second.router.currentRoute.value.name).toBe('metadata-refresh')
+  })
+
+  it('keeps intake_page in the URL when navigating attention pages and clamps out-of-range pages', async () => {
+    const getIntakeLedger = vi.fn()
+      .mockResolvedValueOnce({
+        pending: 0,
+        attention: 25,
+        items: attentionItems,
+        run: null,
+      })
+      .mockResolvedValue({
+        pending: 0,
+        attention: 5,
+        items: [attentionItems[0]],
+        run: null,
+      })
+
+    const { wrapper, router } = await mountOverview(
+      { getIntakeLedger },
+      '/worksets/lib-1?intake_page=2',
+      true,
+    )
+    expect(wrapper.find('[data-testid="intake-attention-panel"]').exists()).toBe(true)
+    expect(getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 2 }, expect.anything())
+
+    await wrapper.get('[data-testid="intake-prev"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.intake_page).toBeUndefined()
+  })
+
+  it('toggles intake switches and edits library properties from the control cabin drawer', async () => {
+    const updateLibrary = vi.fn().mockImplementation(async (_id: string, input: Record<string, unknown>) => ({
+      ...library,
+      ...input,
+    }))
+    const putPreferences = vi.fn(async input => ({ track_formats: [], ...input }))
+    const { wrapper } = await mountOverview({
+      updateLibrary,
+      putPreferences,
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 3,
+        attention: 0,
+        items: [],
+        run: null,
+      }),
+    })
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+
+    ;(document.body.querySelector('[data-testid="cabin-intake-metadata"]') as HTMLInputElement).click()
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenCalledWith('lib-1', { intake_metadata_refresh: true })
+
+    ;(document.body.querySelector('[data-testid="cabin-library-ssd"]') as HTMLInputElement).click()
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenCalledWith('lib-1', { storage_class: 'ssd' })
+
+    ;(document.body.querySelector('[data-testid="cabin-library-default"]') as HTMLInputElement).click()
+    await flushPromises()
+    expect(putPreferences).toHaveBeenCalledWith({ default_library_id: 'lib-1' })
+  })
+
+  it('locks intake switches in the cabin before the first successful scan', async () => {
+    const { wrapper } = await mountOverview({
+      listLibraries: vi.fn().mockResolvedValue([
+        { ...library, last_scan_status: '' },
+      ]),
+    })
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="intake-locked-note"]')?.textContent).toContain('从未扫描')
+    expect((document.body.querySelector('[data-testid="cabin-intake-metadata"]') as HTMLInputElement).disabled).toBe(true)
+    expect((document.body.querySelector('[data-testid="cabin-intake-rename"]') as HTMLInputElement).disabled).toBe(true)
   })
 })

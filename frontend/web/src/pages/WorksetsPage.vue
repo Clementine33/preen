@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import type { CreateLibraryInput, StorageClass } from '@/lib/api/types'
-import { AlertTriangle, LibraryBig, Plus, RefreshCw } from '@lucide/vue'
+import type { CreateLibraryInput, Library, StorageClass } from '@/lib/api/types'
+import { AlertTriangle, Plus, RefreshCw } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
-import { RouterLink } from 'vue-router'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
 import { Button } from '@/components/ui/button'
+import { useLibraryScan } from '@/composables/use-library-scan'
+import { useToast } from '@/composables/use-toast'
+import LibraryCard from '@/features/libraries/LibraryCard.vue'
 import LibraryManager from '@/features/libraries/LibraryManager.vue'
 import { useApiClient } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
@@ -23,12 +25,14 @@ import { useLibraryUiStore } from '@/stores/library-ui'
  *
  * The product entry keeps the name 工作集, and what it selects is a media
  * library: choosing one enters its workbench, where browsing, conversion and
- * file management all happen. The old global 媒体库 entry is gone with this
- * page, and no old link is maintained.
+ * file management all happen. Each entry card exposes scan status, inline
+ * intake automation switches and live ledger counts directly.
  */
 const api = useApiClient()
 const queryClient = useQueryClient()
 const ui = useLibraryUiStore()
+const toast = useToast()
+const libraryScan = useLibraryScan()
 
 const { query, librariesData, defaultLibraryId } = useLibraryList()
 const setDefault = useSetDefaultLibrary()
@@ -38,10 +42,12 @@ const loading = computed(() => query.isPending.value && !query.data.value)
 const managerOpen = ref(false)
 const editing = ref(false)
 const saving = ref(false)
+const togglingLibraryId = ref<string | null>(null)
 
 const createMutation = useMutation(createLibraryMutationOptions(api, queryClient))
 const updateMutation = useMutation(updateLibraryMutationOptions(api, queryClient))
 const deleteMutation = useMutation(deleteLibraryMutationOptions(api, queryClient))
+const intakeToggleMutation = useMutation(updateLibraryMutationOptions(api, queryClient))
 
 const editingLibrary = computed(() =>
   editing.value
@@ -60,13 +66,6 @@ const pageError = computed(() => {
   return null
 })
 
-// The dialog states the reason in the product's language for the refusal it can cause itself.
-const dialogError = computed(() =>
-  pageError.value?.code === 'INTAKE_REQUIRES_SUCCESSFUL_SCAN'
-    ? '最近一次扫描未成功（或从未扫描），暂不能开启入库整理；请先成功扫描一次。'
-    : pageError.value?.message,
-)
-
 function openAdd() {
   editing.value = false
   managerOpen.value = true
@@ -79,11 +78,9 @@ function openEdit(libraryId: string) {
 }
 
 async function saveLibrary(
-  { storage_class, is_default, intake_metadata_refresh, intake_rename, ...input }: CreateLibraryInput & {
+  { storage_class, is_default, ...input }: CreateLibraryInput & {
     storage_class: StorageClass
     is_default?: boolean
-    intake_metadata_refresh?: boolean
-    intake_rename?: boolean
   },
 ) {
   saving.value = true
@@ -95,8 +92,6 @@ async function saveLibrary(
         input: {
           name: input.name,
           storage_class,
-          intake_metadata_refresh,
-          intake_rename,
         },
       })
       if (is_default !== undefined && is_default !== (defaultLibraryId.value === id))
@@ -144,6 +139,32 @@ async function removeLibrary(id: string) {
   finally {
     saving.value = false
   }
+}
+
+async function toggleIntake(library: Library, step: 'metadata' | 'rename') {
+  togglingLibraryId.value = library.id
+  try {
+    await intakeToggleMutation.mutateAsync({
+      id: library.id,
+      input: step === 'metadata'
+        ? { intake_metadata_refresh: !library.intake_metadata_refresh }
+        : { intake_rename: !library.intake_rename },
+    })
+  }
+  catch (error) {
+    const details = errorDetails(error)
+    if (details.code === 'INTAKE_REQUIRES_SUCCESSFUL_SCAN')
+      toast.show({ text: '最近一次扫描未成功（或从未扫描），暂不能开启入库整理；请先成功扫描一次。' })
+    else
+      toast.error(error, '更新入库整理设置失败')
+  }
+  finally {
+    togglingLibraryId.value = null
+  }
+}
+
+async function scanLibrary(libraryId: string) {
+  await libraryScan.start(libraryId)
 }
 
 async function retryPage() {
@@ -200,42 +221,20 @@ async function retryPage() {
         </div>
       </div>
 
-      <ul v-else class="mx-auto max-w-3xl space-y-1.5 p-4">
-        <li
-          v-for="library in libraries" :key="library.id"
-          class="flex items-stretch border border-[var(--wire-mid)] bg-background hover:border-[var(--wire-strong)]"
-        >
-          <RouterLink
-            :to="{ name: 'workbench-overview', params: { libraryId: library.id } }"
-            class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset"
-            :data-testid="`library-${library.id}`"
-          >
-            <LibraryBig class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <span class="min-w-0 flex-1">
-              <span class="block truncate font-heading text-sm font-semibold">{{ library.name }}</span>
-              <span class="block truncate text-xs text-[var(--text-secondary)]">{{ library.root_path }}</span>
-            </span>
-            <span
-              v-if="library.id === defaultLibraryId"
-              class="shrink-0 text-xs text-[var(--text-secondary)]"
-              :data-testid="`default-${library.id}`"
-            >
-              默认
-            </span>
-          </RouterLink>
-          <!-- A segment of the row's own frame, not a second button beside it:
-               one outline, a hairline between, and the segment inverts on hover. -->
-          <button
-            type="button"
-            class="shrink-0 border-l border-[var(--wire-mid)] px-3 font-mono text-2xs tracking-[var(--track-caps)] text-[var(--text-secondary)] hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none focus-visible:ring-inset pointer-coarse:min-w-14"
-            :aria-label="`编辑 ${library.name}`"
-            :data-testid="`edit-${library.id}`"
-            @click="openEdit(library.id)"
-          >
-            EDIT
-          </button>
-        </li>
-      </ul>
+      <div v-else class="mx-auto max-w-5xl px-6 py-6">
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <LibraryCard
+            v-for="library in libraries"
+            :key="library.id"
+            :library="library"
+            :is-default="library.id === defaultLibraryId"
+            :updating="togglingLibraryId === library.id"
+            @edit="openEdit"
+            @toggle-intake="toggleIntake"
+            @scan="scanLibrary"
+          />
+        </div>
+      </div>
     </div>
 
     <LibraryManager
@@ -244,7 +243,7 @@ async function retryPage() {
       :library="editingLibrary"
       :is-default="editingLibrary?.id === defaultLibraryId"
       :saving="saving"
-      :error="dialogError"
+      :error="pageError?.message"
       @close="managerOpen = false"
       @save="saveLibrary"
       @remove="removeLibrary"

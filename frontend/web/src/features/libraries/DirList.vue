@@ -1,14 +1,19 @@
 <script setup lang="ts">
-import type { LibraryDir } from '@/lib/api/types'
+import type { IntakeLedgerItem, LibraryDir } from '@/lib/api/types'
 import { ChevronRight, Folder } from '@lucide/vue'
 import { useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, ref } from 'vue'
+import { attentionReasonText, INTAKE_STEP_TEXT } from '@/lib/intake-text'
 
 const props = defineProps<{
   dirs: LibraryDir[]
   /** The selected library-relative paths: the identity a record is created from. */
   selectedPaths: string[]
   allSelected: boolean
+  /** Optional intake attention map keyed by library-relative path (`rel_path`). */
+  attentionByPath?: Map<string, IntakeLedgerItem>
+  /** Optional current workset member paths (`rel_path`). */
+  batchPaths?: Set<string>
 }>()
 const emit = defineEmits<{
   select: [relPath: string, selected: boolean]
@@ -27,8 +32,8 @@ const emit = defineEmits<{
  *
  * Clicking a name selects the row; only the chevron button opens the folder's
  * files. A nested folder shows its parent path under the name, as the member
- * list does. The grid is checkbox, name, open at every tier and its width
- * classes never force a minimum, so nothing hides behind a horizontal overflow.
+ * list does. Desktop (`rail:`) adds a fixed mono `work_code` column and an
+ * optional status tag column without changing row height.
  *
  * Fixed row height is load-bearing for the virtualizer's spacer math and is the
  * SAME in both tiers, so crossing a breakpoint never invalidates a measured
@@ -81,10 +86,10 @@ function dirAt(index: number): LibraryDir {
 
 <template>
   <div class="flex h-full min-w-0 flex-col" data-testid="dir-list">
-    <!-- Desktop keeps the column labels; the phone tier shows the count and the
-         select-all control instead, because the rows are merged there. -->
+    <!-- Desktop keeps the precision column labels; the phone tier shows the
+         count and the select-all control instead. -->
     <div
-      class="grid h-9 shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center border-t border-border border-b-[var(--wire-strong)] border-b bg-muted/35 px-2 text-xs font-medium text-muted-foreground rail:grid-cols-[38px_minmax(0,1fr)_32px] rail:px-3"
+      class="grid h-9 shrink-0 grid-cols-[44px_minmax(0,1fr)_44px] items-center border-b border-[var(--wire-strong)] bg-muted/35 px-2 text-xs font-medium text-muted-foreground rail:grid-cols-[38px_104px_minmax(0,1fr)_auto_32px] rail:px-4"
     >
       <label class="flex h-full w-full cursor-pointer items-center justify-center rail:justify-start">
         <input
@@ -96,10 +101,12 @@ function dirAt(index: number): LibraryDir {
           @change="emit('selectAll', checkboxValue($event))"
         >
       </label>
+      <span class="hidden font-mono text-2xs tracking-[var(--track-caps)] rail:block">CODE</span>
       <div class="min-w-0 truncate">
         <span class="hidden rail:inline">文件夹</span>
         <span class="rail:hidden" data-testid="dir-count">共 {{ dirs.length }} 个文件夹</span>
       </div>
+      <span class="hidden pr-2 text-right rail:block">状态</span>
       <div class="hidden rail:block" />
     </div>
 
@@ -118,7 +125,7 @@ function dirAt(index: number): LibraryDir {
           v-for="virtualItem in virtualizer.getVirtualItems()"
           :key="dirAt(virtualItem.index).rel_path"
           :style="{ transform: `translateY(${virtualItem.start}px)` }"
-          class="absolute top-0 left-0 grid h-14 w-full grid-cols-[44px_minmax(0,1fr)_44px] items-center overflow-hidden border-b border-border px-2 transition-colors hover:bg-accent/45 rail:grid-cols-[38px_minmax(0,1fr)_32px] rail:px-3"
+          class="absolute top-0 left-0 grid h-14 w-full grid-cols-[44px_minmax(0,1fr)_44px] items-center overflow-hidden border-b border-border px-2 transition-colors hover:bg-accent/45 rail:grid-cols-[38px_104px_minmax(0,1fr)_auto_32px] rail:px-4"
         >
           <label class="flex h-full w-full cursor-pointer items-center justify-center rail:justify-start">
             <input
@@ -131,10 +138,13 @@ function dirAt(index: number): LibraryDir {
               @change="emit('select', dirAt(virtualItem.index).rel_path, checkboxValue($event))"
             >
           </label>
+          <span class="hidden truncate pr-2 font-mono text-xs text-[var(--text-muted)] rail:block">
+            {{ dirAt(virtualItem.index).work_code ?? '—' }}
+          </span>
           <label
             :for="`dir-select-${dirAt(virtualItem.index).dir_id}`"
             :data-testid="`dir-name-${dirAt(virtualItem.index).rel_path}`"
-            class="flex h-full min-w-0 cursor-pointer items-center gap-2"
+            class="flex h-full min-w-0 cursor-pointer items-center gap-2 pr-2"
           >
             <Folder class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
             <span class="min-w-0 flex-1">
@@ -153,6 +163,22 @@ function dirAt(index: number): LibraryDir {
               </span>
             </span>
           </label>
+          <div class="hidden pr-2 text-right rail:block">
+            <span
+              v-if="attentionByPath?.get(dirAt(virtualItem.index).rel_path)"
+              class="inline-block max-w-52 truncate border border-[var(--warning-border)] bg-[var(--warning-weak)] px-1.5 py-0.5 text-xs text-[var(--warning-ink)]"
+              :title="attentionByPath.get(dirAt(virtualItem.index).rel_path)?.reason_code ?? undefined"
+            >
+              {{ INTAKE_STEP_TEXT[attentionByPath.get(dirAt(virtualItem.index).rel_path)?.step ?? ''] ?? '入库' }} ·
+              {{ attentionReasonText(attentionByPath.get(dirAt(virtualItem.index).rel_path)?.reason_code ?? null) }}
+            </span>
+            <span
+              v-else-if="batchPaths?.has(dirAt(virtualItem.index).rel_path)"
+              class="inline-block border border-[var(--wire-mid)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]"
+            >
+              工作集
+            </span>
+          </div>
           <!-- Always on screen, never hover-only; the phone tier keeps a
                44px target while the desktop tier stays compact, a 32px
                column with the button flush to the row's right edge. -->

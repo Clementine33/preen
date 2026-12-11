@@ -65,3 +65,18 @@ export function intakeLoadErrorText(code: string | null): string | null {
     ? (LOAD_ERROR_TEXT[code] ?? null)
     : null
 }
+
+const ATTENTION_REASON_TEXT: Record<string, string> = {
+  METADATA_MISSING: '缺少模板所需元数据',
+  TARGET_COLLISION: '目标名与同批作品冲突',
+  TARGET_EXISTS: '目标路径已存在同名目录',
+  NAME_TOO_LONG: '生成目录名超出长度上限',
+  CONVERSION_REQUIRES_MANUAL_REVIEW: '转换需人工审阅后执行',
+}
+
+/** Human-readable Chinese reason for an attention copy; falls back to the raw code. */
+export function attentionReasonText(code: string | null): string {
+  return code
+    ? (ATTENTION_REASON_TEXT[code] ?? code)
+    : '需要人工确认'
+}

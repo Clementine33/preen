@@ -3,6 +3,7 @@ import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
+import { useToast } from '@/composables/use-toast'
 import { apiClientKey, ApiError } from '@/lib/api/client'
 import { desktopAdapterKey } from '@/lib/desktop/desktop-adapter'
 import { apiStub } from '@/test/api-stub'
@@ -12,7 +13,7 @@ import WorksetsPage from './WorksetsPage.vue'
 afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
 
-function library(id: string, name: string): Library {
+function library(id: string, name: string, over: Partial<Library> = {}): Library {
   return {
     id,
     name,
@@ -23,7 +24,11 @@ function library(id: string, name: string): Library {
     last_scan_at: null,
     last_scan_status: 'completed',
     last_scan_error: '',
-  } as Library
+    intake_metadata_refresh: false,
+    intake_rename: false,
+    intake_enabled_at: null,
+    ...over,
+  }
 }
 
 async function mountPage(api: ReturnType<typeof apiStub>) {
@@ -67,10 +72,10 @@ async function mountPage(api: ReturnType<typeof apiStub>) {
   return wrapper
 }
 
-describe('worksets page: Default Library', () => {
+describe('worksets page: Default Library and entry cards', () => {
   const libraries = [
-    library('lib-a', 'Archive'),
-    library('lib-b', 'Brazil'),
+    library('lib-a', 'Archive', { last_scan_at: '2026-12-11T05:09:00Z' }),
+    library('lib-b', 'Brazil', { last_scan_status: '' }),
   ]
   const defaultInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-default"]')!
 
@@ -83,15 +88,28 @@ describe('worksets page: Default Library', () => {
     await flushPromises()
   }
 
-  it('tags the Default Library in the list and shows no scan status', async () => {
+  it('tags the Default Library and shows scan status and intake counts on cards', async () => {
     const wrapper = await mountPage(apiStub({
       listLibraries: vi.fn().mockResolvedValue(libraries),
       getPreferences: vi.fn().mockResolvedValue({ track_formats: [], default_library_id: 'lib-a' }),
+      getIntakeLedger: vi.fn().mockImplementation(async (id: string) => ({
+        pending: id === 'lib-a'
+          ? 1
+          : 0,
+        attention: id === 'lib-a'
+          ? 3
+          : 0,
+        items: [],
+        run: null,
+      })),
     }))
 
     expect(wrapper.find('[data-testid="default-lib-a"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="default-lib-b"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toMatch(/已扫描|未扫描|扫描失败/)
+    expect(wrapper.get('[data-testid="scan-status-lib-a"]').text()).toContain('✓')
+    expect(wrapper.get('[data-testid="scan-status-lib-b"]').text()).toBe('未扫描')
+    expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('需注意 3')
+    expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('待处理 1')
   })
 
   it('moves the Default Library from the edit dialog', async () => {
@@ -142,8 +160,25 @@ describe('worksets page: Default Library', () => {
   })
 })
 
-describe('worksets page: intake switches', () => {
-  it('sends the switch and shows the refusal in the dialog, keeping it open', async () => {
+describe('worksets page: card intake switches and scan', () => {
+  it('toggles intake switches inline and blocks enabling before a successful scan', async () => {
+    const libScanned = library('lib-a', 'Archive')
+    const libUnscanned = library('lib-b', 'Unscanned', { last_scan_status: '' })
+    const updateLibrary = vi.fn().mockResolvedValue({ ...libScanned, intake_metadata_refresh: true })
+    const wrapper = await mountPage(apiStub({
+      listLibraries: vi.fn().mockResolvedValue([libScanned, libUnscanned]),
+      updateLibrary,
+    }))
+
+    expect(wrapper.get('[data-testid="card-intake-metadata-lib-b"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="card-intake-rename-lib-b"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[data-testid="card-intake-metadata-lib-a"]').trigger('click')
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenCalledWith('lib-a', { intake_metadata_refresh: true })
+  })
+
+  it('surfaces INTAKE_REQUIRES_SUCCESSFUL_SCAN via toast when a card toggle is refused', async () => {
     const updateLibrary = vi.fn().mockRejectedValue(
       new ApiError(409, 'INTAKE_REQUIRES_SUCCESSFUL_SCAN', 'intake requires the last scan to have succeeded'),
     )
@@ -153,17 +188,34 @@ describe('worksets page: intake switches', () => {
       ]),
       updateLibrary,
     }))
-    await wrapper.get('[data-testid="edit-lib-a"]').trigger('click')
-    await flushPromises()
-    document.querySelector<HTMLInputElement>('[data-testid="library-intake-rename"]')!.click()
-    document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+
+    await wrapper.get('[data-testid="card-intake-rename-lib-a"]').trigger('click')
     await flushPromises()
 
-    expect(updateLibrary).toHaveBeenCalledWith('lib-a', expect.objectContaining({
-      intake_metadata_refresh: false,
-      intake_rename: true,
+    expect(updateLibrary).toHaveBeenCalledWith('lib-a', { intake_rename: true })
+    expect(useToast().current.value?.text).toContain('最近一次扫描未成功')
+  })
+
+  it('starts a scan directly from the card', async () => {
+    const scanLibrary = vi.fn(async function* () {
+      yield {
+        type: 'started',
+        data: { stage: 'scan' },
+      } as const
+      yield {
+        type: 'completed',
+        data: { stage: 'scan', scan_id: 'scan-1' },
+      } as const
+    })
+    const wrapper = await mountPage(apiStub({
+      listLibraries: vi.fn().mockResolvedValue([
+        library('lib-a', 'Archive'),
+      ]),
+      scanLibrary,
     }))
-    expect(document.querySelector('[data-testid="library-error"]')!.textContent).toContain('最近一次扫描未成功')
-    expect(document.querySelector('form')).not.toBeNull()
+
+    await wrapper.get('[data-testid="scan-lib-a"]').trigger('click')
+    await flushPromises()
+    expect(scanLibrary).toHaveBeenCalledWith('lib-a', expect.any(AbortSignal), undefined, undefined)
   })
 })

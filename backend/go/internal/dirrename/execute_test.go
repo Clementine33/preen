@@ -80,7 +80,7 @@ func TestRenameSyncFailureRestoresOnlyCurrentDirectoryAndReportsConflict(t *test
 				ResolveDirectory: filesystem.ResolveMember,
 				Rename:           filesystem.RenameNoReplace,
 				PendingCovers:    repo.HasPendingRenameCovers,
-				Relocate: func(context.Context, string, string, string, string) error {
+				Relocate: func(context.Context, string, string, string) error {
 					if conflict {
 						if err := os.Mkdir(m.FolderPath, 0o755); err != nil {
 							return err
@@ -161,7 +161,7 @@ func TestRenameEmptyScopeAndNoopIgnorePendingCovers(t *testing.T) {
 		dirrename.ExecutionIO{
 			ResolveDirectory: filesystem.ResolveMember,
 			Rename:           filesystem.RenameNoReplace,
-			Relocate:         repo.RelocateDirectoryAs,
+			Relocate:         repo.RelocateDirectory,
 			PendingCovers:    func(context.Context, string, []string) (bool, error) { calls++; return true, nil },
 		},
 	)

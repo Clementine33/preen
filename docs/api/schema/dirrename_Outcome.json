@@ -11,9 +11,6 @@
           ],
           "type": "string"
         },
-        "custom_name": {
-          "type": "string"
-        },
         "member_id": {
           "type": "string"
         },
@@ -24,9 +21,6 @@
           "type": "string"
         },
         "reason_code": {
-          "type": "string"
-        },
-        "rebind_to": {
           "type": "string"
         },
         "source_name": {

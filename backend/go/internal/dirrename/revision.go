@@ -62,8 +62,8 @@ func (*Task) ReviewRevision(in workset.RevisionFacts) (workset.PlanReview, error
 	return review, nil
 }
 func validateRevision(in workset.RevisionFacts) error {
-	if in.Detail == nil || in.Detail.Plan.TaskSchemaVersion != 1 || len(in.Detail.Steps) != 1 ||
-		in.Detail.Steps[0].PolicySchemaVersion != 1 {
+	if in.Detail == nil || in.Detail.Plan.TaskSchemaVersion != planSchemaVersion || len(in.Detail.Steps) != 1 ||
+		in.Detail.Steps[0].PolicySchemaVersion != planSchemaVersion {
 		return workset.NewError(
 			workset.ErrKindInvalidArgument,
 			"UNSUPPORTED_SCHEMA_VERSION",
@@ -149,7 +149,7 @@ func (t *Task) EvaluateRevision(ctx context.Context, in workset.RevisionFacts) (
 		o := outcomes[r.RootIndex]
 		live := planName(common, &workset.WorksetMember{
 			MemberID: o.MemberID, FolderPath: r.RootPath,
-		}, works[r.RootPath], directory, occupants[parent], parent, naming{Custom: o.CustomName, Observed: o.ObservedName})
+		}, works[r.RootPath], directory, occupants[parent], parent, o.ObservedName)
 		// Batch collisions are frozen globally; a per-root read cannot recreate
 		// that reason. Comparing proposals also supports older mtime fingerprints.
 		if o.ReasonCode == "TARGET_COLLISION" && live.ReasonCode == "" {

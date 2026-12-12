@@ -217,7 +217,7 @@ func worksetMeasurementTasks(repo *sqlite.Repository, dir string, pipeline *inve
 		dirrename.New(repo, filesystem.ReadRenameDirectory, dirrename.ExecutionIO{
 			ResolveDirectory: filesystem.ResolveMember,
 			Rename:           filesystem.RenameNoReplace,
-			Relocate:         repo.RelocateDirectoryAs,
+			Relocate:         repo.RelocateDirectory,
 			PendingCovers:    repo.HasPendingRenameCovers,
 		}),
 		refresh.NewTask(repo, filesystem.CheckWorkDirectory),

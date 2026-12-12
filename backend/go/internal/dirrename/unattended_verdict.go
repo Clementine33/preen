@@ -19,7 +19,6 @@ var planBlockVerdicts = map[string]workset.Verdict{
 	"METADATA_MISSING":     workset.VerdictAttention,
 	"NAME_TOO_LONG":        workset.VerdictAttention,
 	"NAME_RESERVED":        workset.VerdictAttention,
-	"NAME_CODE_INVALID":    workset.VerdictAttention,
 	"WORK_CODE_AMBIGUOUS":  workset.VerdictAttention,
 	"TARGET_EXISTS":        workset.VerdictAttention,
 	"TARGET_COLLISION":     workset.VerdictAttention,

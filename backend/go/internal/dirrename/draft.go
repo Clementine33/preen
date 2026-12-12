@@ -47,13 +47,13 @@ func validateCommon(c Common) error {
 	return nil
 }
 
-// Member records an exclusion or a literal name for one folder. A named folder
-// skips the template; the name still has to carry exactly one work code.
+// Member records an exclusion for one folder.
 type Member struct {
 	MemberID string `json:"member_id"`
 	Excluded bool   `json:"excluded"`
-	Name     string `json:"name,omitempty"`
 }
+
+const draftSchemaVersion = 1
 
 // Draft is the versioned, sparse rename configuration.
 type Draft struct {
@@ -63,7 +63,7 @@ type Draft struct {
 }
 
 func (*Task) SeedDraft(common json.RawMessage) ([]byte, string, int) {
-	d := Draft{SchemaVersion: 1, Common: Common{Template: "[{rj}] {title}"}, Members: []Member{}}
+	d := Draft{SchemaVersion: draftSchemaVersion, Common: Common{Template: "[{rj}] {title}"}, Members: []Member{}}
 	if len(common) > 0 {
 		var c Common
 		if json.Unmarshal(common, &c) == nil && validateCommon(c) == nil {
@@ -71,12 +71,11 @@ func (*Task) SeedDraft(common json.RawMessage) ([]byte, string, int) {
 		}
 	}
 	raw, _ := json.Marshal(d)
-	return raw, workset.CanonicalJSONHash(raw), 1
+	return raw, workset.CanonicalJSONHash(raw), draftSchemaVersion
 }
 
 // ExcludeMembers marks the members excluded in a draft document and leaves
-// the rest of it, the common section included, as it was. A member that
-// already has a record keeps its literal name.
+// the rest of it, the common section included, as it was.
 func ExcludeMembers(raw []byte, ids []string) ([]byte, error) {
 	d, err := decodeDraft(raw)
 	if err != nil {
@@ -93,17 +92,36 @@ func ExcludeMembers(raw []byte, ids []string) ([]byte, error) {
 	return json.Marshal(d)
 }
 
+// decodeDraft reads a draft strictly. Drafts saved before per-folder names
+// were removed may still carry a member "name": drafts are disposable, so it
+// is dropped rather than refused.
 func decodeDraft(raw []byte) (Draft, error) {
-	var d Draft
+	var stored struct {
+		SchemaVersion int    `json:"schema_version"`
+		Common        Common `json:"common"`
+		Members       []struct {
+			MemberID string `json:"member_id"`
+			Excluded bool   `json:"excluded"`
+			Name     string `json:"name,omitempty"`
+		} `json:"members"`
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(&d); err != nil {
-		return d, invalid(err.Error())
+	if err := dec.Decode(&stored); err != nil {
+		return Draft{}, invalid(err.Error())
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
-		return d, invalid("unexpected trailing content")
+		return Draft{}, invalid("unexpected trailing content")
 	}
-	if d.SchemaVersion != 1 {
+	d := Draft{
+		SchemaVersion: stored.SchemaVersion,
+		Common:        stored.Common,
+		Members:       make([]Member, 0, len(stored.Members)),
+	}
+	for _, m := range stored.Members {
+		d.Members = append(d.Members, Member{MemberID: m.MemberID, Excluded: m.Excluded})
+	}
+	if d.SchemaVersion != draftSchemaVersion {
 		return d, workset.NewError(
 			workset.ErrKindInvalidArgument,
 			"UNSUPPORTED_SCHEMA_VERSION",
@@ -113,6 +131,7 @@ func decodeDraft(raw []byte) (Draft, error) {
 	}
 	return d, nil
 }
+
 func invalid(message string) error {
 	return workset.NewError(workset.ErrKindInvalidArgument, "INVALID_DRAFT", message, nil)
 }
@@ -158,9 +177,6 @@ func (*Task) ValidateDraft(raw []byte, members []*workset.WorksetMember) error {
 		if !known[m.MemberID] || seen[m.MemberID] {
 			return invalid("unknown or duplicate member")
 		}
-		if m.Name != strings.TrimSpace(m.Name) {
-			return invalid("member name has surrounding whitespace")
-		}
 		seen[m.MemberID] = true
 	}
 	return nil
@@ -170,13 +186,13 @@ func (t *Task) NormalizeDraft(raw []byte, members []*workset.WorksetMember) ([]b
 		return nil, "", 0, err
 	}
 	d, _ := decodeDraft(raw)
-	d.Members = slices.DeleteFunc(d.Members, func(m Member) bool { return !m.Excluded && m.Name == "" })
+	d.Members = slices.DeleteFunc(d.Members, func(m Member) bool { return !m.Excluded })
 	if d.Members == nil {
 		d.Members = []Member{}
 	}
 	slices.SortFunc(d.Members, func(a, b Member) int { return strings.Compare(a.MemberID, b.MemberID) })
 	b, err := json.Marshal(d)
-	return b, workset.CanonicalJSONHash(b), 1, err
+	return b, workset.CanonicalJSONHash(b), draftSchemaVersion, err
 }
 func (t *Task) ValidateSessionInput(raw []byte, members []*workset.WorksetMember) error {
 	return t.ValidateDraft(raw, members)

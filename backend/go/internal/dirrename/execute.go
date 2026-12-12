@@ -38,8 +38,8 @@ func (t *Task) FreezeExecution(
 		roots[r.RootIndex] = r.RootPath
 	}
 	for _, c := range in.Detail.Components {
-		var o Outcome
-		if err := json.Unmarshal([]byte(c.OutcomeJSON), &o); err != nil {
+		o, err := decodeOutcome([]byte(c.OutcomeJSON))
+		if err != nil {
 			return frozen, nil, err
 		}
 		operations := 0
@@ -138,8 +138,8 @@ func (t *Task) prepareRename(ctx context.Context, in workset.UnitRunInput) (*pre
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	var o Outcome
-	if err := json.Unmarshal(in.Unit.Payload, &o); err != nil {
+	o, err := decodeOutcome(in.Unit.Payload)
+	if err != nil {
 		return nil, err
 	}
 	if o.Action == "blocked" {
@@ -152,8 +152,8 @@ func (t *Task) prepareRename(ctx context.Context, in workset.UnitRunInput) (*pre
 		return nil, fmt.Errorf("invalid frozen rename action %q", o.Action)
 	}
 	if filepath.Base(filepath.FromSlash(in.Unit.RootPath)) != o.SourceName ||
-		o.TargetName == "" || filepath.Base(o.TargetName) != o.TargetName || strings.ContainsAny(o.TargetName, `/\`) || reserved(o.TargetName) ||
-		(o.ObservedName != "" && (filepath.Base(o.ObservedName) != o.ObservedName || strings.ContainsAny(o.ObservedName, `/\`) || reserved(o.ObservedName))) {
+		o.TargetName == "" || filepath.Base(o.TargetName) != o.TargetName || strings.ContainsAny(o.TargetName, `/\`) || librarypath.IsReservedName(o.TargetName) ||
+		(o.ObservedName != "" && (filepath.Base(o.ObservedName) != o.ObservedName || strings.ContainsAny(o.ObservedName, `/\`) || librarypath.IsReservedName(o.ObservedName))) {
 		return nil, fmt.Errorf("invalid frozen rename names")
 	}
 	dir := filepath.Dir(filepath.FromSlash(in.Unit.RootPath))
@@ -167,7 +167,6 @@ func (t *Task) prepareRename(ctx context.Context, in workset.UnitRunInput) (*pre
 		root:     in.WorksetRoot,
 		action:   o.Action,
 		recorded: in.Unit.RootPath,
-		rebind:   o.RebindTo,
 		result:   Result{SourcePath: source, TargetPath: target},
 	}, nil
 }
@@ -179,9 +178,7 @@ type preparedRename struct {
 	// result's source only for a folder that was renamed by hand, and equals the
 	// target when such a folder is renamed back.
 	recorded string
-	// rebind is the work code the stored copy takes on with the new name.
-	rebind string
-	result Result
+	result   Result
 }
 
 func (*preparedRename) EncodeTasks() int { return 0 }
@@ -212,7 +209,7 @@ func (p *preparedRename) Commit(ctx context.Context) (workset.UnitResult, error)
 		// records move to where it is, even if cancellation arrives during reconciliation.
 		if p.recorded != p.result.SourcePath {
 			if err := p.task.io.Relocate(
-				context.WithoutCancel(ctx), p.root, p.recorded, p.result.SourcePath, "",
+				context.WithoutCancel(ctx), p.root, p.recorded, p.result.SourcePath,
 			); err != nil {
 				return p.failure("RENAME_STATE_SYNC_FAILED", err), nil
 			}
@@ -241,7 +238,6 @@ func (p *preparedRename) Commit(ctx context.Context) (workset.UnitResult, error)
 		p.root,
 		p.recorded,
 		p.result.TargetPath,
-		p.rebind,
 	); err != nil {
 		rollback := p.task.io.Rename(filepath.FromSlash(p.result.TargetPath), source)
 		code := "RENAME_STATE_SYNC_FAILED"

@@ -10,8 +10,7 @@ import { useTaskSettingsForm } from '@/features/settings/use-task-settings-form'
 
 /**
  * The deployment-wide rename settings (ADR 0008), edited and applied through
- * the Task settings endpoint, so they work with or without a record. The
- * default slot adds record-bound sections below them (单独命名).
+ * the Task settings endpoint, so they work with or without a record.
  */
 defineProps<{ collapsible: boolean }>()
 
@@ -186,7 +185,6 @@ function insertPlaceholder(placeholder: string) {
           </div>
         </SettingsField>
       </div>
-      <slot />
     </template>
     <template #bar>
       <SettingsApplyBar

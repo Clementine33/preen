@@ -272,7 +272,7 @@ func buildServices(repo *sqlite.Repository, configDir, dataDir, version string) 
 	renameTask := dirrename.New(repo, filesystem.ReadRenameDirectory, dirrename.ExecutionIO{
 		ResolveDirectory: filesystem.ResolveMember,
 		Rename:           filesystem.RenameNoReplace,
-		Relocate:         repo.RelocateDirectoryAs,
+		Relocate:         repo.RelocateDirectory,
 		PendingCovers:    repo.HasPendingRenameCovers,
 	})
 	worksetSvc := workset.NewService(

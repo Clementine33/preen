@@ -9,7 +9,7 @@ import type {
   RenameDraftDocument,
   RevisionDetailResponse,
 } from '@/lib/api/types'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
+import { useQuery } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import WorkbenchShell from '@/components/layout/WorkbenchShell.vue'
@@ -17,10 +17,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useWorksetExecution } from '@/composables/use-workset-execution'
 import { useWorksetGeneration } from '@/composables/use-workset-generation'
-import SettingsSection from '@/features/settings/SettingsSection.vue'
 import { EXECUTION_STATUS, MEMBER_COUNT_ORDER, MEMBER_STATUS } from '@/features/worksets/execution-labels'
 import FilterTabs from '@/features/worksets/FilterTabs.vue'
-import ManualRename from '@/features/worksets/ManualRename.vue'
 import MetadataSettingsFields from '@/features/worksets/MetadataSettingsFields.vue'
 import RenameSettingsFields from '@/features/worksets/RenameSettingsFields.vue'
 import TaskMemberResult from '@/features/worksets/TaskMemberResult.vue'
@@ -35,8 +33,6 @@ import {
   operationDraftQueryOptions,
   operationQueryOptions,
   operationRevisionCategoryQueryOptions,
-  saveOperationDraftMutationOptions,
-  syncAfterDraftConflict,
 } from '@/queries/worksets'
 
 /**
@@ -56,7 +52,6 @@ const label = computed(() => (isMetadata.value ? '识别' : '重命名'))
 
 const route = useRoute()
 const api = useApiClient()
-const queryClient = useQueryClient()
 const generation = useWorksetGeneration()
 const execution = useWorksetExecution()
 
@@ -121,68 +116,7 @@ const counts: ComputedRef<Record<string, number> | null> = computed(() => revisi
 
 // ---- settings -----------------------------------------------------------
 
-const saveMutation = useMutation(saveOperationDraftMutationOptions(api, queryClient))
-const nameError = ref<string | null>(null)
 const sessionActive = computed(() => Boolean(op.value?.active_generation || op.value?.active_execution))
-
-async function persistDraft(next: RenameDraftDocument | MetadataDraftDocument) {
-  const draft = draftQuery.data.value
-  if (!worksetId.value || !draft)
-    return
-  nameError.value = null
-  try {
-    await saveMutation.mutateAsync({
-      worksetId: worksetId.value,
-      operation: operation.value,
-      document: next,
-      ifMatchVersion: draft.version,
-    })
-  }
-  catch (error) {
-    const failure = error as { code?: string, message?: string }
-    if (failure.code === 'VERSION_CONFLICT') {
-      nameError.value = '设置已在别处修改，已重新加载'
-      await syncAfterDraftConflict(queryClient, worksetId.value, operation.value)
-    }
-    else {
-      nameError.value = failure.message ?? '无法保存设置'
-    }
-  }
-}
-
-// A folder's own name is one more record in the same draft; the member's
-// exclusion, if the draft holds one, is kept as it is.
-const renameRecords = computed(() => (draftDocument.value as RenameDraftDocument | null)?.members ?? [])
-function nameFolder(memberId: string, name: string) {
-  const document = draftDocument.value as RenameDraftDocument | null
-  if (!document)
-    return
-  const existing = document.members.find(entry => entry.member_id === memberId)
-  const kept = {
-    member_id: memberId,
-    excluded: existing?.excluded ?? false,
-    ...(name
-      ? { name }
-      : {}),
-  }
-  // Names a run has already applied (the folder now has that name) go with this save.
-  const folderNames = new Map(record.value?.members.map(member => [member.member_id, member.folder_name]))
-  const rest = document.members
-    .filter(entry => entry.member_id !== memberId)
-    .flatMap(entry => (entry.name && folderNames.get(entry.member_id) === entry.name
-      ? entry.excluded
-        ? [
-            { member_id: entry.member_id, excluded: true },
-          ]
-        : []
-      : [entry]))
-  void persistDraft({
-    ...document,
-    members: name || kept.excluded
-      ? [...rest, kept]
-      : rest,
-  })
-}
 
 // ---- planning -----------------------------------------------------------
 
@@ -426,18 +360,7 @@ watch(
           class="flex min-h-0 shrink-0 flex-col"
           :class="tier === 'narrow' ? 'max-h-[65%] border-b border-[var(--wire-mid)]' : 'order-last w-[380px] border-l border-border substrate-panel'"
         >
-          <component :is="isMetadata ? MetadataSettingsFields : RenameSettingsFields" :key="operation" :collapsible="tier === 'narrow'">
-            <SettingsSection v-if="!isMetadata && record" title="单独命名">
-              <ManualRename
-                :members="record.members"
-                :records="renameRecords"
-                :disabled="sessionActive || op?.planning_state === 'orphaned'"
-                :saving="saveMutation.isPending.value"
-                @save="nameFolder"
-              />
-              <p v-if="nameError" class="mt-2 text-xs text-[var(--danger-ink)]" role="alert">{{ nameError }}</p>
-            </SettingsSection>
-          </component>
+          <component :is="isMetadata ? MetadataSettingsFields : RenameSettingsFields" :key="operation" :collapsible="tier === 'narrow'" />
         </aside>
 
         <div

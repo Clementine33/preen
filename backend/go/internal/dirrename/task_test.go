@@ -49,7 +49,7 @@ func fixture(t *testing.T, title string) (*sqlite.Repository, *dirrename.Task, *
 		repo,
 		filesystem.ReadRenameDirectory,
 		dirrename.ExecutionIO{ResolveDirectory: filesystem.ResolveMember, Rename: filesystem.RenameNoReplace,
-			Relocate: repo.RelocateDirectoryAs, PendingCovers: repo.HasPendingRenameCovers},
+			Relocate: repo.RelocateDirectory, PendingCovers: repo.HasPendingRenameCovers},
 	), &workset.WorksetMember{
 		MemberID:   "member-1",
 		RelPath:    name,

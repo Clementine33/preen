@@ -12,15 +12,15 @@ import (
 	"github.com/Clementine33/preen/backend/internal/workset"
 )
 
-// planWith plans one member with the given per-folder draft entry.
-func planWith(t *testing.T, task *dirrename.Task, m *workset.WorksetMember, entry dirrename.Member) (
+// planWith plans one member with the given template.
+func planWith(t *testing.T, task *dirrename.Task, m *workset.WorksetMember, template string) (
 	dirrename.Outcome, *workset.PlanDetail,
 ) {
 	t.Helper()
 	raw, _ := json.Marshal(dirrename.Draft{
 		SchemaVersion: 1,
-		Common:        dirrename.Common{Template: "[{rj}] {title}"},
-		Members:       []dirrename.Member{entry},
+		Common:        dirrename.Common{Template: template},
+		Members:       []dirrename.Member{},
 	})
 	plan, err := task.PlanSession(
 		t.Context(),
@@ -60,62 +60,44 @@ func runUnit(t *testing.T, task *dirrename.Task, m *workset.WorksetMember, d *wo
 	return facts
 }
 
-func TestCustomNameReplacesTheTemplateAndKeepsTheCode(t *testing.T) {
+// Drafts are disposable: a saved per-folder name is dropped, exclusions stay.
+func TestLegacyMemberNameIsDropped(t *testing.T) {
 	_, task, m := fixture(t, "title")
-	o, _ := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID, Name: "[RJ00000001] mine"})
-	if o.Action != "rename" || o.TargetName != "[RJ00000001] mine" || o.CustomName == "" || o.RebindTo != "" {
-		t.Fatalf("custom name: %+v", o)
-	}
-	o, _ = planWith(t, task, m, dirrename.Member{MemberID: m.MemberID, Name: "no code here"})
-	if o.Action != "blocked" || o.ReasonCode != "NAME_CODE_INVALID" {
-		t.Fatalf("codeless name: %+v", o)
-	}
-	raw := []byte(
-		`{"schema_version":1,"common":{"template":"[{rj}] {title}"},"members":[{"member_id":"member-1","excluded":false,"name":"x"},{"member_id":"gone","excluded":false}]}`,
-	)
-	if _, _, _, err := task.NormalizeDraft(raw, []*workset.WorksetMember{m}); err == nil {
-		t.Fatal("unknown member accepted")
-	}
-	normalized, _, _, err := task.NormalizeDraft(
-		[]byte(
-			`{"schema_version":1,"common":{"template":"[{rj}] {title}"},"members":[{"member_id":"member-1","excluded":false,"name":"x"}]}`,
-		),
-		[]*workset.WorksetMember{m},
-	)
-	if err != nil || !json.Valid(normalized) {
-		t.Fatal(err)
-	}
-	var d dirrename.Draft
-	if err := json.Unmarshal(normalized, &d); err != nil || len(d.Members) != 1 || d.Members[0].Name != "x" {
-		t.Fatalf("named member dropped: %s %v", normalized, err)
+	normalized, _, _, err := task.NormalizeDraft([]byte(
+		`{"schema_version":1,"common":{"template":"[{rj}] {title}"},"members":[`+
+			`{"member_id":"`+m.MemberID+`","excluded":true,"name":"x"}]}`,
+	), []*workset.WorksetMember{m})
+	want := `{"schema_version":1,"common":{"template":"[{rj}] {title}"},"members":[{"member_id":"` + m.MemberID + `","excluded":true}]}`
+	if err != nil || string(normalized) != want {
+		t.Fatalf("legacy name: %s %v", normalized, err)
 	}
 }
 
-func TestCustomNameWithAnotherCodeRebindsTheCopy(t *testing.T) {
-	repo, task, m := fixture(t, "title")
-	o, d := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID, Name: "[RJ00000002] other"})
-	if o.Action != "rename" || o.RebindTo != "RJ00000002" {
-		t.Fatalf("rebind: %+v", o)
+// A plan frozen with a custom name may need a rebind it can no longer carry,
+// so it is refused rather than run without it.
+func TestPlanWithLegacyCustomNameIsRefused(t *testing.T) {
+	_, task, m := fixture(t, "title")
+	_, d := planWith(t, task, m, "[{rj}] {title}")
+	var o map[string]any
+	if err := json.Unmarshal([]byte(d.Components[0].OutcomeJSON), &o); err != nil {
+		t.Fatal(err)
 	}
-	facts := runUnit(t, task, m, d)
-	works, err := repo.RenameWorks(t.Context(), detailRoot(m), []string{facts.TargetPath})
-	if err != nil || works[facts.TargetPath].Code != "RJ00000002" {
-		t.Fatalf("copy not rebound: %+v %v", works, err)
-	}
-	old, err := repo.RenameWorks(t.Context(), detailRoot(m), []string{m.FolderPath})
-	if err != nil || len(old) != 0 {
-		t.Fatalf("old path still bound: %+v %v", old, err)
+	o["custom_name"], o["rebind_to"] = "[RJ00000002] other", "RJ00000002"
+	raw, _ := json.Marshal(o)
+	d.Components[0].OutcomeJSON = string(raw)
+	if _, _, err := task.FreezeExecution(t.Context(), workset.RevisionFacts{Detail: d}); err == nil {
+		t.Fatal("legacy custom-name plan frozen for execution")
 	}
 }
 
 func TestBlockedFolderIsSkippedAndTheRunGoesOn(t *testing.T) {
-	_, task, m := fixture(t, "title")
-	o, d := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID, Name: "no code here"})
+	_, task, m := fixture(t, "RJ000002")
+	o, d := planWith(t, task, m, "[{rj}] {title}")
 	if o.Action != "blocked" {
 		t.Fatalf("plan: %+v", o)
 	}
 	facts := runUnit(t, task, m, d)
-	if facts.Renamed || facts.Skipped != "NAME_CODE_INVALID" {
+	if facts.Renamed || facts.Skipped != "WORK_CODE_AMBIGUOUS" {
 		t.Fatalf("result: %+v", facts)
 	}
 	if _, err := os.Stat(m.FolderPath); err != nil {
@@ -130,7 +112,7 @@ func TestHandRenamedFolderIsFollowedWithoutRescan(t *testing.T) {
 	if err := os.Rename(m.FolderPath, hand); err != nil {
 		t.Fatal(err)
 	}
-	o, d := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID})
+	o, d := planWith(t, task, m, "[{rj}] {title}")
 	if o.ObservedName != "RJ000001 by hand" || o.Action != "rename" || o.TargetName != "[RJ00000001] title" {
 		t.Fatalf("follow: %+v", o)
 	}
@@ -154,7 +136,7 @@ func TestHandRenameToTheTargetNameOnlyRewritesRecords(t *testing.T) {
 	if err := os.Rename(m.FolderPath, target); err != nil {
 		t.Fatal(err)
 	}
-	o, d := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID})
+	o, d := planWith(t, task, m, "[{rj}] {title}")
 	if o.Action != "noop" || o.ObservedName != "[RJ00000001] title" {
 		t.Fatalf("follow noop: %+v", o)
 	}
@@ -177,7 +159,7 @@ func TestAmbiguousHandRenameStaysMissing(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(root, "RJ000001 second"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	o, _ := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID})
+	o, _ := planWith(t, task, m, "[{rj}] {title}")
 	if o.ObservedName != "" || o.ReasonCode != "SOURCE_MISSING" {
 		t.Fatalf("ambiguous follow: %+v", o)
 	}
@@ -225,33 +207,8 @@ func TestVoiceActorSeparatorJoinsActorsAndIsValidated(t *testing.T) {
 	}
 }
 
-// The records say A, the user renamed A to B by hand, and the plan renames B
-// back to A: the relocation has the same source and target.
-func TestRenamedByHandAndBackNeedsNoRecordMove(t *testing.T) {
-	repo, task, m := fixture(t, "title")
-	root := detailRoot(m)
-	if err := os.Rename(m.FolderPath, filepath.Join(root, "RJ000001 by hand")); err != nil {
-		t.Fatal(err)
-	}
-	o, d := planWith(t, task, m, dirrename.Member{MemberID: m.MemberID, Name: "RJ000001 old"})
-	if o.ObservedName != "RJ000001 by hand" || o.Action != "rename" || o.TargetName != "RJ000001 old" {
-		t.Fatalf("plan: %+v", o)
-	}
-	facts := runUnit(t, task, m, d)
-	if !facts.Renamed || facts.TargetPath != m.FolderPath {
-		t.Fatalf("result: %+v", facts)
-	}
-	if _, err := os.Stat(m.FolderPath); err != nil {
-		t.Fatal(err)
-	}
-	works, err := repo.RenameWorks(t.Context(), root, []string{m.FolderPath})
-	if err != nil || works[m.FolderPath].Code != "RJ00000001" {
-		t.Fatalf("records moved or lost: %+v %v", works, err)
-	}
-}
-
 // A crash after the disk rename of a followed folder leaves the records at the
-// recorded path; repair has to move them from there, with the rebind.
+// recorded path; repair has to move them from there.
 func TestStartupRepairMovesRecordsOfAFollowedFolderFromTheirRecordedPath(t *testing.T) {
 	f := newRenameRun(t)
 	ex := f.start(t)
@@ -265,7 +222,7 @@ func TestStartupRepairMovesRecordsOfAFollowedFolderFromTheirRecordedPath(t *test
 	if err := json.Unmarshal(req.Units[0].Payload, &o); err != nil {
 		t.Fatal(err)
 	}
-	o.ObservedName, o.RebindTo = "RJ000001 by hand", "RJ00000002"
+	o.ObservedName = "RJ000001 by hand"
 	req.Units[0].Payload, _ = json.Marshal(o)
 	raw, _ := json.Marshal(req)
 	if _, err := f.repo.DB().
@@ -288,7 +245,7 @@ func TestStartupRepairMovesRecordsOfAFollowedFolderFromTheirRecordedPath(t *test
 		t.Fatalf("repair result: %+v %v", rows, err)
 	}
 	works, err := f.repo.RenameWorks(t.Context(), detailRoot(f.member), []string{filepath.ToSlash(target)})
-	if err != nil || works[filepath.ToSlash(target)].Code != "RJ00000002" {
+	if err != nil || works[filepath.ToSlash(target)].Code != "RJ00000001" {
 		t.Fatalf("records did not follow the folder: %+v %v", works, err)
 	}
 }

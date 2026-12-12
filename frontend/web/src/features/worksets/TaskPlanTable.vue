@@ -94,10 +94,6 @@ function secondLine(component: RenameComponent): string {
             ↘ <span v-if="item.action !== 'blocked' && parents.get(item.member_id)" class="text-[var(--text-muted)]">{{ parents.get(item.member_id) }}</span>{{ secondLine(item) }}
           </span>
         </span>
-        <span class="text-xs text-[var(--text-secondary)]">
-          <template v-if="item.rebind_to">RJ 变更 {{ item.work_code }} → {{ item.rebind_to }}</template>
-          <template v-else-if="item.custom_name">自定义</template>
-        </span>
       </template>
     </RowList>
     <p v-if="hidden > 0" class="px-2 py-2 text-xs text-[var(--text-secondary)]" data-testid="plan-more">另有 {{ hidden }} 条</p>

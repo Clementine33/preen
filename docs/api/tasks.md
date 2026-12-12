@@ -42,13 +42,12 @@ Use the operation routes with `{type}=rename`. Draft schemas:
 [dirrename_Draft_request](schema/dirrename_Draft_request.json) (default template:
 `[{rj}] {title}`, separator `、`).
 
-A member record holds an exclusion, a literal `name`, or both; a template per
-member is rejected. A `name` replaces the template for that folder (it is
-trimmed, sanitized and length/reserved checked like a template result, and the
-title filters do not apply). It must contain exactly one work code, otherwise
-the folder is blocked with `NAME_CODE_INVALID`. A code different from the bound
-work's re-binds the folder's copy to that work when it is executed
-(`rebind_to`). Members without a record participate. The template and filters are
+A member record holds only an exclusion; any other member field is
+`INVALID_DRAFT`, except a `name` left by drafts saved before per-folder names
+were removed, which is dropped when read. To give one folder its own name,
+rename it directly ([Renaming the member folder](libraries.md#renaming-the-member-folder)).
+A plan frozen with a per-folder name (`custom_name`/`rebind_to`) is refused for
+execution with `UNSUPPORTED_SCHEMA_VERSION`; plan again. Members without a record participate. The template and filters are
 the deployment-wide [Task settings](#task-settings). Exactly one `{rj}` is required; the other allowed placeholders
 are `{title}`, `{circle}`, `{voice_actors}`, `{language}`, `{release_date}`.
 `{language}` is the work's current language code as listed in [works](works.md) (`JPN`, `NM`, `CHI_HANS`, …); a work with no known language is `METADATA_MISSING`.
@@ -92,13 +91,13 @@ records, the component carries it as `observed_name` and is planned from it
 (`noop` when it already has the target name). Execution renames from
 `observed_name`, then in the same transaction moves the records from the
 recorded path to the final name; a folder renamed by hand and then back to its
-recorded name moves nothing but still applies `rebind_to`. If that sync fails
+recorded name moves nothing. If that sync fails
 the disk is renamed back to `observed_name` and the records stay at the
 recorded path. A `noop` follow only moves the records to `observed_name`. None
 or several candidates leave the folder `SOURCE_MISSING`.
 
 Block reasons: `METADATA_MISSING`, `WORK_UNBOUND`, `SOURCE_MISSING`,
-`SOURCE_NOT_DIRECTORY`, `NAME_TOO_LONG`, `NAME_RESERVED`, `NAME_CODE_INVALID`, `WORK_CODE_AMBIGUOUS`,
+`SOURCE_NOT_DIRECTORY`, `NAME_TOO_LONG`, `NAME_RESERVED`, `WORK_CODE_AMBIGUOUS`,
 `TARGET_EXISTS`, `TARGET_COLLISION` (multiple proposals), `CASE_ONLY_RENAME`
 (Windows roots). Planning uses the selected work paths directly and reads each
 distinct parent once, without scanning classification directories or work
@@ -125,8 +124,7 @@ refreshes performed by generations in other libraries. Other-library queued
 generation alone does not block. Execution performs no subtree scan or postcheck.
 
 Each successful rename relocates inventory paths, conversion credentials, copy
-bindings and all same-library workset member paths in one transaction, and
-re-binds the copy when the component has `rebind_to`. IDs and
+bindings and all same-library workset member paths in one transaction. IDs and
 media facts remain unchanged; frozen plans, requests and cover targets remain
 historical. Other affected plans become stale. Existing recovery folders keep
 their old names. Results and interrupted repair are described in

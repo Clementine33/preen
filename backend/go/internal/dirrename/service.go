@@ -45,7 +45,7 @@ type Directory map[string]Entry
 type ExecutionIO struct {
 	ResolveDirectory func(root, relative string) (string, error)
 	Rename           func(source, target string) error
-	Relocate         func(ctx context.Context, root, source, target, rebind string) error
+	Relocate         func(ctx context.Context, root, source, target string) error
 	PendingCovers    func(context.Context, string, []string) (bool, error)
 }
 

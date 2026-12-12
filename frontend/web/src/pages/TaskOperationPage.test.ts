@@ -505,57 +505,6 @@ describe('task operation page', () => {
     expect(wrapper.get('[data-testid="plan-more"]').text()).toBe('另有 5 条')
   })
 
-  it('saves a folder name into the draft next to the other records', async () => {
-    const { wrapper, api } = await mountPage('/worksets/lib-1/rename')
-    await wrapper.get('[data-testid="manual-rename-search"]').setValue('a')
-    await wrapper.get('[data-testid="manual-rename-matches"] button').trigger('click')
-    const input = wrapper.get('[data-testid="manual-rename-input"]')
-    await input.setValue('[RJ01] mine')
-    await wrapper.get('[data-testid="manual-rename-form"]').trigger('submit')
-    await flushPromises()
-    expect(api.saveOperationDraft).toHaveBeenCalledWith(
-      'ws-1',
-      'rename',
-      expect.objectContaining({
-        members: [
-          { member_id: 'm-1', excluded: false, name: '[RJ01] mine' },
-        ],
-      }),
-      3,
-    )
-  })
-
-  it('drops names a run already applied when the draft is saved again', async () => {
-    const { wrapper, api } = await mountPage('/worksets/lib-1/rename', {
-      getOperationDraft: vi.fn(async () => ({
-        workset_id: 'ws-1',
-        operation_type: 'rename',
-        version: 3,
-        schema_version: 1,
-        document: {
-          schema_version: 1,
-          common: COMMON.rename,
-          members: [
-            { member_id: 'm-1', excluded: false, name: 'a' },
-          ],
-        },
-        updated_at: '',
-      })) as never,
-    })
-    await wrapper.get('[data-testid="manual-rename-search"]').setValue('a')
-    await wrapper.get('[data-testid="manual-rename-matches"] button').trigger('click')
-    const input = wrapper.get('[data-testid="manual-rename-input"]')
-    await input.setValue('')
-    await wrapper.get('[data-testid="manual-rename-form"]').trigger('submit')
-    await flushPromises()
-    expect(api.saveOperationDraft).toHaveBeenCalledWith(
-      'ws-1',
-      'rename',
-      expect.objectContaining({ members: [] }),
-      3,
-    )
-  })
-
   it('shows member counts and the exceptions of a rename session, with no success tab', async () => {
     const attention = (n: number) => ({
       member_id: `m-${n}`,

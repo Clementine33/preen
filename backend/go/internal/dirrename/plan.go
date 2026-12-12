@@ -1,6 +1,7 @@
 package dirrename
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,14 +22,29 @@ type Outcome struct {
 	TargetName string `json:"target_name"`
 	Action     string `json:"action"                jsonschema:"enum=rename,enum=noop,enum=blocked"`
 	ReasonCode string `json:"reason_code,omitempty"`
-	// CustomName is the literal name the user gave this folder instead of the template.
-	CustomName string `json:"custom_name,omitempty"`
 	// ObservedName is what a hand-renamed folder is called on disk now; the
 	// execution first moves the stored paths to it, then renames it.
 	ObservedName string `json:"observed_name,omitempty"`
-	// RebindTo is the work code a custom name carries when it differs from the
-	// bound work: the copy follows the name.
-	RebindTo string `json:"rebind_to,omitempty"`
+}
+
+const planSchemaVersion = 1
+
+// decodeOutcome reads a frozen outcome strictly. Plans made before per-folder
+// names were removed may carry custom_name/rebind_to; running one without its
+// rebind would leave the copy bound to the wrong work, so it is refused.
+func decodeOutcome(raw []byte) (Outcome, error) {
+	var o Outcome
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&o); err != nil {
+		return o, workset.NewError(
+			workset.ErrKindInvalidArgument,
+			"UNSUPPORTED_SCHEMA_VERSION",
+			"this rename plan uses a removed per-folder name; plan again",
+			err,
+		)
+	}
+	return o, nil
 }
 
 func (t *Task) PlanSession(ctx context.Context, in workset.PlanSessionInput) (*workset.PlanSnapshot, error) {
@@ -59,7 +75,7 @@ func (t *Task) PlanSession(ctx context.Context, in workset.PlanSessionInput) (*w
 	}
 	snapshot := &workset.PlanSnapshot{
 		RootPath:             root,
-		PayloadSchemaVersion: 1,
+		PayloadSchemaVersion: planSchemaVersion,
 		Status:               "ready",
 		ExcludedScope:        strings.Join(excludedIDs, "\x00"),
 	}
@@ -133,12 +149,6 @@ func planNames(
 	occupants map[string]map[string][]string,
 	observed map[string]string,
 ) (map[string]Outcome, map[string]int) {
-	custom := map[string]string{}
-	for _, dm := range d.Members {
-		if dm.Name != "" {
-			custom[dm.MemberID] = dm.Name
-		}
-	}
 	outcomes := map[string]Outcome{}
 	targets := map[string]int{}
 	for _, m := range members {
@@ -147,7 +157,7 @@ func planNames(
 		}
 		parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(m.FolderPath)))
 		o := planName(d.Common, m, works[m.FolderPath], directories[parent], occupants[parent], parent,
-			naming{Custom: custom[m.MemberID], Observed: observed[m.MemberID]})
+			observed[m.MemberID])
 		outcomes[m.MemberID] = o
 		if o.ReasonCode == "" {
 			targets[librarypath.RootPathKey(filepath.ToSlash(filepath.Join(parent, o.TargetName)))]++
@@ -180,9 +190,8 @@ func fingerprint(
 		Source   Entry
 		Exists   bool
 		Occupied bool
-		Custom   string
 		Observed string
-	}{work.Code, values, source, exists, occupied, o.CustomName, o.ObservedName})
+	}{work.Code, values, source, exists, occupied, o.ObservedName})
 	return workset.CanonicalJSONHash(b)
 }
 

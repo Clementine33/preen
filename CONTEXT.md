@@ -249,7 +249,7 @@ _Avoid_: Treating it as a corrupt file, or "repairing" it by guessing its encodi
 A Work Root of a Library, including its descendants. It is listed whether or not it holds audio, and each selected root is an independent boundary for classification, association and planning.
 
 **Workset (shared folder batch)**:
-The current, fixed, ordered set of member directories selected in one Library, by the user or by an **Automation Run**, bounded by a limit the API states. At most one exists per Library; conversion, metadata refresh and directory rename reuse the same members, including directories without audio. Replacing the batch replaces every activity's settings, current plan and execution results. The product entry keeps the name 工作集.
+The current ordered set of member directories selected in one Library, by the user or by an **Automation Run**, bounded by a limit the API states; it is replaced as a whole or grown by adding members, never shrunk. At most one exists per Library; conversion, metadata refresh and directory rename reuse the same members, including directories without audio. Replacing the batch replaces every activity's settings, current plan and execution results. The product entry keeps the name 工作集.
 _Avoid_: One batch per Task; multiple named collections per Library; permanent per-record history.
 
 **Member / Member ID**:

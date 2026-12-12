@@ -102,11 +102,8 @@ func NewServer(deps Dependencies) http.Handler {
 	// is read by its library-relative path and refreshed by re-scanning that
 	// member.
 	mux.Handle("GET /api/v1/libraries/{id}/dirs", protect(http.HandlerFunc(s.listLibraryDirs)))
-	mux.Handle("GET /api/v1/libraries/{id}/tree", protect(http.HandlerFunc(s.getMemberTree)))
-	mux.Handle("POST /api/v1/libraries/{id}/tree/refresh", protect(http.HandlerFunc(s.refreshMemberTree)))
+	s.memberRoutes(mux, protect)
 	s.intakeRoutes(mux, protect)
-	// Direct file management: the second, explicitly non-plan write path.
-	mux.Handle("POST /api/v1/libraries/{id}/file-operations", protect(http.HandlerFunc(s.applyFileOperation)))
 	// The current processing record of one (library, operation): at most one
 	// exists, and creating it replaces the one the caller saw.
 	mux.Handle(
@@ -163,6 +160,7 @@ func NewServer(deps Dependencies) http.Handler {
 	mux.Handle("GET /api/v1/worksets", protect(http.HandlerFunc(s.listWorksets)))
 	mux.Handle("GET /api/v1/worksets/{id}", protect(http.HandlerFunc(s.getWorkset)))
 	mux.Handle("PATCH /api/v1/worksets/{id}", protect(http.HandlerFunc(s.patchWorkset)))
+	mux.Handle("POST /api/v1/worksets/{id}/members", protect(http.HandlerFunc(s.appendWorksetMembers)))
 	s.taskSettingsRoutes(mux, protect)
 	// Workset operations: every mutable planning resource is addressed through
 	// its (workset, operation type) ownership. There is no workset-level draft,

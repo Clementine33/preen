@@ -354,6 +354,12 @@ const wireContracts = `{
         "200": "@sse"
       }
     },
+    "POST /api/v1/libraries/{id}/tree/rename": {
+      "request": "folderRenameRequest",
+      "responses": {
+        "200": "folderRenameResponse"
+      }
+    },
     "POST /api/v1/libraries/{id}/tree/refresh": {
       "request": "",
       "responses": {
@@ -388,6 +394,12 @@ const wireContracts = `{
       "request": "userTagRequest",
       "responses": {
         "200": "userTagResponse"
+      }
+    },
+    "POST /api/v1/worksets/{id}/members": {
+      "request": "worksetMembersAppendRequest",
+      "responses": {
+        "200": "worksetMembersAppendResponse"
       }
     },
     "POST /api/v1/worksets/{id}/operations/{type}/executions/{executionId}/cancel": {

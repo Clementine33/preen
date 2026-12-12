@@ -24,6 +24,11 @@ const ITEM_CODE_TEXT: Record<string, string> = {
   IO_ERROR: '文件系统操作失败',
   OPERATION_DENIED: '不支持的操作',
   COVERED_BY_PARENT: '已包含在所选父目录中，未重复处理',
+  NAME_CODE_INVALID: '名称须恰好包含一个作品号',
+  NAME_RESERVED: '保留名称，不能使用',
+  COVER_DELIVERY_PENDING: '封面仍在写入该文件夹，稍后再试',
+  RENAME_STATE_SYNC_FAILED: '记录同步失败，已恢复原名称',
+  RENAME_ROLLBACK_FAILED: '记录同步失败且无法恢复原名称，请重新扫描',
 }
 
 const REQUEST_CODE_TEXT: Record<string, string> = {

@@ -889,6 +889,8 @@ export interface WireSchemas {
   fileOperationRefreshResponse: FileOperationRefreshResponse
   fileOperationRequest: FileOperationRequest
   fileOperationResponse: FileOperationResponse
+  folderRenameRequest: FolderRenameRequest
+  folderRenameResponse: FolderRenameResponse
   generationCompletedEvent: GenerationCompletedEvent
   generationFailedEvent: GenerationFailedEvent
   generationProgressEvent: GenerationProgressEvent
@@ -1028,6 +1030,8 @@ export interface WireSchemas {
   workUserDataPatchRequest: WorkUserDataPatchRequest
   workUserTagsRequest: WorkUserTagsRequest
   worksetListResponse: WorksetListResponse
+  worksetMembersAppendRequest: WorksetMembersAppendRequest
+  worksetMembersAppendResponse: WorksetMembersAppendResponse
   worksetPatchRequest: WorksetPatchRequest
   worksetResponse: WorksetResponse
   workset_PlanSummary: Workset_PlanSummary
@@ -2131,7 +2135,6 @@ export interface Dirrename_Draft_Dirrename_Common {
 export interface Dirrename_Draft_Dirrename_Member {
   excluded: boolean
   member_id: string
-  name?: string
 }
 export interface Dirrename_DraftRequest {
   common?: Dirrename_DraftRequest_Dirrename_Common
@@ -2148,16 +2151,13 @@ export interface Dirrename_DraftRequest_Dirrename_Common {
 export interface Dirrename_DraftRequest_Dirrename_Member {
   excluded?: boolean
   member_id?: string
-  name?: string
 }
 export interface Dirrename_Outcome {
   action: 'rename' | 'noop' | 'blocked'
-  custom_name?: string
   member_id: string
   observed_name?: string
   raw_name: string
   reason_code?: string
-  rebind_to?: string
   source_name: string
   target_name: string
   work_code: string
@@ -2967,6 +2967,13 @@ export interface FileOperationResponse_FileOperationRefreshResponse {
   code?: string
   message?: string
   ok: boolean
+}
+export interface FolderRenameRequest {
+  name?: string
+}
+export interface FolderRenameResponse {
+  dir_id: string
+  member_path: string
 }
 export interface GenerationCompletedEvent {
   generation_id: string
@@ -4346,6 +4353,39 @@ export interface WorksetListResponse_LibraryRefResponse {
   root_path: string
 }
 export interface WorksetListResponse_MemberResponse {
+  dir_id: string
+  folder_name: string
+  folder_path: string
+  member_id: string
+  rel_path: string
+}
+export interface WorksetMembersAppendRequest {
+  dir_ids?: string[]
+}
+export interface WorksetMembersAppendResponse {
+  added: number
+  skipped: WorksetMembersAppendResponse_SkippedFolderResponse[]
+  workset: WorksetMembersAppendResponse_WorksetResponse
+}
+export interface WorksetMembersAppendResponse_SkippedFolderResponse {
+  dir_id: string
+  reason: 'unknown_dir' | 'duplicate' | 'ambiguous'
+}
+export interface WorksetMembersAppendResponse_WorksetResponse {
+  created_at: string
+  library: WorksetMembersAppendResponse_LibraryRefResponse | null
+  members: WorksetMembersAppendResponse_MemberResponse[]
+  title: string
+  updated_at: string
+  version: number
+  workset_id: string
+}
+export interface WorksetMembersAppendResponse_LibraryRefResponse {
+  library_id: string
+  name: string
+  root_path: string
+}
+export interface WorksetMembersAppendResponse_MemberResponse {
   dir_id: string
   folder_name: string
   folder_path: string

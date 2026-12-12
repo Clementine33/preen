@@ -31,6 +31,7 @@ export type IntakeIgnoreResult = WireSchemas['intakeIgnoreResponse']
 export type TreeNode = Refine<WireSchemas['memberTreeNodeResponse'], { children?: TreeNode[] }>
 
 export type MemberTreeResponse = WireSchemas['treeResponse']
+export type FolderRenameResponse = WireSchemas['folderRenameResponse']
 
 export type FileOperationItem = WireSchemas['fileOperationItem']
 
@@ -144,6 +145,7 @@ export type SkippedFolder = WireSchemas['skippedFolderResponse']
 export type CreateRecordInput = Refine<WireSchemas['recordCreateRequest'], { selection: Client.RecordSelection }>
 
 export type CreateRecordResponse = WireSchemas['recordCreateResponse']
+export type AppendMembersResponse = WireSchemas['worksetMembersAppendResponse']
 
 export type CurrentRecordResponse = WireSchemas['currentRecordResponse']
 

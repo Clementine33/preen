@@ -243,6 +243,21 @@ type RenameRequest struct {
 	IfMatchVersion int
 }
 
+// AppendMembersRequest names the directories to add by the ids the overview
+// lists; IfMatchVersion is the workset metadata version the caller saw.
+type AppendMembersRequest struct {
+	DirIDs         []string
+	IfMatchVersion int
+}
+
+// AppendMembersResult is the workset after the append, with the count actually
+// added and every listed id that did not join (already a member: duplicate).
+type AppendMembersResult struct {
+	Workset *WorksetView
+	Added   int
+	Skipped []SkippedFolder
+}
+
 // Draft is the persisted sparse operation draft. Version is the operation
 // version (the If-Match authority); there is no separate draft counter. The
 // document is the task's opaque payload.
@@ -402,6 +417,8 @@ type Service interface {
 	ListWorksets(ctx context.Context, q ListQuery) ([]*WorksetView, string, error)
 	GetWorkset(ctx context.Context, id string) (*WorksetView, error)
 	RenameWorkset(ctx context.Context, id string, req RenameRequest) (*WorksetView, error)
+	// AppendMembers adds directories to a current workset; drafts and plans stay.
+	AppendMembers(ctx context.Context, id string, req AppendMembersRequest) (*AppendMembersResult, error)
 	GetOperation(ctx context.Context, worksetID, operationType string) (*OperationView, error)
 	// PlanVerdicts is the Unattended Verdict of every planned member of one
 	// revision, keyed by member id (ADR 0021). The task judges; the payloads

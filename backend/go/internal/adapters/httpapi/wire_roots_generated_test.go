@@ -63,6 +63,8 @@ func wireRoots() []any {
 		fileOperationRefreshResponse{},
 		fileOperationRequest{},
 		fileOperationResponse{},
+		folderRenameRequest{},
+		folderRenameResponse{},
 		generationCompletedEvent{},
 		generationFailedEvent{},
 		generationProgressEvent{},
@@ -153,6 +155,8 @@ func wireRoots() []any {
 		workUserDataPatchRequest{},
 		workUserTagsRequest{},
 		worksetListResponse{},
+		worksetMembersAppendRequest{},
+		worksetMembersAppendResponse{},
 		worksetPatchRequest{},
 		worksetResponse{},
 	}

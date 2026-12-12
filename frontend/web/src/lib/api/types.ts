@@ -1,4 +1,4 @@
-import type { ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, FileOperationInput, FileOperationResult, GenerationEvent, GenerationView, HealthResponse, IntakeIgnoreResult, IntakeLedger, Library, LibraryDir, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, MetadataDraftDocument, Operation, OperationDraftDocument, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkResponse, RenameDraftDocument, RevisionDetailResponse, ScanEvent, StartExecutionResponse, StartGenerationResponse, TagFacets, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorkUserData, WorkUserTag } from './views'
+import type { AppendMembersResponse, ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, FileOperationInput, FileOperationResult, FolderRenameResponse, GenerationEvent, GenerationView, HealthResponse, IntakeIgnoreResult, IntakeLedger, Library, LibraryDir, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, MetadataDraftDocument, Operation, OperationDraftDocument, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkResponse, RenameDraftDocument, RevisionDetailResponse, ScanEvent, StartExecutionResponse, StartGenerationResponse, TagFacets, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorkUserData, WorkUserTag } from './views'
 
 import type { WireSchemas } from './wire.gen'
 
@@ -238,6 +238,7 @@ export interface ApiClientContract {
     libraryId: string,
     input: FileOperationInput,
   ) => Promise<FileOperationResult>
+  renameMemberFolder: (libraryId: string, dirId: string, name: string) => Promise<FolderRenameResponse>
   listClassifierTags: (signal?: AbortSignal) => Promise<ClassifierTagLibraryResponse>
   addClassifierTag: (tag: string) => Promise<ClassifierCustomTag>
   deleteClassifierTag: (id: number) => Promise<void>
@@ -252,6 +253,7 @@ export interface ApiClientContract {
     input: CreateRecordInput,
     idempotencyKey: string,
   ) => Promise<CreateRecordResponse>
+  appendWorksetMembers: (worksetId: string, dirIds: string[], ifMatchVersion: number) => Promise<AppendMembersResponse>
   listWorksets: (params?: ListWorksetsParams, signal?: AbortSignal) => Promise<WorksetListResponse>
   getWorkset: (id: string, signal?: AbortSignal) => Promise<Workset>
   listWorks: (params?: ListWorksParams, signal?: AbortSignal) => Promise<WorkListResponse>

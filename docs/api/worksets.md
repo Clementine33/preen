@@ -2,8 +2,9 @@
 
 [API reference](../api.md) · [JSON schemas and endpoint/event bindings](schema/contracts.json) · [Common conventions](common.md)
 
-A **workset** is the library's shared current folder batch: a fixed, ordered
-set of 1–10,000 selected Work Roots, including roots without audio. Each library has at most one workset, enforced by a storage-level unique index.
+A **workset** is the library's shared current folder batch: an ordered set of
+1–10,000 selected Work Roots, including roots without audio, that is replaced
+as a whole or grown by [adding members](#adding-members), never shrunk. Each library has at most one workset, enforced by a storage-level unique index.
 `conversion`, `rename` and `metadata_refresh` reuse the same members and each
 retain independent drafts, versions, planning sessions, current plans and
 execution results. Decision: [ADR 0004](../adr/0004-task-seam-and-opaque-payloads.md).
@@ -53,13 +54,28 @@ stranded. A replayed `Idempotency-Key` with the same request answers with the
 record it already created; the same key with a different request is
 `IDEMPOTENCY_KEY_REUSED` (409).
 
+## Adding members
+
+`POST /api/v1/worksets/{id}/members` ([worksetMembersAppendRequest](schema/worksetMembersAppendRequest.json)
+→ [worksetMembersAppendResponse](schema/worksetMembersAppendResponse.json))
+adds `dir_ids` (1–10,000, resolved like a creation selection) to the current
+record. `If-Match` is the workset metadata version (`VERSION_REQUIRED` without
+it, `VERSION_CONFLICT` when stale), and the write advances it. Existing members
+keep their ids; all members are re-ordered by inventory path. Drafts, versions
+and current plans of every operation stay: an added member has no frozen
+planning input (`input: none`) until the operation plans again. A directory
+already in the record is `skipped` as `duplicate`; when nothing can be added
+the answer is `NO_MEMBERS` (400). More than 10,000 members in total is
+`INVALID_FOLDER_COUNT` (400). A record with a queued or running session is
+`RECORD_BUSY` (409); an orphaned record is `ORPHANED_WORKSET` (409).
+
 ## Versions
 
 Two independent counters, never interchangeable:
 
 | Version | Advances on | Guarded by |
 | --- | --- | --- |
-| `workset.version` (metadata) | rename | `If-Match` on `PATCH /worksets/{id}` |
+| `workset.version` (metadata) | rename, adding members | `If-Match` on `PATCH /worksets/{id}` and `POST /worksets/{id}/members` |
 | `operation.version` | draft save, revision publication | `If-Match` on draft save, generation start |
 
 A rename therefore never dirties an operation, and
@@ -78,6 +94,7 @@ All routes require auth and use the [standard error envelope](common.md#error-en
 | GET | `/api/v1/worksets` | [worksetListResponse](schema/worksetListResponse.json) | Keyset list (`limit`, `cursor` → `next_cursor`, `library_id`, `status=active` excludes orphaned). |
 | GET | `/api/v1/worksets/{id}` | [worksetResponse](schema/worksetResponse.json) | Metadata and members only; no operations. Member coverage and planning state belong to an operation, never to the member or workset. |
 | PATCH | `/api/v1/worksets/{id}` | Req: [worksetPatchRequest](schema/worksetPatchRequest.json) · Res: [worksetResponse](schema/worksetResponse.json) | Rename only. `If-Match` = workset metadata version (`VERSION_REQUIRED` without it, `VERSION_CONFLICT` when stale, `ORPHANED_WORKSET` when the library is gone). |
+| POST | `/api/v1/worksets/{id}/members` | Req: [worksetMembersAppendRequest](schema/worksetMembersAppendRequest.json) · Res: [worksetMembersAppendResponse](schema/worksetMembersAppendResponse.json) | [Add members](#adding-members). `If-Match` = workset metadata version. |
 | GET | `/api/v1/worksets/{id}/operations/{type}` | [operationResponse](schema/operationResponse.json) | Operation view including `max_participants` (omitted when the task declares none — only `conversion` does, 3000). Unknown workset, unsupported type and unestablished operation are all 404 (`UNKNOWN_OPERATION_TYPE` for an unknown `{type}`). |
 | GET | `/api/v1/worksets/{id}/operations/{type}/draft` | [draftResponse](schema/draftResponse.json) | Operation version (`If-Match` token) plus the task-owned sparse draft envelope. |
 | PUT | `/api/v1/worksets/{id}/operations/{type}/draft` | Req: [draftDocumentRequest](schema/draftDocumentRequest.json) · Res: [operationResponse](schema/operationResponse.json) | Full replacement of the sparse document, `If-Match` = operation version. Structural validation only: an incomplete draft saves. The common section is not written here: one that differs from the deployment-wide [Task settings](tasks.md#task-settings) is refused with `COMMON_SETTINGS_MISMATCH` (409), neither applied nor ignored (ADR 0008). `GENERATION_IN_PROGRESS` while this operation's session is queued/running; `EXECUTION_IN_PROGRESS` while its execution session is; `ORPHANED_WORKSET` when read-only. |

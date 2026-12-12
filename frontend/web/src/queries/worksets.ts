@@ -2,6 +2,7 @@ import type { QueryClient } from '@tanstack/vue-query'
 import type {
   AnyDraftDocument,
   ApiClientContract,
+  AppendMembersResponse,
   CoverReport,
   CreateRecordInput,
   CreateRecordResponse,
@@ -143,6 +144,26 @@ export function createCurrentRecordMutationOptions(
       api.createCurrentRecord(libraryId, operation, input.request, input.idempotencyKey),
     onSuccess: (result: CreateRecordResponse, input: { request: CreateRecordInput }) =>
       adoptCurrentRecord(queryClient, libraryId, operation, result, input.request.expected_current_id),
+  }
+}
+
+/**
+ * Add directories to the library's current record. Drafts and plans stay;
+ * the record view lands in the shared current-record cache.
+ */
+export function appendWorksetMembersMutationOptions(
+  api: ApiClientContract,
+  queryClient: QueryClient,
+  libraryId: string,
+) {
+  return {
+    mutationFn: (input: { worksetId: string, dirIds: string[], version: number }) =>
+      api.appendWorksetMembers(input.worksetId, input.dirIds, input.version),
+    onSuccess: (result: AppendMembersResponse) => {
+      queryClient.setQueryData(queryKeys.worksets.current(libraryId), { workset: result.workset })
+      void refreshOrRemoveQueries(queryClient, queryKeys.worksets.detail(result.workset.workset_id))
+      return result
+    },
   }
 }
 

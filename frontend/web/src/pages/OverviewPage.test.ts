@@ -96,7 +96,11 @@ function routerFor(guarded = false): Router {
       {
         path: '/worksets/:libraryId/f/:dirId',
         name: 'overview-files',
-        component: { template: '<div />' },
+        component: {
+          name: 'OverviewFilesStub',
+          emits: ['openSidebar'],
+          template: '<div data-testid="overview-files-stub" />',
+        },
       },
       {
         path: '/worksets/:libraryId/conversion',
@@ -1024,5 +1028,65 @@ describe('intake lenses, attention table and control cabin', () => {
     await flushPromises()
     expect(deleteLibrary).toHaveBeenCalledWith('lib-1')
     expect(router.currentRoute.value.name).toBe('worksets')
+  })
+
+  it('hosts MemberFileSidebar in the dossier sheet when overview-files opens and restores the control cabin on return', async () => {
+    const getMemberTree = vi.fn().mockResolvedValue({
+      dir_id: 'dir-albumA',
+      member_path: 'albumA',
+      rj: null,
+      tree: {
+        name: 'albumA',
+        path: '/music/albumA',
+        rel_path: '',
+        type: 'dir',
+        format: '',
+        bitrate: null,
+        children: [
+          {
+            name: '01.flac',
+            path: '/music/albumA/01.flac',
+            rel_path: '01.flac',
+            type: 'file',
+            format: 'flac',
+            bitrate: 900000,
+            size: 1024,
+          },
+        ],
+      },
+    })
+    const { wrapper, router } = await mountOverview({ getMemberTree })
+
+    // On overview, open-cabin opens the control cabin drawer.
+    expect(wrapper.find('[data-testid="open-cabin"]').exists()).toBe(true)
+
+    // Navigate to overview-files (child route stub emits openSidebar).
+    await router.push({
+      name: 'overview-files',
+      params: { libraryId: 'lib-1', dirId: 'dir-albumA' },
+    })
+    await flushPromises()
+
+    expect(wrapper.find('[data-testid="overview-files-stub"]').exists()).toBe(true)
+    // Trigger the openSidebar event emitted by the child view into OverviewPage's drawer.
+    const child = wrapper.findComponent({ name: 'OverviewFilesStub' })
+    child.vm.$emit('openSidebar')
+    await flushPromises()
+
+    expect(document.body.querySelector('[data-testid="member-file-sidebar"]')).not.toBeNull()
+    expect(document.body.querySelector('[data-testid="inventory-files"]')?.textContent?.trim()).toBe('1')
+    expect(document.body.querySelector('[data-testid="library-control-cabin"]')).toBeNull()
+
+    // Returning to overview closes the dossier sheet and restores the control cabin.
+    await router.push({
+      name: 'workbench-overview',
+      params: { libraryId: 'lib-1' },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-files-stub"]').exists()).toBe(false)
+    expect(document.body.querySelector('[data-testid="member-file-sidebar"]')).toBeNull()
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="library-control-cabin"]')).not.toBeNull()
   })
 })

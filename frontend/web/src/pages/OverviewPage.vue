@@ -13,6 +13,7 @@ import { useLibraryEdit } from '@/composables/use-library-edit'
 import { useLibraryIntake } from '@/composables/use-library-intake'
 import { useLibraryScan } from '@/composables/use-library-scan'
 import { useToast } from '@/composables/use-toast'
+import MemberFileSidebar from '@/features/folders/MemberFileSidebar.vue'
 import AttentionTable from '@/features/libraries/AttentionTable.vue'
 import BatchPlanBar from '@/features/libraries/BatchPlanBar.vue'
 import DirList from '@/features/libraries/DirList.vue'
@@ -27,7 +28,7 @@ import { CONVERSION } from '@/lib/api/types'
 import { newIdempotencyKey } from '@/lib/utils'
 import { healthQueryOptions } from '@/queries/health'
 import { dirsQueryOptions, useLibraryList } from '@/queries/libraries'
-import { createCurrentRecordMutationOptions, currentRecordQueryOptions } from '@/queries/worksets'
+import { appendWorksetMembersMutationOptions, createCurrentRecordMutationOptions, currentRecordQueryOptions } from '@/queries/worksets'
 import { useLibraryUiStore } from '@/stores/library-ui'
 import { useMediaFactsStore } from '@/stores/media-facts'
 import { useScanStore } from '@/stores/scan'
@@ -54,6 +55,9 @@ const toast = useToast()
 
 const libraryId = computed(() => (route.params.libraryId as string) || '')
 const filesOpen = computed(() => route.name === 'overview-files')
+const overviewDirId = computed(() => (filesOpen.value
+  ? ((route.params.dirId as string) || null)
+  : null))
 
 const { activeLibrary, defaultLibraryId } = useLibraryList()
 const isDefaultLibrary = computed(() => Boolean(activeLibrary.value && activeLibrary.value.id === defaultLibraryId.value))
@@ -109,12 +113,16 @@ const lens = ref<OverviewLens>(intake.page.value > 1
   ? 'attention'
   : 'all')
 const cabinOpen = ref(false)
+const fileDrawerOpen = ref(false)
 
 watch(libraryId, () => {
   lens.value = intake.page.value > 1
     ? 'attention'
     : 'all'
   cabinOpen.value = false
+})
+watch([libraryId, overviewDirId, filesOpen], () => {
+  fileDrawerOpen.value = false
 })
 watch(() => intake.page.value, (nextPage) => {
   if (nextPage > 1)
@@ -231,9 +239,12 @@ const selectedWithoutAudio = computed(() => selectedDirs.value.filter(dir => dir
 
 /** The task to open once the selection is the batch. */
 let pendingTarget: TaskTarget = 'conversion'
+/** The one folder the file sidebar asked to become the batch; null for the list selection. */
+let folderEntry: string | null = null
 
 function startEnter(target: TaskTarget) {
   pendingTarget = target
+  folderEntry = null
   if (ui.selectedDirPaths.length === 0)
     return
   skipped.value = []
@@ -249,6 +260,8 @@ function startEnter(target: TaskTarget) {
 }
 
 async function submit() {
+  if (folderEntry)
+    return submitFolder(folderEntry)
   createError.value = null
   // Taken from the unfiltered list so a search never drops a selected folder;
   // the server orders the members by inventory path.
@@ -288,6 +301,92 @@ async function submit() {
     createError.value = apiError.message ?? '无法创建处理记录'
     confirmOpen.value = false
   }
+}
+
+// ---- the open folder → record -------------------------------------------
+
+const appendMutation = useMutation(() => appendWorksetMembersMutationOptions(api, queryClient, libraryId.value))
+const folderPending = computed(() => creating.value || appendMutation.isPending.value)
+const openFolderInWorkset = computed(() => {
+  const rel = overviewDirId.value
+    ? dirPathOf.value.get(overviewDirId.value)
+    : undefined
+  return rel !== undefined && batchDirPaths.value.has(rel)
+})
+
+/** Stays on the folder: the toast offers the batch instead of opening a task. */
+function worksetToast(text: string) {
+  toast.show({
+    text,
+    action: {
+      label: '查看工作集',
+      run: () => {
+        lens.value = 'batch'
+        void router.push({
+          name: 'workbench-overview',
+          params: { libraryId: libraryId.value },
+        })
+      },
+    },
+  })
+}
+
+function startFolderEntry() {
+  if (!overviewDirId.value)
+    return
+  folderEntry = overviewDirId.value
+  idempotencyKey = newIdempotencyKey()
+  if (record.value) {
+    confirmOpen.value = true
+    return
+  }
+  void submitFolder(folderEntry)
+}
+
+async function submitFolder(dirId: string) {
+  try {
+    await createMutation.mutateAsync({
+      request: {
+        selection: {
+          dir_ids: [dirId],
+        },
+        expected_current_id: record.value?.workset_id,
+      },
+      idempotencyKey,
+    })
+    worksetToast('已用该文件夹新建工作集')
+  }
+  catch (error) {
+    toast.error(error, '无法新建工作集')
+  }
+  finally {
+    confirmOpen.value = false
+    folderEntry = null
+  }
+}
+
+async function appendFolder() {
+  if (!overviewDirId.value || !record.value)
+    return
+  try {
+    await appendMutation.mutateAsync({
+      worksetId: record.value.workset_id,
+      dirIds: [overviewDirId.value],
+      version: record.value.version,
+    })
+    worksetToast('已添加到当前工作集')
+  }
+  catch (error) {
+    toast.error(error, '无法添加到工作集')
+  }
+}
+
+/** A renamed folder has a new dir_id (ADR 0003): the address follows it. */
+function followRenamed(dirId: string) {
+  void router.replace({
+    name: 'overview-files',
+    params: { libraryId: libraryId.value, dirId },
+  })
 }
 
 // ---- scanning ---------------------------------------------------------
@@ -395,7 +494,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
 <template>
   <WorkbenchShell
     nav-title="工作台"
-    :detail-column="!filesOpen"
+    :detail-column="true"
     :context-title="activeLibrary?.name ?? '…'"
     :context-page="pageTitle"
     :context-back-to="filesOpen ? { name: 'workbench-overview', params: { libraryId } } : { name: 'worksets' }"
@@ -437,7 +536,15 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
            its layout — and with it the selection, the filters and the scroll
            position. -->
         <div v-if="filesOpen" class="absolute inset-0 z-10 flex min-h-0 flex-col substrate">
-          <RouterView />
+          <RouterView v-slot="{ Component }">
+            <component
+              :is="Component"
+              v-if="Component"
+              :hosted-sidebar="true"
+              :tier="tier"
+              @open-sidebar="fileDrawerOpen = true"
+            />
+          </RouterView>
         </div>
 
         <section class="flex min-h-0 flex-1 flex-col" data-testid="overview">
@@ -653,10 +760,22 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
       </div>
     </template>
 
-    <!-- Wide Tier Inline Control Cabin -->
+    <!-- Wide Tier Inline Detail Column -->
     <template #detail>
+      <MemberFileSidebar
+        v-if="filesOpen && overviewDirId"
+        :library-id="libraryId"
+        :dir-id="overviewDirId"
+        :root-path="activeLibrary?.root_path ?? null"
+        :has-workset="Boolean(record)"
+        :in-workset="openFolderInWorkset"
+        :workset-pending="folderPending"
+        @new-workset="startFolderEntry"
+        @append-workset="appendFolder"
+        @renamed="followRenamed"
+      />
       <LibraryControlCabin
-        v-if="cabinProps && !filesOpen"
+        v-else-if="cabinProps"
         v-bind="cabinProps"
         @scan="runScan"
         @cancel-scan="libraryScan.cancel"
@@ -705,6 +824,27 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
       @ask-load="intake.askLoad()"
       @ignore-pending="intake.askIgnoreState('pending')"
       @edit-library="openManager"
+    />
+  </Sheet>
+
+  <!-- Mid / Narrow Drawer File Dossier -->
+  <Sheet
+    v-if="filesOpen && overviewDirId"
+    :open="fileDrawerOpen"
+    title="文件夹档案"
+    @close="fileDrawerOpen = false"
+  >
+    <MemberFileSidebar
+      :library-id="libraryId"
+      :dir-id="overviewDirId"
+      :root-path="activeLibrary?.root_path ?? null"
+      :in-drawer="true"
+      :has-workset="Boolean(record)"
+      :in-workset="openFolderInWorkset"
+      :workset-pending="folderPending"
+      @new-workset="startFolderEntry"
+      @append-workset="appendFolder"
+      @renamed="followRenamed"
     />
   </Sheet>
 

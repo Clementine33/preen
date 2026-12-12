@@ -415,6 +415,72 @@ func (r *Repository) RenameWorkset(id, title string, expectedVersion int, now ti
 	return nil
 }
 
+// AppendWorksetMembers adds members in one transaction, guarded by the
+// metadata version and refused while the record owns a live session (the
+// check shares the writer lock with session claims). Every member is
+// re-indexed in rel_path order; member ids, the planning identity, are kept.
+func (r *Repository) AppendWorksetMembers(
+	id string, members []workset.WorksetMember, expectedVersion int, now time.Time,
+) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return fmt.Errorf("begin append members tx: %w", err)
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`
+		UPDATE worksets SET version = version + 1, updated_at = ?
+		WHERE id = ? AND version = ? AND retired = 0 AND library_id IS NOT NULL
+	`, now.Format(timeFormat), id, expectedVersion)
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return r.worksetVersionGuardResult(id)
+	}
+	busy, err := recordHasActiveSessionTx(tx, id)
+	if err != nil {
+		return err
+	}
+	if busy {
+		return workset.ErrRecordBusy
+	}
+	rows, err := tx.Query(
+		`SELECT member_id, rel_path, folder_path, folder_name FROM workset_members WHERE workset_id = ?`, id,
+	)
+	if err != nil {
+		return err
+	}
+	all := slices.Clone(members)
+	for rows.Next() {
+		m := workset.WorksetMember{WorksetID: id}
+		if err := rows.Scan(&m.MemberID, &m.RelPath, &m.FolderPath, &m.FolderName); err != nil {
+			rows.Close()
+			return err
+		}
+		all = append(all, m)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	slices.SortFunc(all, func(a, b workset.WorksetMember) int { return strings.Compare(a.RelPath, b.RelPath) })
+	if _, err := tx.Exec(`DELETE FROM workset_members WHERE workset_id = ?`, id); err != nil {
+		return err
+	}
+	for i, m := range all {
+		if _, err := tx.Exec(`
+			INSERT INTO workset_members (workset_id, member_id, member_index, rel_path, folder_path, folder_name)
+			VALUES (?, ?, ?, ?, ?, ?)
+		`, id, m.MemberID, i, m.RelPath, m.FolderPath, m.FolderName); err != nil {
+			if isUniqueConstraintError(err) {
+				return workset.ErrVersionConflict
+			}
+			return fmt.Errorf("insert workset member: %w", err)
+		}
+	}
+	return tx.Commit()
+}
+
 // worksetVersionGuardResult distinguishes a stale If-Match from a missing
 // workset.
 func (r *Repository) worksetVersionGuardResult(id string) error {

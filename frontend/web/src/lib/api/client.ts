@@ -1,6 +1,6 @@
 import type { InjectionKey } from 'vue'
 import type { HttpContract, HttpResult, SSEContract, SSEViews, WireBody } from './contracts'
-import type { AnyDraftDocument, ApiClientContract, ApiConfig, ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupCategory, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CollectionWindow, ContentFileRef, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, ExecutionViewMode, FileOperationInput, FileOperationResult, GenerationEvent, GenerationView, HealthResponse, IntakeIgnoreResult, IntakeLedger, IntakeState, Library, LibraryDir, ListWorksetsParams, ListWorksParams, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, Operation, OperationType, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkParams, RandomWorkResponse, RevisionDetailResponse, ScanEvent, ScanMode, StartExecutionResponse, StartGenerationResponse, TagFacets, TaskSettings, TaskSettingsMap, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkFacetKind, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorksScope, WorkUserData, WorkUserTag } from './types'
+import type { AnyDraftDocument, ApiClientContract, ApiConfig, AppendMembersResponse, ClassifierCustomTag, ClassifierTagLibraryResponse, CleanupCategory, CleanupPreview, CleanupRun, CollectionAppendResult, CollectionDetail, CollectionListResponse, CollectionWindow, ContentFileRef, CoverReport, CreateLibraryInput, CreateRecordInput, CreateRecordResponse, CurrentRecordResponse, DraftResponse, ExecutionEvent, ExecutionScope, ExecutionView, ExecutionViewMode, FileOperationInput, FileOperationResult, FolderRenameResponse, GenerationEvent, GenerationView, HealthResponse, IntakeIgnoreResult, IntakeLedger, IntakeState, Library, LibraryDir, ListWorksetsParams, ListWorksParams, MediaFactsEvent, MemberReviewResponse, MemberTreeResponse, Operation, OperationType, OutboundProxy, PatchWorkUserDataParams, PutWorkListeningParams, RandomWorkParams, RandomWorkResponse, RevisionDetailResponse, ScanEvent, ScanMode, StartExecutionResponse, StartGenerationResponse, TagFacets, TaskSettings, TaskSettingsMap, UpdateCheck, UpdateLibraryInput, UserPreferences, UserPreferencesUpdate, WorkCollection, WorkContent, WorkDetail, WorkFacet, WorkFacetKind, WorkListening, WorkListResponse, Workset, WorksetListResponse, WorksScope, WorkUserData, WorkUserTag } from './types'
 import type { WireSchemas } from './wire.gen'
 import { inject } from 'vue'
 import { executionContract, executionEventsContract, httpContracts, sseContracts, taskContract, taskEventsContract } from './contracts'
@@ -261,6 +261,20 @@ export class ApiClient implements ApiClientContract {
     })
   }
 
+  /**
+   * Rename the member directory itself. Its records move with it and nothing
+   * is rescanned; the answer carries the new dir_id (the old one is gone).
+   */
+  renameMemberFolder(libraryId: string, dirId: string, name: string): Promise<FolderRenameResponse> {
+    return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')
+      ? httpContracts['POST /api/v1/libraries/{id}/tree/rename']
+      : undefined), `/libraries/${encodeURIComponent(libraryId)}/tree/rename?dir=${encodeURIComponent(dirId)}`, {
+      method: 'POST',
+      body: { name },
+      timeoutMs: 60_000,
+    })
+  }
+
   // ==================== Classifier tag library ====================
 
   listClassifierTags(signal?: AbortSignal): Promise<ClassifierTagLibraryResponse> {
@@ -316,6 +330,20 @@ export class ApiClient implements ApiClientContract {
       headers: { 'Idempotency-Key': idempotencyKey },
       // The backend re-reads the scanned inventory for the whole selection
       // inside this request.
+      timeoutMs: 60_000,
+    })
+  }
+
+  /** Add directories to the current record; If-Match is the workset metadata version. */
+  appendWorksetMembers(worksetId: string, dirIds: string[], ifMatchVersion: number): Promise<AppendMembersResponse> {
+    return this.request(((import.meta.env.DEV || import.meta.env.MODE === 'test')
+      ? httpContracts['POST /api/v1/worksets/{id}/members']
+      : undefined), `/worksets/${encodeURIComponent(worksetId)}/members`, {
+      method: 'POST',
+      body: { dir_ids: dirIds },
+      headers: {
+        'If-Match': String(ifMatchVersion),
+      },
       timeoutMs: 60_000,
     })
   }

@@ -6,7 +6,18 @@ import (
 
 	"github.com/Clementine33/preen/backend/internal/admission"
 	"github.com/Clementine33/preen/backend/internal/fileops"
+	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/works"
 )
+
+// memberRoutes registers the member tree reads and the direct file-management
+// writes: the second, explicitly non-plan write path.
+func (s *Server) memberRoutes(mux *http.ServeMux, protect func(http.Handler) http.Handler) {
+	mux.Handle("GET /api/v1/libraries/{id}/tree", protect(http.HandlerFunc(s.getMemberTree)))
+	mux.Handle("POST /api/v1/libraries/{id}/tree/refresh", protect(http.HandlerFunc(s.refreshMemberTree)))
+	mux.Handle("POST /api/v1/libraries/{id}/tree/rename", protect(http.HandlerFunc(s.renameMemberFolder)))
+	mux.Handle("POST /api/v1/libraries/{id}/file-operations", protect(http.HandlerFunc(s.applyFileOperation)))
+}
 
 // fileOperationRequest is the POST /api/v1/libraries/{id}/file-operations
 // payload. The member is addressed by its library-relative path; the items are
@@ -130,4 +141,67 @@ func (s *Server) applyFileOperation(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toFileOperationResponse(result))
+}
+
+// folderRenameRequest is the POST /api/v1/libraries/{id}/tree/rename payload.
+type folderRenameRequest struct {
+	Name string `json:"name"`
+}
+
+// folderRenameResponse names the renamed member directory: its dir_id changes
+// with its path (ADR 0003).
+type folderRenameResponse struct {
+	DirID      string `json:"dir_id"`
+	MemberPath string `json:"member_path"`
+}
+
+// renameMemberFolder handles POST /api/v1/libraries/{id}/tree/rename?dir=…:
+// the member directory itself is renamed and its records move with it, with
+// no rescan, so measured media facts are kept.
+func (s *Server) renameMemberFolder(w http.ResponseWriter, r *http.Request) {
+	member, ok := s.memberByDir(w, r)
+	if !ok {
+		return
+	}
+	if s.deps.FileOps == nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "file operations are not configured")
+		return
+	}
+	var req folderRenameRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeDecodeError(w, err, "invalid folder rename payload")
+		return
+	}
+	codes := works.CodesInDirName(req.Name)
+	if codes.Kind != works.DirCodeSingle {
+		writeError(w, http.StatusBadRequest, "NAME_CODE_INVALID", "the new name must carry exactly one work code")
+		return
+	}
+	lib := member.Library
+	rel, err := s.deps.FileOps.RenameMember(r.Context(), fileops.MemberRenameRequest{
+		LibraryRoot: lib.RootPath, MemberPath: member.RelPath, Name: req.Name, Code: string(codes.Code),
+	})
+	if err != nil {
+		if admission.IsBusy(err) {
+			writeBusyError(w, err)
+			return
+		}
+		if itemErr, ok := errors.AsType[*fileops.PathError](err); ok {
+			switch itemErr.Code {
+			case fileops.CodeTargetExists, fileops.CodeCoversPending:
+				writeError(w, http.StatusConflict, itemErr.Code, itemErr.Message)
+			case fileops.CodeStateSyncFailed, fileops.CodeRollbackFailed:
+				failed(w, err)
+				writeError(w, http.StatusInternalServerError, itemErr.Code, itemErr.Message)
+			default:
+				writeError(w, http.StatusBadRequest, itemErr.Code, itemErr.Message)
+			}
+			return
+		}
+		writeInternal(w, err, "failed to rename the folder")
+		return
+	}
+	writeJSON(w, http.StatusOK, folderRenameResponse{
+		DirID: library.DirID(lib.ID, lib.RootPath, rel), MemberPath: rel,
+	})
 }

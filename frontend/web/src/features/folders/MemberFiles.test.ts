@@ -117,6 +117,7 @@ function routerFor(): Router {
 async function mountFiles(
   path: string,
   overrides: Partial<Record<string, unknown>> = {},
+  props: Record<string, unknown> = {},
 ): Promise<{ wrapper: VueWrapper, api: ReturnType<typeof apiStub>, router: Router }> {
   const api = apiStub({
     listLibraries: vi.fn().mockResolvedValue([
@@ -207,6 +208,7 @@ async function mountFiles(
   await router.isReady()
   const wrapper = mount(MemberFiles, {
     attachTo: document.body,
+    props,
     global: {
       plugins: [
         createPinia(),
@@ -620,5 +622,167 @@ describe('shared member files', () => {
     // Read-only by construction: no selection, no actions in the plan view.
     // Read-only by construction: the plan view renders no selection controls.
     expect(conversion.wrapper.find('[data-testid="file-toolbar"]').exists()).toBe(false)
+  })
+
+  it('in hostedSidebar mode: omits inline WorkCard, hides file-toolbar until selected, filters safely, and emits openSidebar on non-wide tiers', async () => {
+    const nested: TreeNode = {
+      ...memberTree,
+      children: [
+        {
+          name: 'disc1',
+          path: '/music/albumA/disc1',
+          rel_path: 'disc1',
+          type: 'dir',
+          format: '',
+          bitrate: null,
+          children: [
+            {
+              name: '01_bonus.mp3',
+              path: '/music/albumA/disc1/01_bonus.mp3',
+              rel_path: 'disc1/01_bonus.mp3',
+              type: 'file',
+              size: 500,
+              bitrate: 320000,
+              format: 'mp3',
+            },
+          ],
+        },
+        ...memberTree.children!,
+      ],
+    }
+    const treeResp = { ...memberTreeResponse, rj: 'RJ01000001', tree: nested }
+    let release: (() => void) | undefined
+    const refreshMemberTree = vi.fn(
+      () => new Promise((resolve) => {
+        release = () => resolve({ ...treeResp, refreshed: true })
+      }),
+    )
+    const { wrapper } = await mountFiles(
+      `/worksets/lib-1/f/${DIR_ID}`,
+      {
+        getMemberTree: vi.fn().mockResolvedValue(treeResp),
+        refreshMemberTree,
+        getWork: vi.fn().mockResolvedValue({
+          rj: 'RJ01000001',
+          title: 'Test Work',
+          circle: 'Circle',
+          voice_actors: [],
+          source_tags: [],
+        }),
+      },
+      { hostedSidebar: true, tier: 'mid' },
+    )
+
+    // Inline WorkCard is omitted (rendered in the hosted right sidebar instead).
+    expect(wrapper.find('[data-testid="member-work-card"]').exists()).toBe(false)
+    // Action bar stays hidden while nothing is selected; refresh lock notice still shows.
+    expect(wrapper.find('[data-testid="file-toolbar"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="modify-disabled-notice"]').text()).toContain('刷新完成前不能修改')
+
+    release?.()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="modify-disabled-notice"]').exists()).toBe(false)
+
+    // Non-wide tiers expose the 档案 drawer button.
+    await wrapper.get('[data-testid="open-file-sidebar"]').trigger('click')
+    expect(wrapper.emitted('openSidebar')).toHaveLength(1)
+
+    // Selecting a file reveals the bottom action bar; clearing hides it again.
+    await wrapper.get('[data-testid="file-checkbox-01.flac"]').setValue(true)
+    expect(wrapper.get('[data-testid="file-toolbar"]').text()).toContain('已选择 1 项')
+    await wrapper.get('[data-testid="clear-file-selection"]').trigger('click')
+    expect(wrapper.find('[data-testid="file-toolbar"]').exists()).toBe(false)
+
+    // Filtering expands matching descendants and locks dir checkboxes.
+    await wrapper.get('[data-testid="tree-search"]').setValue('bonus')
+    expect(wrapper.find('[data-testid="tree-row-disc1/01_bonus.mp3"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="tree-row-01.flac"]').exists()).toBe(false)
+    expect((wrapper.get('[data-testid="dir-checkbox-disc1"]').element as HTMLInputElement).disabled).toBe(true)
+
+    await wrapper.get('[data-testid="tree-search"]').setValue('nonexistent-file')
+    expect(wrapper.find('[data-testid="tree-filter-empty"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="tree-filter-clear"]').trigger('click')
+    expect((wrapper.get('[data-testid="tree-search"]').element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('[data-testid="tree-row-01.flac"]').exists()).toBe(true)
+  })
+
+  it('maps backend MIME formats to matching file kinds and clean short format labels', async () => {
+    const mimeTree: TreeNode = {
+      name: 'albumM',
+      path: '/music/albumM',
+      rel_path: '',
+      type: 'dir',
+      format: '',
+      bitrate: null,
+      children: [
+        {
+          name: '01.mp3',
+          path: '/music/albumM/01.mp3',
+          rel_path: '01.mp3',
+          type: 'file',
+          size: 2048,
+          bitrate: 320000,
+          format: 'audio/mpeg',
+        },
+        {
+          name: 'cover.jpg',
+          path: '/music/albumM/cover.jpg',
+          rel_path: 'cover.jpg',
+          type: 'file',
+          size: 1024,
+          bitrate: null,
+          format: 'image/jpeg',
+        },
+        {
+          name: 'readme.txt',
+          path: '/music/albumM/readme.txt',
+          rel_path: 'readme.txt',
+          type: 'file',
+          size: 512,
+          bitrate: null,
+          format: 'text/plain',
+        },
+        {
+          name: '01.lrc',
+          path: '/music/albumM/01.lrc',
+          rel_path: '01.lrc',
+          type: 'file',
+          size: 256,
+          bitrate: null,
+          format: '',
+        },
+        {
+          name: 'bonus.mp4',
+          path: '/music/albumM/bonus.mp4',
+          rel_path: 'bonus.mp4',
+          type: 'file',
+          size: 4096,
+          bitrate: null,
+          format: 'video/mp4',
+        },
+      ],
+    }
+    const resp = { ...memberTreeResponse, tree: mimeTree }
+    const { wrapper } = await mountFiles(
+      `/worksets/lib-1/f/${DIR_ID}`,
+      {
+        getMemberTree: vi.fn().mockResolvedValue(resp),
+        refreshMemberTree: vi.fn().mockResolvedValue({ ...resp, refreshed: true }),
+      },
+      { hostedSidebar: true },
+    )
+
+    expect(wrapper.get('[data-testid="tree-row-01.mp3"] [data-file-kind]').attributes('data-file-kind')).toBe('audio')
+    expect(wrapper.get('[data-testid="tree-row-01.mp3"]').text()).toContain('MP3 · 320k')
+    expect(wrapper.get('[data-testid="tree-row-cover.jpg"] [data-file-kind]').attributes('data-file-kind')).toBe('image')
+    expect(wrapper.get('[data-testid="tree-row-cover.jpg"]').text()).toContain('JPG')
+    expect(wrapper.get('[data-testid="tree-row-readme.txt"] [data-file-kind]').attributes('data-file-kind')).toBe('text')
+    expect(wrapper.get('[data-testid="tree-row-readme.txt"]').text()).toContain('TXT')
+    expect(wrapper.get('[data-testid="tree-row-01.lrc"] [data-file-kind]').attributes('data-file-kind')).toBe('lyrics')
+    expect(wrapper.get('[data-testid="tree-row-01.lrc"]').text()).toContain('LRC')
+    expect(wrapper.get('[data-testid="tree-row-bonus.mp4"] [data-file-kind]').attributes('data-file-kind')).toBe('video')
+    expect(wrapper.get('[data-testid="tree-row-bonus.mp4"]').text()).toContain('MP4')
+    expect(wrapper.text()).not.toContain('IMAGE/JPEG')
+    expect(wrapper.text()).not.toContain('AUDIO/MPEG')
   })
 })

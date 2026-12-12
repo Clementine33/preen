@@ -309,7 +309,7 @@ func buildServices(repo *sqlite.Repository, configDir, dataDir, version string) 
 			filesystem.RenameNoReplace,
 			filesystem.IsResolvedWithinRoot,
 			repo.MoveInventoryPath,
-		),
+		).WithMemberRename(repo.RelocateDirectoryAs, repo.HasPendingRenameCovers),
 		workset:      worksetSvc,
 		catalog:      conversion.NewCatalog(repo, appconfig.NewReader(configDir)),
 		works:        worksSvc,

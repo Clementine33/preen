@@ -15,6 +15,7 @@
 | GET | `/api/v1/libraries/:id/dirs` | yes | 200 | [dirListResponse](schema/dirListResponse.json) |
 | GET | `/api/v1/libraries/:id/tree?dir=…` | yes | 200 | [treeResponse](schema/treeResponse.json) |
 | POST | `/api/v1/libraries/:id/tree/refresh?dir=…` | yes | 200 | [treeResponse](schema/treeResponse.json) (`refreshed: true`) |
+| POST | `/api/v1/libraries/:id/tree/rename?dir=…` | yes | 200 | Req: [folderRenameRequest](schema/folderRenameRequest.json) · Res: [folderRenameResponse](schema/folderRenameResponse.json) |
 | POST | `/api/v1/libraries/:id/file-operations` | yes | 200 | Req: [fileOperationRequest](schema/fileOperationRequest.json) · Res: [fileOperationResponse](schema/fileOperationResponse.json) |
 | GET | `/api/v1/libraries/:id/operations/:type/current` | yes | 200 | [currentRecordResponse](schema/currentRecordResponse.json) |
 | PUT | `/api/v1/libraries/:id/operations/:type/current` | yes | 201/200 | [recordCreateResponse](schema/recordCreateResponse.json) (see [Processing records](worksets.md#creating-the-current-record)) |
@@ -228,6 +229,27 @@ so it stays listed and stays addressable. It takes the
 scanning side of the admission slot (see above) and answers `BUSY` (409) while
 a file operation holds it. A failed refresh is `502` with the scan's code: the
 caller keeps the tree it already shows and marks it unrefreshed.
+
+## Renaming the member folder
+
+`POST /api/v1/libraries/:id/tree/rename?dir=<dir_id>` ([folderRenameRequest](schema/folderRenameRequest.json)
+→ [folderRenameResponse](schema/folderRenameResponse.json)) renames the member
+directory itself in its parent. It takes the same direct-file-management slot
+(`BUSY`, 409). `name` follows the rename rules of
+[direct file management](#direct-file-management) (`INVALID_NAME`,
+`NAME_TOO_LONG`), is refused when reserved (`NAME_RESERVED`), and must carry
+exactly one work code (`NAME_CODE_INVALID`); nothing is sanitized. An existing
+target is `TARGET_EXISTS` (409); a pending or running cover delivery into the
+folder is `COVER_DELIVERY_PENDING` (409). The rename moves inventory paths,
+conversion credentials, copy bindings and workset member paths in one
+transaction, like an executed rename plan, and binds the copy to the name's
+work code: a different code rebinds it, and an unbound folder becomes bound
+(a missing work is created as a scan would). Media facts are kept and nothing
+is rescanned. When the records cannot move the disk is renamed back
+(`RENAME_STATE_SYNC_FAILED`, 500; `RENAME_ROLLBACK_FAILED` when that also
+fails). The answer names the new `dir_id` and `member_path`; the old `dir_id`
+no longer resolves (ADR 0003). Rename plans frozen from the old path become
+stale.
 
 ## Direct file management
 

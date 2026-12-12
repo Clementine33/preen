@@ -176,6 +176,29 @@ export function fileOperationMutationOptions(
   }
 }
 
+/**
+ * Rename the member directory itself. Its dir_id changes with its path, so the
+ * old tree entry is dropped rather than refetched; the overview list, the
+ * record (whose member path moved) and work copies are refreshed.
+ */
+export function renameMemberFolderMutationOptions(
+  api: ApiClientContract,
+  queryClient: QueryClient,
+  libraryId: string,
+) {
+  return {
+    mutationFn: (input: { dirId: string, name: string }) => api.renameMemberFolder(libraryId, input.dirId, input.name),
+    onSuccess: (_result: unknown, input: { dirId: string }) => {
+      queryClient.removeQueries({
+        queryKey: queryKeys.libraries.memberTree(libraryId, input.dirId),
+      })
+      void sweepWorkCaches(queryClient)
+      void refreshOrRemoveQueries(queryClient, queryKeys.libraries.dirs(libraryId))
+      void refreshOrRemoveQueries(queryClient, queryKeys.worksets.current(libraryId))
+    },
+  }
+}
+
 // ---------- library mutations (cache coordination is owned here) ----------
 
 export function createLibraryMutationOptions(api: ApiClientContract, queryClient: QueryClient) {

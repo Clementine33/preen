@@ -687,3 +687,55 @@ func TestConversionTagWriteBoundaries(t *testing.T) {
 		t.Fatalf("empty no-effect draft must save: %d %s", saved.Code, saved.Body.String())
 	}
 }
+
+// TestAppendWorksetMembersHTTP adds a folder to the current record under the
+// workset metadata version.
+func TestAppendWorksetMembersHTTP(t *testing.T) {
+	h, repo := newWorksetServer(t)
+	libID := seedLibrary(t, repo)
+	inventoryfixture.SeedInventory(t, repo,
+		inventoryfixture.Row{Path: "/music/albumA", RootPath: "/music", IsDir: true, IsWorkRoot: true},
+		inventoryfixture.Row{Path: "/music/albumB", RootPath: "/music", IsDir: true, IsWorkRoot: true},
+	)
+	created := reqWithIdempotency(t, h, http.MethodPut, recordsPath(libID), testToken, map[string]any{
+		"selection": map[string]any{"dir_ids": []string{albumADirID(libID)}},
+	}, "append-create")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create: %d %s", created.Code, created.Body.String())
+	}
+	var record struct {
+		Workset struct {
+			WorksetID string `json:"workset_id"`
+			Version   int    `json:"version"`
+		} `json:"workset"`
+	}
+	if err := json.Unmarshal(created.Body.Bytes(), &record); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/worksets/" + record.Workset.WorksetID + "/members"
+	body := map[string]any{"dir_ids": []string{library.DirID(libID, "/music", "albumB")}}
+
+	if w := req(t, h, http.MethodPost, path, testToken, body); w.Code != http.StatusBadRequest {
+		t.Fatalf("append without If-Match = %d, want 400", w.Code)
+	}
+	w := reqWithIfMatch(t, h, http.MethodPost, path, testToken, body, strconv.Itoa(record.Workset.Version))
+	if w.Code != http.StatusOK {
+		t.Fatalf("append = %d %s", w.Code, w.Body.String())
+	}
+	var out struct {
+		Added   int `json:"added"`
+		Workset struct {
+			Version int `json:"version"`
+			Members []struct {
+				RelPath string `json:"rel_path"`
+			} `json:"members"`
+		} `json:"workset"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out.Added != 1 || len(out.Workset.Members) != 2 || out.Workset.Members[1].RelPath != "albumB" ||
+		out.Workset.Version != record.Workset.Version+1 {
+		t.Fatalf("append answer = %+v", out)
+	}
+}

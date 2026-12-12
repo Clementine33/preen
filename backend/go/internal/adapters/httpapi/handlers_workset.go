@@ -273,3 +273,49 @@ func (s *Server) patchWorkset(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, toWorksetResponse(view))
 }
+
+// worksetMembersAppendRequest is the POST /api/v1/worksets/{id}/members
+// payload: the directory ids, as the overview lists them, to add.
+type worksetMembersAppendRequest struct {
+	DirIDs []string `json:"dir_ids"`
+}
+
+type worksetMembersAppendResponse struct {
+	Workset worksetResponse         `json:"workset"`
+	Added   int                     `json:"added"`
+	Skipped []skippedFolderResponse `json:"skipped"`
+}
+
+// appendWorksetMembers handles POST /api/v1/worksets/{id}/members, guarded by
+// the workset metadata version like a rename.
+func (s *Server) appendWorksetMembers(w http.ResponseWriter, r *http.Request) {
+	svc, err := s.worksetService()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "workset service not configured")
+		return
+	}
+	var req worksetMembersAppendRequest
+	if decodeErr := decodeJSON(w, r, &req); decodeErr != nil {
+		writeDecodeError(w, decodeErr, "invalid members payload")
+		return
+	}
+	version, valid := ifMatchVersion(r)
+	if !valid {
+		writeError(w, http.StatusBadRequest, "VERSION_REQUIRED", "If-Match header with the workset version is required")
+		return
+	}
+	result, err := svc.AppendMembers(r.Context(), r.PathValue("id"), workset.AppendMembersRequest{
+		DirIDs: req.DirIDs, IfMatchVersion: version,
+	})
+	if err != nil {
+		writeWorksetError(w, err)
+		return
+	}
+	skipped := make([]skippedFolderResponse, 0, len(result.Skipped))
+	for _, item := range result.Skipped {
+		skipped = append(skipped, skippedFolderResponse{DirID: item.DirID, Reason: item.Reason})
+	}
+	writeJSON(w, http.StatusOK, worksetMembersAppendResponse{
+		Workset: toWorksetResponse(result.Workset), Added: result.Added, Skipped: skipped,
+	})
+}

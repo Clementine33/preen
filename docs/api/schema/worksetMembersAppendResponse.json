@@ -1,0 +1,146 @@
+{
+  "$defs": {
+    "libraryRefResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "library_id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "root_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "library_id",
+        "name",
+        "root_path"
+      ],
+      "type": "object"
+    },
+    "memberResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "dir_id": {
+          "type": "string"
+        },
+        "folder_name": {
+          "type": "string"
+        },
+        "folder_path": {
+          "type": "string"
+        },
+        "member_id": {
+          "type": "string"
+        },
+        "rel_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "member_id",
+        "folder_path",
+        "folder_name",
+        "rel_path",
+        "dir_id"
+      ],
+      "type": "object"
+    },
+    "skippedFolderResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "dir_id": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "unknown_dir",
+            "duplicate",
+            "ambiguous"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir_id",
+        "reason"
+      ],
+      "type": "object"
+    },
+    "worksetMembersAppendResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "added": {
+          "type": "integer"
+        },
+        "skipped": {
+          "items": {
+            "$ref": "#/$defs/skippedFolderResponse"
+          },
+          "type": "array"
+        },
+        "workset": {
+          "$ref": "#/$defs/worksetResponse"
+        }
+      },
+      "required": [
+        "workset",
+        "added",
+        "skipped"
+      ],
+      "type": "object"
+    },
+    "worksetResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "created_at": {
+          "type": "string"
+        },
+        "library": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/libraryRefResponse"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "members": {
+          "items": {
+            "$ref": "#/$defs/memberResponse"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "updated_at": {
+          "type": "string"
+        },
+        "version": {
+          "type": "integer"
+        },
+        "workset_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "workset_id",
+        "title",
+        "version",
+        "library",
+        "members",
+        "updated_at",
+        "created_at"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "worksetMembersAppendResponse.json",
+  "$ref": "#/$defs/worksetMembersAppendResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "worksetMembersAppendResponse"
+}

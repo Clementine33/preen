@@ -1,0 +1,24 @@
+{
+  "$defs": {
+    "folderRenameResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "dir_id": {
+          "type": "string"
+        },
+        "member_path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dir_id",
+        "member_path"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "folderRenameResponse.json",
+  "$ref": "#/$defs/folderRenameResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "folderRenameResponse"
+}

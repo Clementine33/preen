@@ -119,6 +119,9 @@ type Store interface {
 	) error
 	// RenameWorkset is one operation of the lifecycle.
 	RenameWorkset(id, title string, expectedVersion int, now time.Time) error
+	// AppendWorksetMembers adds members, re-sorts all by path and advances the
+	// metadata version; a queued or running session is ErrRecordBusy.
+	AppendWorksetMembers(id string, members []WorksetMember, expectedVersion int, now time.Time) error
 	// ReplaceCurrentWorkset is one operation of the lifecycle.
 	ReplaceCurrentWorkset(
 		w *Workset,

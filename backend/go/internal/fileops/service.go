@@ -1,5 +1,6 @@
 // Package fileops owns direct file management inside a library member
-// (rename, move, soft delete): the scope and path rules it refuses, the
+// (rename, move, soft delete) and the rename of the member directory itself,
+// which moves its records instead of rescanning: the scope and path rules it refuses, the
 // per-item result contract, and inventory move-then-refresh behaviour. Admission
 // against the other paths that touch the same trees is package admission (ADR 0002).
 package fileops
@@ -40,6 +41,8 @@ type Service struct {
 	recoverFile   RecoverFile
 	renameFile    RenameFile
 	withinRoot    ResolvedWithinRoot
+	relocate      RelocateDirectory
+	pendingCovers PendingCovers
 }
 
 // NewService creates the file-management service. gate is the process-wide

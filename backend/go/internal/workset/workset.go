@@ -448,6 +448,86 @@ func validateIdemKey(key string) error {
 	return nil
 }
 
+// AppendMembers grows the membership of a current workset. Existing members
+// keep their ids, drafts and plans; an added member has no frozen planning
+// input until the next plan. Refused while any session of the record is live.
+func (s *serviceImpl) AppendMembers(
+	ctx context.Context, id string, req AppendMembersRequest,
+) (*AppendMembersResult, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	sel := Selection{DirIDs: req.DirIDs}
+	if err := validateSelection(sel); err != nil {
+		return nil, err
+	}
+	w, err := s.loadWorkset(id)
+	if err != nil {
+		return nil, err
+	}
+	if w.LibraryID == "" {
+		return nil, NewError(ErrKindConflict, "ORPHANED_WORKSET", "orphaned worksets are read-only", nil)
+	}
+	view, err := s.view(w)
+	if err != nil {
+		return nil, err
+	}
+	lib, err := s.repo.GetLibrary(w.LibraryID)
+	if err != nil {
+		return nil, NewError(ErrKindInternal, "INTERNAL", "failed to load library", err)
+	}
+	resolved, skipped, err := s.resolveSelectedMembers(lib, sel)
+	if err != nil {
+		return nil, err
+	}
+	present := make(map[string]bool, len(view.Members))
+	for _, m := range view.Members {
+		present[m.RelPath] = true
+	}
+	added := make([]WorksetMember, 0, len(resolved))
+	for _, m := range resolved {
+		if present[m.RelPath] {
+			skipped = append(skipped, SkippedFolder{
+				DirID: library.DirID(lib.ID, lib.RootPath, m.RelPath), Reason: SkipDuplicate,
+			})
+			continue
+		}
+		m.WorksetID, m.MemberID = id, "m-"+newToken()
+		added = append(added, m)
+	}
+	if len(added) == 0 {
+		return nil, NewError(
+			ErrKindInvalidArgument, "NO_MEMBERS", "none of the selected folders can join this workset", nil,
+		).WithDetails(skipPaths(skipped))
+	}
+	if len(view.Members)+len(added) > MaxMembers {
+		return nil, NewError(
+			ErrKindInvalidArgument,
+			"INVALID_FOLDER_COUNT",
+			fmt.Sprintf("a record holds at most %d member folders", MaxMembers),
+			nil,
+		)
+	}
+	if appendErr := s.repo.AppendWorksetMembers(id, added, req.IfMatchVersion, time.Now()); appendErr != nil {
+		switch {
+		case errors.Is(appendErr, ErrVersionConflict):
+			return nil, NewError(ErrKindConflict, "VERSION_CONFLICT", "workset version conflict", nil)
+		case errors.Is(appendErr, ErrWorksetNotFound):
+			return nil, NewError(ErrKindNotFound, "WORKSET_NOT_FOUND", "workset not found", nil)
+		case errors.Is(appendErr, ErrRecordBusy):
+			return nil, NewError(
+				ErrKindConflict, "RECORD_BUSY", "cancel or wait for the record's active session first", nil,
+			)
+		}
+		return nil, NewError(ErrKindInternal, "INTERNAL", "failed to append members", appendErr)
+	}
+	out, err := s.GetWorkset(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	return &AppendMembersResult{Workset: out, Added: len(added), Skipped: skipped}, nil
+}
+
 // RenameWorkset renames the workset (always allowed, even during
 // generation). It is guarded by the workset metadata version, never by an
 // operation version.

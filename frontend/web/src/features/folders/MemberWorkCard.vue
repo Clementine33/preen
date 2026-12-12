@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { FolderOpen } from '@lucide/vue'
-import { computed } from 'vue'
+import { ArrowUpRight, FolderOpen, HardDrive } from '@lucide/vue'
+import { computed, inject, ref } from 'vue'
+import { routerKey, RouterLink } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { useToast } from '@/composables/use-toast'
 import { fmtSize } from '@/features/work-detail/derive'
@@ -9,11 +10,26 @@ import { useDesktopAdapter } from '@/lib/desktop/desktop-adapter'
 import { useWorkDetail } from '@/queries/works'
 import { useLibraryUiStore } from '@/stores/library-ui'
 
-// The work a member directory holds, above its files: cover, title, circle and
-// voice actors on one line, the copy's absolute path and size. It answers nothing while the work is loading or
+// The work a member directory holds: either inline above its files (conversion
+// entry) or as a precision-grid `.plate` card inside the 380px right dossier
+// sidebar (overview-files). It answers nothing while the work is loading or
 // gone — the file list is the page, this only says what it belongs to.
 /** `size`: the bytes of the copy being browsed, summed from its tree by the page. */
-const props = defineProps<{ rj: string, size?: number | null, path?: string | null }>()
+const props = withDefaults(
+  defineProps<{
+    rj: string
+    size?: number | null
+    path?: string | null
+    variant?: 'inline' | 'plate'
+  }>(),
+  {
+    size: null,
+    path: null,
+    variant: 'inline',
+  },
+)
+
+const hasRouter = Boolean(inject(routerKey, null))
 
 const libraryUi = useLibraryUiStore()
 const adapter = useDesktopAdapter()
@@ -41,23 +57,95 @@ async function openFolder() {
   }
 }
 const voiceActors = computed(() => work.value?.voice_actors.map(va => va.name).join(' / ') || '—')
+const canOpenFolder = computed(() => Boolean(adapter.openFolder && props.path))
+/** The plate keeps the disk path folded away until asked for. */
+const showPath = ref(false)
 </script>
 
 <template>
-  <div v-if="work" class="work-card" data-testid="member-work-card">
-    <div class="cover" :class="[cover ? '' : 'hatch', { veiled }]">
-      <img v-if="cover" :src="cover" alt="" loading="lazy" decoding="async" @error="failed(cover)">
-    </div>
-    <div class="info">
-      <div class="title" data-testid="work-title">{{ work.title ?? '—' }}</div>
-      <div class="row">
-        <span class="cell"><span class="lbl lbl-xs">社团</span><span data-testid="work-circle">{{ work.circle ?? '—' }}</span></span>
-        <span class="cell"><span class="lbl lbl-xs">声优</span><span data-testid="work-voice">{{ voiceActors }}</span></span>
+  <template v-if="work">
+    <div v-if="variant === 'plate'" class="plate" data-testid="member-work-card">
+      <div class="strip">
+        <span class="strip-name lbl">WORK</span>
+        <span class="lbl">{{ rj }}</span>
       </div>
-      <div v-if="path" class="row"><span class="lbl lbl-xs">路径</span><span class="meta" data-testid="work-path" :title="path">{{ path }}</span><Button v-if="adapter.openFolder" type="button" variant="ghost" size="icon-xs" aria-label="在文件管理器中打开" title="在文件管理器中打开" data-testid="work-path-open" @click="openFolder"><FolderOpen /></Button></div>
-      <div v-if="size != null" class="row"><span class="lbl lbl-xs">大小</span><span class="meta" data-testid="work-size">{{ fmtSize(size) }}B</span></div>
+
+      <div class="cover" :class="[cover ? '' : 'hatch', { veiled }]">
+        <img v-if="cover" :src="cover" alt="" loading="lazy" decoding="async" @error="failed(cover)">
+      </div>
+
+      <div class="bg-background px-3 py-2.5">
+        <div
+          class="line-clamp-3 font-heading text-sm font-semibold leading-5 text-foreground [overflow-wrap:anywhere]"
+          :title="work.title ?? undefined"
+          data-testid="work-title"
+        >
+          {{ work.title ?? '—' }}
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-px bg-[var(--wire-fine)]">
+        <div class="min-w-0 bg-background px-3 py-2">
+          <span class="lbl lbl-xs block">社团</span>
+          <span class="mt-0.5 block truncate text-xs font-medium" :title="work.circle ?? undefined" data-testid="work-circle">
+            {{ work.circle ?? '—' }}
+          </span>
+        </div>
+        <div class="min-w-0 bg-background px-3 py-2">
+          <span class="lbl lbl-xs block">声优</span>
+          <span class="mt-0.5 block text-xs font-medium [overflow-wrap:anywhere]" data-testid="work-voice">
+            {{ voiceActors }}
+          </span>
+        </div>
+      </div>
+
+      <div v-if="path && showPath" class="flex items-center gap-2 bg-background px-3 py-2">
+        <span class="lbl lbl-xs flex-none">路径</span>
+        <span class="min-w-0 flex-1 font-mono text-xs text-[var(--text-secondary)] [overflow-wrap:anywhere]" data-testid="work-path">{{ path }}</span>
+        <Button v-if="canOpenFolder" type="button" variant="ghost" size="icon-xs" aria-label="在文件管理器中打开" title="在文件管理器中打开" data-testid="work-path-open" @click="openFolder">
+          <FolderOpen />
+        </Button>
+      </div>
+
+      <div v-if="hasRouter || path" class="flex gap-px bg-[var(--wire-fine)]">
+        <RouterLink
+          v-if="hasRouter"
+          :to="{ name: 'work-detail', params: { rj } }"
+          class="flex h-9 flex-1 items-center justify-center gap-1.5 plate-btn text-xs text-[var(--text-secondary)]"
+          data-testid="work-detail-link"
+        >
+          <span>作品详情</span>
+          <ArrowUpRight class="size-3.5" aria-hidden="true" />
+        </RouterLink>
+        <button
+          v-if="path"
+          type="button"
+          class="flex h-9 flex-1 items-center justify-center gap-1.5 plate-btn text-xs text-[var(--text-secondary)]"
+          :aria-pressed="showPath"
+          data-testid="work-path-toggle"
+          @click="showPath = !showPath"
+        >
+          <HardDrive class="size-3.5" aria-hidden="true" />
+          <span>{{ showPath ? '隐藏路径' : '磁盘路径' }}</span>
+        </button>
+      </div>
     </div>
-  </div>
+
+    <div v-else class="work-card" data-testid="member-work-card">
+      <div class="cover" :class="[cover ? '' : 'hatch', { veiled }]">
+        <img v-if="cover" :src="cover" alt="" loading="lazy" decoding="async" @error="failed(cover)">
+      </div>
+      <div class="info">
+        <div class="title" data-testid="work-title">{{ work.title ?? '—' }}</div>
+        <div class="row">
+          <span class="cell"><span class="lbl lbl-xs">社团</span><span data-testid="work-circle">{{ work.circle ?? '—' }}</span></span>
+          <span class="cell"><span class="lbl lbl-xs">声优</span><span data-testid="work-voice">{{ voiceActors }}</span></span>
+        </div>
+        <div v-if="path" class="row"><span class="lbl lbl-xs">路径</span><span class="meta" data-testid="work-path" :title="path">{{ path }}</span><Button v-if="adapter.openFolder" type="button" variant="ghost" size="icon-xs" aria-label="在文件管理器中打开" title="在文件管理器中打开" data-testid="work-path-open" @click="openFolder"><FolderOpen /></Button></div>
+        <div v-if="size != null" class="row"><span class="lbl lbl-xs">大小</span><span class="meta" data-testid="work-size">{{ fmtSize(size) }}B</span></div>
+      </div>
+    </div>
+  </template>
 </template>
 
 <style scoped>

@@ -1,0 +1,20 @@
+{
+  "$defs": {
+    "worksetMembersAppendRequest": {
+      "additionalProperties": false,
+      "properties": {
+        "dir_ids": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    }
+  },
+  "$id": "worksetMembersAppendRequest.json",
+  "$ref": "#/$defs/worksetMembersAppendRequest",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "worksetMembersAppendRequest"
+}

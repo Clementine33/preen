@@ -21,27 +21,34 @@ const emit = defineEmits<{
   askLoad: []
   ignoreAllAttention: []
   ignoreOne: [copyId: string]
+  /** Leave the empty lens for the full folder list. */
+  showAll: []
   setPage: [page: number]
 }>()
+
+/** Where the copy stopped, in the user's words; '—' when no step was recorded. */
+function stepText(item: IntakeLedgerItem): string {
+  return item.step
+    ? (INTAKE_STEP_TEXT[item.step] ?? item.step)
+    : '—'
+}
 </script>
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="intake-attention-panel">
-    <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wire-fine)] bg-muted/25 px-4 py-2 text-xs">
+    <div
+      v-if="attention > 0"
+      class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wire-fine)] bg-muted/25 px-4 py-2 text-xs"
+    >
       <span class="text-[var(--text-secondary)]">
-        <template v-if="attention > 0">
-          入库整理停在以下条目（共 {{ attention }} 项），载入工作集后可在对应页面修复
-        </template>
-        <template v-else>
-          入库整理异常台账
-        </template>
+        {{ attention }} 个文件夹需要你处理；载入工作集后可在对应页面修复
       </span>
       <div class="flex items-center gap-2">
         <Button
           size="xs"
           variant="outline"
           data-testid="intake-ignore-attention"
-          :disabled="attention === 0 || ignorePending"
+          :disabled="ignorePending"
           @click="emit('ignoreAllAttention')"
         >
           忽略全部需注意
@@ -71,6 +78,16 @@ const emit = defineEmits<{
     </p>
 
     <div
+      v-if="attention === 0"
+      class="grid flex-1 place-content-center justify-items-center gap-3 p-8 text-xs text-[var(--text-muted)]"
+      data-testid="intake-no-attention"
+    >
+      <p>没有需要注意的文件夹。</p>
+      <Button size="xs" variant="outline" data-testid="intake-show-all" @click="emit('showAll')">查看全部目录</Button>
+    </div>
+
+    <div
+      v-else
       class="hidden h-8 shrink-0 grid-cols-[104px_minmax(0,1fr)_240px_68px] items-center border-b border-[var(--wire-strong)] bg-muted/35 px-4 text-xs font-semibold text-[var(--text-secondary)] rail:grid"
     >
       <span class="font-mono text-2xs tracking-[var(--track-caps)]">CODE</span>
@@ -79,16 +96,8 @@ const emit = defineEmits<{
       <span class="text-right">操作</span>
     </div>
 
-    <div
-      v-if="attention === 0"
-      class="grid flex-1 place-items-center p-8 text-xs text-[var(--text-muted)]"
-      data-testid="intake-no-attention"
-    >
-      没有需要注意的副本。
-    </div>
-
     <ul
-      v-else
+      v-if="attention > 0"
       class="min-h-0 flex-1 divide-y divide-[var(--wire-fine)] overflow-y-auto"
       data-testid="intake-attention-list"
     >
@@ -107,7 +116,7 @@ const emit = defineEmits<{
           <p class="mt-0.5 flex flex-wrap items-center gap-1.5 text-[var(--warning-ink)] rail:hidden">
             <span class="font-mono text-[var(--text-muted)]">{{ item.work_code }}</span>
             <span>·</span>
-            <span>{{ item.step ? (INTAKE_STEP_TEXT[item.step] ?? item.step) : '—' }}</span>
+            <span>{{ stepText(item) }}</span>
             <span>·</span>
             <span>{{ attentionReasonText(item.reason_code) }}</span>
           </p>
@@ -115,7 +124,7 @@ const emit = defineEmits<{
 
         <div class="hidden min-w-0 rail:block">
           <span class="block truncate text-[var(--warning-ink)]" :title="item.reason_code ?? undefined">
-            {{ item.step ? (INTAKE_STEP_TEXT[item.step] ?? item.step) : '—' }} · {{ attentionReasonText(item.reason_code) }}
+            {{ stepText(item) }} · {{ attentionReasonText(item.reason_code) }}
           </span>
           <span v-if="item.reason_code" class="block truncate font-mono text-2xs text-[var(--text-muted)]">
             {{ item.reason_code }}

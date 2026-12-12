@@ -6,8 +6,9 @@ import { useCurrentConversion } from '@/composables/use-operation-context'
 import ExecutionPanel from '@/features/worksets/ExecutionPanel.vue'
 
 /**
- * The execution session of the revision in view
- * (`.../conversion/execution`). Like every other detail it renders in the
+ * The conversion's status page (`.../conversion/execution`, and the wide
+ * detail column's default when no folder is open): the operation's planning
+ * state and plan facts, then the execution session of the revision in view. Like every other detail it renders in the
  * carrier the container chose — inline beside the list on wide, a modal sheet
  * on mid, the full page on narrow — so progress and the result
  * never crowd the member list. The same page serves a live run (the store's
@@ -23,6 +24,9 @@ const {
   queries,
   workspace,
 } = useCurrentConversion(libraryId, computed(() => false))
+
+const operation = workspace.operation
+const counts = computed(() => operation.value?.current_revision?.counts ?? null)
 
 const loading = computed(() => queries.operationQuery.isPending.value || queries.executionQuery.isLoading.value)
 const running = computed(() => {
@@ -41,20 +45,16 @@ async function cancel() {
 <template>
   <div class="flex min-h-0 flex-col">
     <p v-if="loading" class="p-3 text-xs text-[var(--text-muted)]">加载中…</p>
-    <p
-      v-else-if="!executionView"
-      class="p-3 text-xs text-[var(--text-muted)]"
-      data-testid="execution-empty"
-    >
-      当前版本没有执行记录。
-    </p>
     <template v-else>
       <ExecutionPanel
         :view="executionView"
+        :operation="operation"
+        :counts="counts"
+        :validation-state="operation?.current_revision?.validation_state ?? null"
         :members="workspace.workset.value?.members ?? []"
         :member-route="memberId => ({ name: 'conversion-member-execution', params: { libraryId, memberId }, query: route.query })"
       />
-      <div v-if="running" class="flex flex-wrap items-center gap-2 px-3 py-2">
+      <div v-if="running" class="flex flex-wrap items-center gap-2 px-4 pb-4">
         <Button
           variant="destructive"
           size="sm"

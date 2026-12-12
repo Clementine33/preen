@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import { ChevronLeft, PanelLeftClose, PanelLeftOpen } from '@lucide/vue'
+import { ChevronLeft, PanelLeftOpen } from '@lucide/vue'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
 import { Button } from '@/components/ui/button'
 import { useContainerTier } from '@/composables/use-container-tier'
+import { useLibraryUiStore } from '@/stores/library-ui'
 
 /**
  * Container-adaptive workbench shell.
@@ -14,8 +15,8 @@ import { useContainerTier } from '@/composables/use-container-tier'
  * One named container decides every size in CSS at the shared breakpoints; the
  * composable observes the same element only to pick the interaction model
  * (inline sidebar vs drawer). Widths: <=640 hides the contextual nav behind a
- * drawer; above that it is the inline 200px sidebar, and the header toggle
- * collapses it to fully hidden — there is no icon-only rail.
+ * drawer triggered from the header; above that it switches between the 200px
+ * labelled sidebar and a 48px icon-only rail via the nav's own top toggle.
  *
  * The narrow drawer is a Reka Dialog: modal semantics, focus containment over
  * the whole application (the global rail and bottom bar included), Esc on the
@@ -50,17 +51,22 @@ withDefaults(
 )
 
 const route = useRoute()
+const ui = useLibraryUiStore()
 const shell = ref<HTMLElement | null>(null)
 const toggle = ref<InstanceType<typeof Button> | null>(null)
 const { tier } = useContainerTier(shell)
-// Wide containers default to the full 200px sidebar, mid containers to hidden
-// ; the user's toggle then wins until the tier changes.
-const expanded = ref(true)
+// Persisted per non-narrow tier in library-ui store so navigating between
+// workbench pages or reloading keeps the sidebar's collapsed/expanded state.
+const expanded = computed(() => {
+  const layoutTier = tier.value === 'mid'
+    ? 'mid'
+    : 'wide'
+  return ui.isNavExpanded(layoutTier)
+})
 const drawerOpen = ref(false)
 const narrow = computed(() => tier.value === 'narrow')
 
 watch(tier, (value) => {
-  expanded.value = value === 'wide'
   if (value !== 'narrow')
     drawerOpen.value = false
 })
@@ -76,9 +82,15 @@ watch(
 )
 
 function toggleNav() {
-  if (narrow.value)
+  if (narrow.value) {
     drawerOpen.value = !drawerOpen.value
-  else expanded.value = !expanded.value
+  }
+  else {
+    const activeTier = tier.value === 'mid'
+      ? 'mid'
+      : 'wide'
+    ui.setNavExpanded(activeTier, !expanded.value)
+  }
 }
 
 /** Closing returns focus to the control that opened the drawer. */
@@ -108,17 +120,17 @@ function onDrawerClick(event: MouseEvent) {
       >
         <GlobalMenu />
         <Button
+          v-if="narrow"
           ref="toggle"
           variant="ghost"
           size="icon-sm"
-          :aria-expanded="narrow ? drawerOpen : expanded"
+          :aria-expanded="drawerOpen"
           aria-controls="workbench-nav"
-          :aria-label="narrow ? '打开导航' : expanded ? '收起导航' : '展开导航'"
+          aria-label="打开导航"
           data-testid="workbench-nav-toggle"
           @click="toggleNav"
         >
-          <PanelLeftClose v-if="!narrow && expanded" class="size-4" />
-          <PanelLeftOpen v-else class="size-4" />
+          <PanelLeftOpen class="size-4" />
         </Button>
 
         <!-- Narrow: the local navigation button plus the subject and the page in
@@ -160,18 +172,23 @@ function onDrawerClick(event: MouseEvent) {
            reports: one measurement source, and no containment on the drawer's
            ancestor. -->
       <div ref="shell" class="@container flex min-h-0 flex-1">
-        <!-- Mid/wide: the inline contextual navigation. Collapsing hides the
-             whole sidebar instead of shrinking it to an icon rail;
-             the header toggle brings the same labelled list back. -->
+        <!-- Mid/wide: the inline contextual navigation toggles between the 200px
+             labelled sidebar and the 48px icon-only rail from inside the nav header. -->
         <nav
           v-if="!narrow"
-          v-show="expanded"
           id="workbench-nav"
           :aria-label="navTitle"
-          class="min-h-0 w-[200px] shrink-0 overflow-y-auto border-r border-border substrate-panel"
+          class="min-h-0 shrink-0 overflow-y-auto border-r border-border substrate-panel transition-[width] duration-200 ease-out"
+          :class="expanded ? 'w-[200px]' : 'w-[48px]'"
           data-testid="workbench-nav"
         >
-          <slot name="nav" :tier="tier" />
+          <slot
+            name="nav"
+            :tier="tier"
+            :compact="!expanded"
+            :can-collapse="true"
+            :toggle-compact="toggleNav"
+          />
         </nav>
 
         <main class="flex min-h-0 min-w-0 flex-1" data-testid="workbench-main">
@@ -221,7 +238,13 @@ function onDrawerClick(event: MouseEvent) {
       >
         <DialogTitle class="sr-only">{{ navTitle }}</DialogTitle>
         <DialogDescription class="sr-only">工作台内的页面入口，一次展示一层</DialogDescription>
-        <slot name="nav" :tier="tier" />
+        <slot
+          name="nav"
+          :tier="tier"
+          :compact="false"
+          :can-collapse="false"
+          :toggle-compact="toggleNav"
+        />
       </DialogContent>
     </DialogPortal>
   </DialogRoot>

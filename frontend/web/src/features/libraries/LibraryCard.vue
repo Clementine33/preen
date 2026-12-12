@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import type { Library } from '@/lib/api/types'
-import { ArrowUpRight } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
+import { canEnableIntake, intakeLockedTitle } from '@/composables/use-intake-toggle'
 import { useApiClient } from '@/lib/api/client'
+import { scanStateText } from '@/lib/scan-text'
 import { intakeQueryOptions } from '@/queries/libraries'
 import { useScanStore } from '@/stores/scan'
 
 /**
  * Entry plate for one media library on `/worksets`.
  *
- * Displays scan status, inline intake automation toggles (guarded by the
+ * Displays scan status only when it is not a healthy completed scan, inline intake automation toggles (guarded by the
  * library's last-scan status), live intake ledger counts, and direct scan/edit
  * triggers in a flat architectural card.
  */
@@ -36,35 +37,13 @@ const pending = computed(() => intakeQuery.data.value?.pending ?? 0)
 const intakeRunning = computed(() => intakeQuery.data.value?.run?.result === 'running')
 
 const scanningThis = computed(() => scan.status === 'scanning' && scan.libraryId === props.library.id)
-const canEnableIntake = computed(() => props.library.last_scan_status === 'completed')
 
-const scanStatusText = computed(() => {
-  if (scanningThis.value)
-    return '扫描中…'
-  const status = props.library.last_scan_status
-  if (status === 'completed') {
-    if (props.library.last_scan_at) {
-      const date = new Date(props.library.last_scan_at)
-      if (!Number.isNaN(date.getTime())) {
-        const hhmm = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
-        return `✓ ${hhmm}`
-      }
-    }
-    return '✓ 已扫描'
-  }
-  if (status === 'cancelled')
-    return '已取消'
-  if (status)
-    return '扫描失败'
-  return '未扫描'
-})
+// A healthy scan is the normal state, so the card says nothing about it.
+const scanStatusText = computed(() => scanStateText(props.library, scanningThis.value))
 
 function switchTitle(currentlyOn: boolean, label: string): string {
-  if (currentlyOn)
-    return `关闭自动${label}`
-  return canEnableIntake.value
-    ? `开启自动${label}`
-    : '最近一次扫描成功后才能开启入库整理'
+  return intakeLockedTitle(props.library, currentlyOn, label)
+    ?? `${currentlyOn ? '关闭' : '开启'}自动${label}`
 }
 </script>
 
@@ -84,7 +63,6 @@ function switchTitle(currentlyOn: boolean, label: string): string {
             <h2 class="truncate font-heading text-base font-semibold group-hover:underline">
               {{ library.name }}
             </h2>
-            <ArrowUpRight class="size-4 shrink-0 text-[var(--text-muted)] group-hover:text-foreground" aria-hidden="true" />
           </div>
           <p class="mt-1 truncate font-mono text-xs text-[var(--text-muted)]" :title="library.root_path">
             {{ library.root_path }}
@@ -108,30 +86,31 @@ function switchTitle(currentlyOn: boolean, label: string): string {
         </div>
       </div>
 
-      <div class="mt-4 flex flex-wrap items-center gap-2 text-xs">
+      <div class="mt-4 flex flex-wrap items-center gap-2 text-xs" role="group" aria-label="入库自动处理">
+        <span class="text-[var(--text-muted)]">入库自动</span>
         <button
           type="button"
-          class="border px-2 py-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          class="min-h-11 border px-2.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 rail:min-h-7"
           :class="library.intake_metadata_refresh
-            ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-fg)]'
-            : 'border-[var(--wire-control)] text-[var(--text-secondary)] hover:border-[var(--wire-strong)]'"
+            ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] font-medium text-[var(--invert-fg)]'
+            : 'border-[var(--wire-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-foreground'"
           :aria-pressed="library.intake_metadata_refresh"
-          :disabled="updating || (!library.intake_metadata_refresh && !canEnableIntake)"
-          :title="switchTitle(library.intake_metadata_refresh, '刮削')"
+          :disabled="updating || (!library.intake_metadata_refresh && !canEnableIntake(library))"
+          :title="switchTitle(library.intake_metadata_refresh, '识别')"
           :data-testid="`card-intake-metadata-${library.id}`"
           @click="emit('toggleIntake', library, 'metadata')"
         >
-          刮削 {{ library.intake_metadata_refresh ? '开' : '关' }}
+          识别 {{ library.intake_metadata_refresh ? '开' : '关' }}
         </button>
 
         <button
           type="button"
-          class="border px-2 py-0.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+          class="min-h-11 border px-2.5 transition-colors disabled:cursor-not-allowed disabled:opacity-50 rail:min-h-7"
           :class="library.intake_rename
-            ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] text-[var(--invert-fg)]'
-            : 'border-[var(--wire-control)] text-[var(--text-secondary)] hover:border-[var(--wire-strong)]'"
+            ? 'border-[var(--invert-bg)] bg-[var(--invert-bg)] font-medium text-[var(--invert-fg)]'
+            : 'border-[var(--wire-control)] text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)] hover:text-foreground'"
           :aria-pressed="library.intake_rename"
-          :disabled="updating || (!library.intake_rename && !canEnableIntake)"
+          :disabled="updating || (!library.intake_rename && !canEnableIntake(library))"
           :title="switchTitle(library.intake_rename, '重命名')"
           :data-testid="`card-intake-rename-${library.id}`"
           @click="emit('toggleIntake', library, 'rename')"
@@ -159,13 +138,14 @@ function switchTitle(currentlyOn: boolean, label: string): string {
 
     <div class="mt-4 flex items-center justify-between border-t border-[var(--wire-fine)] pt-3 text-xs text-[var(--text-secondary)]">
       <span
+        v-if="scanStatusText"
         class="font-mono"
         :class="library.last_scan_status && library.last_scan_status !== 'completed' && !scanningThis ? 'text-destructive' : ''"
         :data-testid="`scan-status-${library.id}`"
       >
         {{ scanStatusText }}
       </span>
-      <div class="flex items-center gap-3">
+      <div class="ml-auto flex items-center gap-3">
         <button
           type="button"
           class="hover:text-foreground hover:underline disabled:cursor-not-allowed disabled:opacity-50"

@@ -16,6 +16,8 @@ import { defineStore } from 'pinia'
  * have been renumbered by the next one.
  */
 const VEIL_KEY = 'preen.r18-veil'
+const NAV_COMPACT_WIDE_KEY = 'preen.workbench-nav-compact'
+const NAV_COMPACT_MID_KEY = 'preen.workbench-nav-compact-mid'
 
 function readVeil(): boolean {
   try {
@@ -23,6 +25,29 @@ function readVeil(): boolean {
   }
   catch {
     return false
+  }
+}
+
+function readStoredNavCompact(key: string): boolean | null {
+  try {
+    const raw = localStorage.getItem(key)
+    if (raw === '1')
+      return true
+    if (raw === '0')
+      return false
+    return null
+  }
+  catch {
+    return null
+  }
+}
+
+function writeStoredNavCompact(key: string, compact: boolean): void {
+  try {
+    localStorage.setItem(key, compact ? '1' : '0')
+  }
+  catch {
+    // Private mode: the option still holds for this session.
   }
 }
 
@@ -45,6 +70,9 @@ export const useLibraryUiStore = defineStore('library-ui', {
     overviewScroll: 0,
     /** The R18 viewer option, off by default; kept in localStorage, set on the wall, read by the wall and the detail page. */
     veil: readVeil(),
+    /** Explicit sidebar collapse preferences per container tier (null = tier default). */
+    navCompactWide: readStoredNavCompact(NAV_COMPACT_WIDE_KEY),
+    navCompactMid: readStoredNavCompact(NAV_COMPACT_MID_KEY),
   }),
   getters: {
     /** Membership view of the ordered `selectedDirPaths`. */
@@ -139,6 +167,22 @@ export const useLibraryUiStore = defineStore('library-ui', {
     },
     setOverviewScroll(offset: number) {
       this.overviewScroll = offset
+    },
+    isNavExpanded(tier: 'wide' | 'mid'): boolean {
+      if (tier === 'mid')
+        return !(this.navCompactMid ?? true)
+      return !(this.navCompactWide ?? false)
+    },
+    setNavExpanded(tier: 'wide' | 'mid', expanded: boolean) {
+      const compact = !expanded
+      if (tier === 'mid') {
+        this.navCompactMid = compact
+        writeStoredNavCompact(NAV_COMPACT_MID_KEY, compact)
+      }
+      else {
+        this.navCompactWide = compact
+        writeStoredNavCompact(NAV_COMPACT_WIDE_KEY, compact)
+      }
     },
   },
 })

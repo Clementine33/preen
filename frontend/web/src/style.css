@@ -43,6 +43,27 @@
   }
 }
 
+/*
+  Precision-grid plates (control cabin, execution panel): a wired frame whose
+  1px gaps show the fine wire between cells. Buttons carry only their skin;
+  layout (flex, height, justify) stays with the caller.
+*/
+@utility plate {
+  @apply grid gap-px border border-[var(--wire-mid)] bg-[var(--wire-fine)];
+}
+@utility plate-value {
+  @apply mt-0.5 block font-mono text-sm tabular-nums;
+}
+@utility plate-note {
+  @apply bg-[var(--warning-weak)] px-3 py-2 text-[var(--warning-ink)];
+}
+@utility plate-btn {
+  @apply bg-background transition-colors hover:bg-muted/60 hover:text-foreground focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+}
+@utility plate-btn-primary {
+  @apply bg-[var(--invert-bg)] font-medium text-[var(--invert-fg)] transition-opacity hover:opacity-90 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
+}
+
 /* The one step Tailwind lacks: 10/12 telemetry labels. */
 @theme {
   --text-2xs: 0.625rem;
@@ -278,8 +299,35 @@
     font-variant-numeric: tabular-nums;
   }
   /* Native checks take the bone/carbon ink instead of the browser blue. */
-  input[type='checkbox'], input[type='radio'] {
+  input[type='radio'] {
     accent-color: var(--invert-bg);
+  }
+  /* Checkboxes are redrawn as a square plate: a hollow box, a solid inner
+     square when checked (the strip-name marker), a bar when indeterminate.
+     Switches hide their input and draw a track instead. */
+  input[type='checkbox']:not([role='switch']) {
+    appearance: none;
+    flex: none;
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    padding: 3px;
+    border: 1px solid var(--wire-control);
+    border-radius: 0;
+    background-clip: content-box;
+    cursor: pointer;
+  }
+  input[type='checkbox']:not([role='switch']):checked {
+    border-color: var(--invert-bg);
+    background-color: var(--invert-bg);
+  }
+  input[type='checkbox']:not([role='switch']):indeterminate {
+    border-color: var(--invert-bg);
+    background: linear-gradient(var(--invert-bg), var(--invert-bg)) center / 100% 2px no-repeat content-box;
+  }
+  input[type='checkbox']:not([role='switch']):disabled {
+    cursor: not-allowed;
+    opacity: .5;
   }
   /* The workbench reads role tokens; the reduced-motion preference collapses
      them so container and carrier changes never animate against the user's

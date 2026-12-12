@@ -1,9 +1,9 @@
 <script lang="ts">
 /** Each entry makes the selection the shared batch, then opens its task. */
 const TASKS = [
-  { target: 'conversion', label: '转换' },
+  { target: 'metadata-refresh', label: '识别' },
   { target: 'rename', label: '重命名' },
-  { target: 'metadata-refresh', label: '获取元数据' },
+  { target: 'conversion', label: '转换' },
 ] as const
 export type TaskTarget = (typeof TASKS)[number]['target']
 </script>

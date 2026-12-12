@@ -3,7 +3,6 @@ import type { Router } from 'vue-router'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it } from 'vitest'
-import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import WorkbenchNav from './WorkbenchNav.vue'
 
@@ -44,11 +43,11 @@ const router: Router = createRouter({
 })
 
 interface NavProps {
+  libraryName?: string
+  compact?: boolean
+  canCollapse?: boolean
 }
 
-// Every mount gets its own Pinia (so the fold state starts fresh) and the same
-// router, which is what the component reads the current section from.
-// isVisible() reads getComputedStyle, which jsdom only resolves for attached nodes.
 enableAutoUnmount(afterEach)
 
 async function mountNav(path: string, props: NavProps = {}): Promise<VueWrapper> {
@@ -70,49 +69,28 @@ async function mountNav(path: string, props: NavProps = {}): Promise<VueWrapper>
 }
 
 describe('workbench navigation', () => {
-  it('renders the two sections and the settings entry under 转换', async () => {
-    const wrapper = await mountNav('/worksets/lib-1')
+  it('renders overview and the numbered pipeline entries', async () => {
+    const wrapper = await mountNav('/worksets/lib-1', { libraryName: '8' })
 
-    expect(wrapper.get('[data-testid="nav-overview"]').text()).toContain('概览与成员')
-    expect(wrapper.get('[data-testid="nav-conversion"]').text()).toContain('转换')
-    expect(wrapper.get('[data-testid="nav-conversion-settings"]').text()).toContain('转换全局设置')
-    expect(wrapper.get('[data-testid="nav-conversion-settings"]').isVisible()).toBe(true)
+    expect(wrapper.text()).toContain('8')
+    expect(wrapper.get('[data-testid="nav-overview"]').text()).toContain('概览')
+    expect(wrapper.get('[data-testid="nav-metadata-refresh"]').text()).toContain('01')
+    expect(wrapper.get('[data-testid="nav-rename"]').text()).toContain('02')
+    expect(wrapper.get('[data-testid="nav-conversion"]').text()).toContain('03')
+    expect(wrapper.find('[data-testid="nav-conversion-settings"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="nav-all-worksets"]').attributes('href')).toBe('/worksets')
   })
 
-  it('marks the current page, and only the current page', async () => {
+  it('marks the current page, and keeps conversion active for its carrier routes', async () => {
     const overview = await mountNav('/worksets/lib-1')
     expect(overview.get('[data-testid="nav-overview"]').attributes('aria-current')).toBe('page')
     expect(overview.get('[data-testid="nav-conversion"]').attributes('aria-current')).toBeUndefined()
 
     const settings = await mountNav('/worksets/lib-1/conversion/settings')
-    expect(settings.get('[data-testid="nav-conversion-settings"]').attributes('aria-current')).toBe('page')
-    // The parent shows its owning state without pretending to be a second
-    // current page.
-    expect(settings.get('[data-testid="nav-conversion"]').attributes('aria-current')).toBeUndefined()
-    expect(settings.get('[data-testid="nav-conversion"]').classes().join(' ')).toContain('bg-sidebar-accent/60')
+    expect(settings.get('[data-testid="nav-conversion"]').attributes('aria-current')).toBe('page')
   })
 
-  it('keeps a carrier route on the conversion list', async () => {
-    const wrapper = await mountNav('/worksets/lib-1/conversion')
-    expect(wrapper.get('[data-testid="nav-conversion"]').attributes('aria-current')).toBe('page')
-    expect(wrapper.get('[data-testid="nav-conversion-settings"]').attributes('aria-current')).toBeUndefined()
-  })
-
-  it('folds the group from the arrow without navigating', async () => {
-    const wrapper = await mountNav('/worksets/lib-1/conversion')
-    const group = wrapper.get('[data-testid="nav-group-conversion"]')
-
-    expect(group.attributes('aria-expanded')).toBe('true')
-    expect(group.attributes('aria-controls')).toBe('nav-children-conversion')
-
-    await group.trigger('click')
-
-    expect(router.currentRoute.value.path).toBe('/worksets/lib-1/conversion')
-    expect(group.attributes('aria-expanded')).toBe('false')
-    expect(wrapper.get('[data-testid="nav-conversion-settings"]').isVisible()).toBe(false)
-  })
-
-  it('navigates from the group label, not from the arrow', async () => {
+  it('navigates directly when pipeline entries are clicked', async () => {
     const wrapper = await mountNav('/worksets/lib-1')
     await wrapper.get('[data-testid="nav-conversion"]').trigger('click')
     await flushPromises()
@@ -120,30 +98,33 @@ describe('workbench navigation', () => {
     expect(router.currentRoute.value.path).toBe('/worksets/lib-1/conversion')
   })
 
-  it('unfolds the group when the settings page is entered, once per entry', async () => {
-    const wrapper = await mountNav('/worksets/lib-1/conversion')
-    await wrapper.get('[data-testid="nav-group-conversion"]').trigger('click')
-    expect(wrapper.get('[data-testid="nav-group-conversion"]').attributes('aria-expanded')).toBe('false')
+  it('renders compact rail with Folder icon for overview and mechanical 01/02/03 numerals for pipeline', async () => {
+    const wrapper = await mountNav('/worksets/lib-1/conversion', {
+      compact: true,
+      canCollapse: true,
+    })
 
-    await router.push('/worksets/lib-1/conversion/settings')
-    await nextTick()
-    expect(wrapper.get('[data-testid="nav-group-conversion"]').attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="nav-overview"]').text()).toBe('')
+    expect(wrapper.get('[data-testid="nav-metadata-refresh"]').text()).toBe('01')
+    expect(wrapper.get('[data-testid="nav-rename"]').text()).toBe('02')
+    expect(wrapper.get('[data-testid="nav-conversion"]').text()).toBe('03')
+    expect(wrapper.get('[data-testid="nav-conversion"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.get('[data-testid="nav-conversion"]').attributes('aria-label')).toBe('转换')
+    expect(wrapper.get('[data-testid="workbench-nav-collapse"]').attributes('aria-expanded')).toBe('false')
+  })
 
-    // The user may fold it again while staying on the settings page; nothing
-    // re-expands it behind their back.
-    await wrapper.get('[data-testid="nav-group-conversion"]').trigger('click')
-    await wrapper.vm.$nextTick()
-    expect(wrapper.get('[data-testid="nav-group-conversion"]').attributes('aria-expanded')).toBe('false')
+  it('emits toggleCompact from the merged collapse control in the nav header', async () => {
+    const wrapper = await mountNav('/worksets/lib-1', { canCollapse: true })
+    await wrapper.get('[data-testid="workbench-nav-collapse"]').trigger('click')
+    expect(wrapper.emitted('toggleCompact')).toHaveLength(1)
   })
 
   it('asks for a 44px target whenever the pointer is coarse, at any width', async () => {
-    // The tablet tiers are touch too, so the minimum is a pointer query rather
-    // than a width one.
-    const wrapper = await mountNav('/worksets/lib-1')
+    const wrapper = await mountNav('/worksets/lib-1', { canCollapse: true })
 
     expect(wrapper.get('[data-testid="nav-overview"]').classes()).toContain('pointer-coarse:min-h-11')
-    const group = wrapper.get('[data-testid="nav-group-conversion"]').classes().join(' ')
-    expect(group).toContain('pointer-coarse:min-h-11')
-    expect(group).toContain('pointer-coarse:min-w-11')
+    const collapse = wrapper.get('[data-testid="workbench-nav-collapse"]').classes().join(' ')
+    expect(collapse).toContain('pointer-coarse:min-h-11')
+    expect(collapse).toContain('pointer-coarse:min-w-11')
   })
 })

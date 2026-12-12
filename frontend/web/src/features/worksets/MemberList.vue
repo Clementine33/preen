@@ -3,11 +3,10 @@ import type { Virtualizer } from '@tanstack/vue-virtual'
 import type { MemberFilter } from '@/app/route-params'
 import type { MemberConclusion } from '@/features/worksets/plan-readers'
 import type { OperationDraftDocument, WorksetMember } from '@/lib/api/types'
-import { FolderOpen, ListChecks, SlidersHorizontal } from '@lucide/vue'
+import { ChevronRight, FolderOpen, ListChecks } from '@lucide/vue'
 import { observeElementOffset, useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, ref } from 'vue'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { OVERRIDE_UNITS } from '@/features/worksets/draft-intents'
 
 const props = defineProps<{
@@ -47,7 +46,7 @@ const emit = defineEmits<{
  * wraps its name and path, so its height is measured per row rather than fixed;
  * ROW_ESTIMATE only seeds the scroll extent until a row has been drawn.
  */
-const ROW_ESTIMATE = 76
+const ROW_ESTIMATE = 56
 const OVERSCAN = 8
 
 const FILTERS: { value: MemberFilter, label: string }[] = [
@@ -156,42 +155,67 @@ function hasOverride(member: WorksetMember): boolean {
 </script>
 
 <template>
-  <div class="flex min-h-0 flex-col">
-    <!-- The list head: select-all above the rows' own checkboxes, then search and filters, the shown count last. It wraps instead of pushing anything out of the container. -->
-    <div class="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-[var(--wire-strong)] bg-card py-2 pr-3 pl-4" data-testid="member-toolbar">
-      <input
-        type="checkbox"
-        class="size-5 shrink-0 cursor-pointer"
-        aria-label="全选当前筛选结果"
-        title="全选当前筛选结果"
-        :checked="allVisibleSelected"
-        @change="emit('toggleAll', visibleIds)"
-      >
+  <div class="@container flex min-h-0 flex-col bg-card">
+    <!-- Filter & search bar matching the overview toolbar; the select-all control
+         sits in the precision column header below so it aligns with every row. -->
+    <div
+      class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-2"
+      data-testid="member-toolbar"
+    >
       <input
         :value="search"
         type="search"
         placeholder="搜索文件夹"
         aria-label="搜索文件夹"
-        class="h-7 min-w-40 flex-1 rounded-md border border-[var(--control-border)] bg-background px-2 text-sm focus-visible:border-[var(--wire-strong)] focus-visible:outline-none @[641px]:max-w-xs"
+        class="field-input min-w-40 flex-1 text-[length:var(--input-font)]! rail:max-w-72 rail:text-xs!"
         @input="emit('update:search', ($event.target as HTMLInputElement).value)"
       >
-      <div class="flex flex-wrap items-center gap-1" role="group" aria-label="筛选">
-        <Button
+      <div
+        class="inline-flex flex-wrap border border-[var(--wire-control)] bg-background"
+        role="group"
+        aria-label="筛选"
+      >
+        <button
           v-for="item in FILTERS"
           :key="item.value"
-          :variant="filter === item.value ? 'secondary' : 'ghost'"
-          size="sm"
-          class="h-7 px-2 text-sm"
+          type="button"
+          class="h-7 px-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-[var(--wire-strong)]"
+          :class="filter === item.value
+            ? 'font-semibold text-foreground shadow-[inset_0_-2px_0_var(--invert-bg)]'
+            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'"
           :aria-pressed="filter === item.value"
           @click="emit('update:filter', item.value)"
         >
           {{ item.label }}
-        </Button>
+        </button>
       </div>
-      <span class="ml-auto font-mono text-xs text-[var(--text-muted)]">{{ visible.length }} / {{ members.length }}</span>
+      <span class="ml-auto hidden shrink-0 font-mono text-xs tabular-nums text-[var(--text-secondary)] rail:inline">
+        {{ visible.length }} / {{ members.length }}
+      </span>
       <span v-if="hiddenSelectedCount > 0" class="basis-full text-xs text-[var(--text-muted)]" data-testid="hidden-selection">
         另有 {{ hiddenSelectedCount }} 个已选文件夹被筛选隐藏
       </span>
+    </div>
+
+    <div
+      class="grid h-9 shrink-0 grid-cols-[44px_minmax(0,1fr)_auto] items-center border-b border-[var(--wire-strong)] bg-muted/35 px-2 text-xs font-medium text-muted-foreground rail:px-4 @[641px]:grid-cols-[38px_minmax(0,1fr)_148px_104px]"
+    >
+      <label class="flex h-full w-full cursor-pointer items-center justify-center @[641px]:justify-start">
+        <input
+          type="checkbox"
+          class="size-4 rail:size-3.5"
+          aria-label="全选当前筛选结果"
+          title="全选当前筛选结果"
+          :checked="allVisibleSelected"
+          @change="emit('toggleAll', visibleIds)"
+        >
+      </label>
+      <div class="min-w-0 truncate">
+        <span class="hidden rail:inline">文件夹</span>
+        <span class="rail:hidden font-mono tabular-nums">共 {{ visible.length }} / {{ members.length }} 个文件夹</span>
+      </div>
+      <span class="hidden @[641px]:block">状态</span>
+      <span class="hidden text-right @[641px]:block">操作</span>
     </div>
 
     <div ref="scrollEl" class="min-h-0 flex-1 overflow-y-auto overflow-x-hidden" data-testid="member-scroller">
@@ -209,41 +233,43 @@ function hasOverride(member: WorksetMember): boolean {
           :aria-posinset="row.index + 1"
           :aria-setsize="visible.length"
           :style="{ transform: `translateY(${row.start}px)` }"
-          class="absolute top-0 left-0 w-full grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 border-b border-border/60 px-3 py-2.5 hover:bg-accent/40 @[641px]:grid-cols-[auto_minmax(0,1fr)_auto_auto]"
+          class="absolute top-0 left-0 grid min-h-14 w-full grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-y-1 border-b border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-accent/45 rail:px-4 @[641px]:grid-cols-[38px_minmax(0,1fr)_148px_104px] @[641px]:gap-y-0 @[641px]:py-1.5"
           :class="{ 'bg-accent/30': selectedIds.has(member.member_id) }"
           data-testid="member-row"
         >
-          <label class="col-start-1 row-span-2 row-start-1 -m-2 grid size-11 cursor-pointer place-items-center @[641px]:row-span-1">
+          <label class="col-start-1 row-span-2 row-start-1 flex h-full w-full cursor-pointer items-center justify-center @[641px]:row-span-1 @[641px]:justify-start">
             <input
               type="checkbox"
-              class="size-5"
+              class="size-4 rail:size-3.5"
               :checked="selectedIds.has(member.member_id)"
               :aria-label="`选择 ${member.folder_name}`"
               @change="emit('toggle', member.member_id)"
             >
           </label>
 
-          <div class="col-start-2 row-start-1 min-w-0">
-            <button
-              type="button"
-              class="block w-full text-left text-sm font-medium leading-5 hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-              :title="member.folder_path"
-              data-testid="member-open"
-              @click="emit('open', member.member_id)"
-            >
-              <span class="line-clamp-3 [overflow-wrap:anywhere]">{{ member.folder_name }}</span>
-            </button>
-            <span
-              v-if="member.rel_path.lastIndexOf('/') > 0"
-              class="mt-0.5 block truncate text-xs leading-4 text-[var(--text-muted)]"
-              :title="member.folder_path"
-            >
-              {{ member.rel_path.slice(0, member.rel_path.lastIndexOf('/')) }}
-            </span>
+          <div class="col-start-2 row-start-1 flex min-w-0 items-center gap-2 pr-2">
+            <div class="min-w-0 flex-1">
+              <button
+                type="button"
+                class="block w-full text-left font-heading text-sm font-normal leading-5 text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                :title="member.folder_path"
+                data-testid="member-open"
+                @click="emit('open', member.member_id)"
+              >
+                <span class="line-clamp-3 [overflow-wrap:anywhere]">{{ member.folder_name }}</span>
+              </button>
+              <span
+                v-if="member.rel_path.lastIndexOf('/') > 0"
+                class="block truncate text-xs leading-4 text-[var(--text-muted)]"
+                :title="member.folder_path"
+              >
+                {{ member.rel_path.slice(0, member.rel_path.lastIndexOf('/')) }}
+              </span>
+            </div>
           </div>
 
           <div
-            class="col-start-2 row-start-2 flex flex-wrap items-center gap-1.5 @[641px]:col-start-3 @[641px]:row-start-1"
+            class="col-start-2 row-start-2 flex flex-wrap items-center gap-1.5 pl-6 @[641px]:col-start-3 @[641px]:row-start-1 @[641px]:pr-2 @[641px]:pl-0"
           >
             <Badge :tone="conclusionFor(member).tone" :title="conclusionFor(member).detail">
               {{ conclusionFor(member).label }}
@@ -255,42 +281,39 @@ function hasOverride(member: WorksetMember): boolean {
           <!-- The member's files: the shared file module, opened inside this
                workbench (ADR 0001). -->
           <div
-            class="col-start-3 row-span-2 row-start-1 flex items-center gap-1 @[641px]:col-start-4 @[641px]:row-span-1"
+            class="col-start-3 row-span-2 row-start-1 flex items-center justify-end gap-0.5 @[641px]:col-start-4 @[641px]:row-span-1"
           >
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-10"
+            <button
+              type="button"
+              class="flex size-10 items-center justify-center rounded-none text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none rail:size-8"
               :aria-label="`打开 ${member.folder_name} 的文件`"
               title="当前文件"
               data-testid="member-files"
               @click="emit('files', member.member_id)"
             >
-              <FolderOpen class="size-5" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              class="size-10"
-              :aria-label="`查看 ${member.folder_name}`"
-              title="查看"
-              data-testid="member-open-icon"
-              @click="emit('open', member.member_id)"
-            >
-              <SlidersHorizontal class="size-5" />
-            </Button>
-            <Button
+              <FolderOpen class="size-4" aria-hidden="true" />
+            </button>
+            <button
               v-if="hasExecutionResult(member)"
-              variant="ghost"
-              size="icon"
-              class="size-10"
+              type="button"
+              class="flex size-10 items-center justify-center rounded-none text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none rail:size-8"
               :aria-label="`查看 ${member.folder_name} 的执行结果`"
               title="执行结果"
               data-testid="member-execution"
               @click="emit('openExecution', member.member_id)"
             >
-              <ListChecks class="size-5" />
-            </Button>
+              <ListChecks class="size-4" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              class="flex size-10 items-center justify-center rounded-none text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none rail:size-8"
+              :aria-label="`查看 ${member.folder_name}`"
+              title="查看"
+              data-testid="member-open-icon"
+              @click="emit('open', member.member_id)"
+            >
+              <ChevronRight class="size-4" aria-hidden="true" />
+            </button>
           </div>
         </li>
       </ul>

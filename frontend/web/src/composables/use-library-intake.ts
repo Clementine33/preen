@@ -1,9 +1,11 @@
 import type { ComputedRef } from 'vue'
+import type { IntakeStep } from '@/composables/use-intake-toggle'
 import type { IntakeState, Library } from '@/lib/api/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useIntakePage } from '@/composables/use-intake-page'
+import { useIntakeToggle } from '@/composables/use-intake-toggle'
 import { useToast } from '@/composables/use-toast'
 import { useApiClient } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
@@ -14,7 +16,6 @@ import {
   ignoreIntakeMutationOptions,
   INTAKE_PAGE_SIZE,
   intakeQueryOptions,
-  updateLibraryMutationOptions,
 } from '@/queries/libraries'
 import {
   currentRecordQueryOptions,
@@ -51,13 +52,6 @@ export function useLibraryIntake(
   const items = computed(() => ledger.value?.items ?? [])
   const lastRun = computed(() => ledger.value?.run ?? null)
 
-  const finishedAt = computed(() => {
-    const at = lastRun.value?.finished_at ?? lastRun.value?.started_at
-    return at
-      ? new Date(at).toLocaleString()
-      : ''
-  })
-
   // Counts of a placeholder (the previous library's) must not correct the page.
   watch(() => [ledger.value, query.isPlaceholderData.value] as const, ([data, placeholder]) => {
     pageCount.value = data && !placeholder
@@ -85,7 +79,6 @@ export function useLibraryIntake(
   const running = computed(() => lastRun.value?.result === 'running')
   const canOpen = computed(() => Boolean(lastRun.value?.workset_id) && currentId.value === lastRun.value?.workset_id)
   const canLoad = computed(() => !canOpen.value && attention.value > 0)
-  const canEnableIntake = computed(() => library.value?.last_scan_status === 'completed')
 
   /** The workbench page of the step the first attention copy stopped at; the enabled step otherwise. */
   function workbenchPage(): 'metadata-refresh' | 'rename' {
@@ -177,27 +170,11 @@ export function useLibraryIntake(
       return runIgnore({ state: confirmingIgnore.value })
   }
 
-  const updateSwitchMutation = useMutation(updateLibraryMutationOptions(api, queryClient))
+  const intakeToggle = useIntakeToggle()
 
-  async function toggleIntakeStep(step: 'metadata' | 'rename') {
-    const lib = library.value
-    if (!lib)
-      return
-    try {
-      await updateSwitchMutation.mutateAsync({
-        id: lib.id,
-        input: step === 'metadata'
-          ? { intake_metadata_refresh: !lib.intake_metadata_refresh }
-          : { intake_rename: !lib.intake_rename },
-      })
-    }
-    catch (error) {
-      const details = errorDetails(error)
-      if (details.code === 'INTAKE_REQUIRES_SUCCESSFUL_SCAN')
-        toast.show({ text: '最近一次扫描未成功（或从未扫描），暂不能开启入库整理；请先成功扫描一次。' })
-      else
-        toast.error(error, '更新入库整理设置失败')
-    }
+  async function toggleIntakeStep(step: IntakeStep) {
+    if (library.value)
+      await intakeToggle.toggle(library.value, step)
   }
 
   return {
@@ -208,14 +185,12 @@ export function useLibraryIntake(
     items,
     lastRun,
     running,
-    finishedAt,
     page,
     lastPage,
     setPage,
     currentPending: computed(() => currentQuery.isPending.value),
     canOpen,
     canLoad,
-    canEnableIntake,
     openWorkset,
     loadOpen,
     loadError,
@@ -227,7 +202,7 @@ export function useLibraryIntake(
     ignoreOne,
     askIgnoreState,
     confirmIgnore,
-    switchUpdating: computed(() => updateSwitchMutation.isPending.value),
+    switchUpdating: computed(() => intakeToggle.updatingId.value !== null),
     toggleIntakeStep,
   }
 }

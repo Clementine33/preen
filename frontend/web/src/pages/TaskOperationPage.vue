@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button'
 import { useWorksetExecution } from '@/composables/use-workset-execution'
 import { useWorksetGeneration } from '@/composables/use-workset-generation'
 import SettingsSection from '@/features/settings/SettingsSection.vue'
-import { MEMBER_COUNT_ORDER, MEMBER_STATUS } from '@/features/worksets/execution-labels'
+import { EXECUTION_STATUS, MEMBER_COUNT_ORDER, MEMBER_STATUS } from '@/features/worksets/execution-labels'
 import FilterTabs from '@/features/worksets/FilterTabs.vue'
 import ManualRename from '@/features/worksets/ManualRename.vue'
 import MetadataSettingsFields from '@/features/worksets/MetadataSettingsFields.vue'
@@ -52,7 +52,7 @@ import {
 const props = defineProps<{ operation: OperationType }>()
 const operation = computed(() => props.operation)
 const isMetadata = computed(() => operation.value === 'metadata_refresh')
-const label = computed(() => (isMetadata.value ? '获取元数据' : '重命名'))
+const label = computed(() => (isMetadata.value ? '识别' : '重命名'))
 
 const route = useRoute()
 const api = useApiClient()
@@ -252,14 +252,6 @@ const planNote = computed(() => {
 
 // ---- execution (frozen task units) -------------------------------------
 
-const EXECUTION_STATES: Record<string, string> = {
-  queued: '排队中',
-  running: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  canceled: '已取消',
-  interrupted: '已中断',
-}
 const executionId = computed(
   () => op.value?.active_execution?.execution_id ?? revision.value?.execution?.execution_id ?? null,
 )
@@ -397,7 +389,7 @@ watch(
     :context-title="record?.title ?? '…'"
     :context-page="label"
     :context-back-to="overviewRoute"
-    context-back-label="概览与成员"
+    context-back-label="概览"
   >
     <template #header>
       <nav aria-label="面包屑" class="flex min-w-0 items-center gap-1.5 text-xs">
@@ -411,8 +403,14 @@ watch(
       </nav>
     </template>
 
-    <template #nav>
-      <WorkbenchNav :library-id="libraryId" />
+    <template #nav="{ compact, canCollapse, toggleCompact }">
+      <WorkbenchNav
+        :library-id="libraryId"
+        :library-name="record?.library?.name"
+        :compact="compact"
+        :can-collapse="canCollapse"
+        @toggle-compact="toggleCompact"
+      />
     </template>
 
     <template #main="{ tier }">
@@ -457,7 +455,7 @@ watch(
         <div v-else class="min-h-0 min-w-0 flex-1 overflow-y-auto" data-testid="results-pane">
           <!-- The breadcrumb and the nav already name the page: the header
                carries only the list's state, its filters and its actions. -->
-          <header class="sticky top-0 z-10 space-y-1.5 border-b border-[var(--wire-strong)] bg-background px-3 py-2">
+          <header class="sticky top-0 z-10 flex min-h-10 flex-col justify-center gap-1.5 border-b border-[var(--wire-strong)] bg-background px-3 py-1">
             <div class="flex min-h-7 flex-wrap items-center gap-2">
               <FilterTabs v-if="!executionView && !isMetadata && planCountTotal" v-model="planTab" :tabs="planTabs" />
               <span class="font-mono text-xs text-[var(--text-secondary)]" data-testid="folder-count">
@@ -465,7 +463,7 @@ watch(
               </span>
               <Badge v-if="planNote" tone="warning">{{ planNote }}</Badge>
               <template v-if="executionView">
-                <Badge tone="neutral">{{ EXECUTION_STATES[executionView.status] ?? executionView.status }}</Badge>
+                <Badge tone="neutral">{{ EXECUTION_STATUS[executionView.status]?.label ?? executionView.status }}</Badge>
                 <span class="font-mono text-xs">{{ executionView.completed_components }}/{{ executionView.total_components }}</span>
               </template>
               <div class="ml-auto flex items-center gap-2">

@@ -1,7 +1,7 @@
 import type { IntakeRun } from '@/lib/api/types'
 
 /** Chinese wording of an Automation Run (ADR 0021), shared by the overview card and the result notice. */
-export const INTAKE_STEP_TEXT: Record<string, string> = { metadata_refresh: '刮削', rename: '重命名' }
+export const INTAKE_STEP_TEXT: Record<string, string> = { metadata_refresh: '识别', rename: '重命名' }
 
 export const INTAKE_PHASE_TEXT: Record<string, string> = { planning: '规划', executing: '执行', waiting_covers: '等待封面' }
 
@@ -35,7 +35,7 @@ export function intakeReasonText(code: string | null): string {
     : ''
 }
 
-/** Progress of a running step: 刮削 · 规划 3/10. */
+/** Progress of a running step: 识别 · 规划 3/10. */
 export function intakeProgressText(run: IntakeRun): string {
   const step = run.step
     ? (INTAKE_STEP_TEXT[run.step] ?? run.step)

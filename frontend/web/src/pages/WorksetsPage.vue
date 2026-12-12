@@ -1,23 +1,21 @@
 <script setup lang="ts">
-import type { CreateLibraryInput, Library, StorageClass } from '@/lib/api/types'
+import type { CreateLibraryInput, StorageClass } from '@/lib/api/types'
 import { AlertTriangle, Plus, RefreshCw } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
 import { Button } from '@/components/ui/button'
+import { useIntakeToggle } from '@/composables/use-intake-toggle'
+import { useLibraryEdit } from '@/composables/use-library-edit'
 import { useLibraryScan } from '@/composables/use-library-scan'
-import { useToast } from '@/composables/use-toast'
 import LibraryCard from '@/features/libraries/LibraryCard.vue'
 import LibraryManager from '@/features/libraries/LibraryManager.vue'
 import { useApiClient } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
 import {
   createLibraryMutationOptions,
-  deleteLibraryMutationOptions,
-  updateLibraryMutationOptions,
   useLibraryList,
 } from '@/queries/libraries'
-import { useSetDefaultLibrary } from '@/queries/preferences'
 import { useLibraryUiStore } from '@/stores/library-ui'
 
 /**
@@ -31,23 +29,19 @@ import { useLibraryUiStore } from '@/stores/library-ui'
 const api = useApiClient()
 const queryClient = useQueryClient()
 const ui = useLibraryUiStore()
-const toast = useToast()
 const libraryScan = useLibraryScan()
 
 const { query, librariesData, defaultLibraryId } = useLibraryList()
-const setDefault = useSetDefaultLibrary()
 const libraries = computed(() => librariesData.value)
 const loading = computed(() => query.isPending.value && !query.data.value)
 
 const managerOpen = ref(false)
 const editing = ref(false)
 const saving = ref(false)
-const togglingLibraryId = ref<string | null>(null)
 
 const createMutation = useMutation(createLibraryMutationOptions(api, queryClient))
-const updateMutation = useMutation(updateLibraryMutationOptions(api, queryClient))
-const deleteMutation = useMutation(deleteLibraryMutationOptions(api, queryClient))
-const intakeToggleMutation = useMutation(updateLibraryMutationOptions(api, queryClient))
+const edit = useLibraryEdit()
+const intakeToggle = useIntakeToggle()
 
 const editingLibrary = computed(() =>
   editing.value
@@ -59,11 +53,9 @@ const pageError = computed(() => {
   const queryError = query.error.value
   if (queryError)
     return errorDetails(queryError)
-  for (const mutation of [createMutation, updateMutation, deleteMutation]) {
-    if (mutation.error.value)
-      return errorDetails(mutation.error.value)
-  }
-  return null
+  if (createMutation.error.value)
+    return errorDetails(createMutation.error.value)
+  return edit.error.value
 })
 
 function openAdd() {
@@ -86,16 +78,7 @@ async function saveLibrary(
   saving.value = true
   try {
     if (editing.value && editingLibrary.value) {
-      const id = editingLibrary.value.id
-      await updateMutation.mutateAsync({
-        id,
-        input: {
-          name: input.name,
-          storage_class,
-        },
-      })
-      if (is_default !== undefined && is_default !== (defaultLibraryId.value === id))
-        await setDefault.mutateAsync(is_default ? id : null)
+      await edit.save(editingLibrary.value.id, { name: input.name, storage_class, is_default })
     }
     else {
       const created = await createMutation.mutateAsync(input)
@@ -104,10 +87,7 @@ async function saveLibrary(
       // exists, a failed follow-up reopens it as an edit rather than a re-create.
       editing.value = true
       if (storage_class !== 'hdd') {
-        await updateMutation.mutateAsync({
-          id: created.id,
-          input: { storage_class },
-        })
+        await edit.save(created.id, { storage_class })
       }
     }
     managerOpen.value = false
@@ -121,17 +101,10 @@ async function saveLibrary(
 }
 
 async function removeLibrary(id: string) {
-  if (
-    !window.confirm(
-      '删除这个媒体库条目？它的设置、处理记录、计划和执行结果都会一并删除；磁盘上的音频文件与 Delete/ 回收目录不会被删除。',
-    )
-  ) {
-    return
-  }
   saving.value = true
   try {
-    await deleteMutation.mutateAsync(id)
-    managerOpen.value = false
+    if (await edit.remove(id))
+      managerOpen.value = false
   }
   catch {
     // Keep the dialog open and expose the mutation error in the banner.
@@ -141,34 +114,13 @@ async function removeLibrary(id: string) {
   }
 }
 
-async function toggleIntake(library: Library, step: 'metadata' | 'rename') {
-  togglingLibraryId.value = library.id
-  try {
-    await intakeToggleMutation.mutateAsync({
-      id: library.id,
-      input: step === 'metadata'
-        ? { intake_metadata_refresh: !library.intake_metadata_refresh }
-        : { intake_rename: !library.intake_rename },
-    })
-  }
-  catch (error) {
-    const details = errorDetails(error)
-    if (details.code === 'INTAKE_REQUIRES_SUCCESSFUL_SCAN')
-      toast.show({ text: '最近一次扫描未成功（或从未扫描），暂不能开启入库整理；请先成功扫描一次。' })
-    else
-      toast.error(error, '更新入库整理设置失败')
-  }
-  finally {
-    togglingLibraryId.value = null
-  }
-}
-
 async function scanLibrary(libraryId: string) {
   await libraryScan.start(libraryId)
 }
 
 async function retryPage() {
-  for (const mutation of [createMutation, updateMutation, deleteMutation]) mutation.reset()
+  createMutation.reset()
+  edit.reset()
   await query.refetch()
 }
 </script>
@@ -228,9 +180,9 @@ async function retryPage() {
             :key="library.id"
             :library="library"
             :is-default="library.id === defaultLibraryId"
-            :updating="togglingLibraryId === library.id"
+            :updating="intakeToggle.updatingId.value === library.id"
             @edit="openEdit"
-            @toggle-intake="toggleIntake"
+            @toggle-intake="intakeToggle.toggle"
             @scan="scanLibrary"
           />
         </div>

@@ -106,7 +106,7 @@ describe('worksets page: Default Library and entry cards', () => {
 
     expect(wrapper.find('[data-testid="default-lib-a"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="default-lib-b"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="scan-status-lib-a"]').text()).toContain('✓')
+    expect(wrapper.find('[data-testid="scan-status-lib-a"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="scan-status-lib-b"]').text()).toBe('未扫描')
     expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('需注意 3')
     expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('待处理 1')

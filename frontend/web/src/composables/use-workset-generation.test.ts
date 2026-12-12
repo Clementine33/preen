@@ -369,7 +369,7 @@ describe('app-lifetime planning observation', () => {
   })
 
   it.each(['conversion', 'rename', 'metadata_refresh'] as const)('maps every terminal outcome for %s without a partial category', async (operation) => {
-    const label = { conversion: '转换', rename: '重命名', metadata_refresh: '获取元数据' }[operation]
+    const label = { conversion: '转换', rename: '重命名', metadata_refresh: '识别' }[operation]
     const app = await harness()
     for (const [status, text, tone] of [
       ['completed', '计划生成完成', 'success'],
@@ -685,7 +685,7 @@ describe('app-lifetime planning observation', () => {
       generation: session('completed', 'g1', 'metadata_refresh'),
     })
     await pending
-    expect(notice()).toContain('Archive · 获取元数据 · 规划')
+    expect(notice()).toContain('Archive · 识别 · 规划')
     expect(notice()).toContain('计划生成完成')
   })
   it('recovers an accepted session when the stream fails before any event', async () => {

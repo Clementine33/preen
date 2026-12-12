@@ -122,10 +122,12 @@ it('shows a long folder name in full and keeps its actions reachable', async () 
   expect(open.text()).toBe(name)
   expect(open.classes()).not.toContain('truncate')
   await open.trigger('click')
+  await wrapper.get('[data-testid="member-open-icon"]').trigger('click')
   await wrapper.get('[data-testid="member-files"]').trigger('click')
   await wrapper.get('input[aria-label="全选当前筛选结果"]').trigger('change')
   await wrapper.get(`input[aria-label="选择 ${name}"]`).trigger('change')
   expect(wrapper.emitted('open')).toEqual([
+    ['m'],
     ['m'],
   ])
   expect(wrapper.emitted('files')).toEqual([

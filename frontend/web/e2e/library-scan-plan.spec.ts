@@ -19,14 +19,14 @@ async function applySettings(page: Page) {
 
 /**
  * Regenerates an edited draft and waits for the planning session to end. The
- * previous revision's counts stay on screen meanwhile, so only the state badge
+ * previous revision's counts stay on screen meanwhile, so only the state cell
  * says the session is over — and a live session refuses file management.
  */
 async function regenerate(page: Page) {
-  const header = page.getByTestId('operation-header')
-  await expect(header).toContainText('需重新规划')
+  const state = page.getByTestId('operation-state')
+  await expect(state).toHaveText('需重新规划')
   await page.getByTestId('start-generation').click()
-  await expect(header).toContainText('已规划', { timeout: 30_000 })
+  await expect(state).toHaveText('已规划', { timeout: 30_000 })
 }
 
 /**
@@ -105,11 +105,11 @@ test.describe('workset operation smoke', () => {
     // keeps the record entry, so the workbench is one place.
     await expect(page).toHaveURL(/\/conversion$/)
     await expect(page.getByTestId('workspace-breadcrumb')).toContainText('工作集')
-    await expect(page.getByRole('link', { name: '概览与成员' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '概览' })).toBeVisible()
     await expect(page.getByTestId('member-toolbar')).toBeVisible()
     await expect(page.getByTestId('operation-header')).toBeVisible()
     await expect(page.getByTestId('member-toolbar')).toBeVisible()
-    await expect(page.getByTestId('operation-header').getByText('待规划')).toBeVisible()
+    await expect(page.getByTestId('operation-state')).toHaveText('待规划')
 
     // 转换 is a group whose label navigates and whose arrow only folds — two
     // adjacent controls; the settings child is reachable while unfolded.
@@ -147,7 +147,7 @@ test.describe('workset operation smoke', () => {
     await page.getByTestId('nav-conversion').click()
     await page.getByTestId('start-generation').click()
     await expect(page.getByTestId('operation-counts')).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByTestId('operation-counts')).toContainText('成员')
+    await expect(page.getByTestId('operation-counts')).toContainText('有变化')
 
     // The member row opens the frozen review without selecting the member.
     await page.getByTestId('member-open').first().click()
@@ -186,7 +186,7 @@ test.describe('workset operation smoke', () => {
     await page.getByTestId('nav-overview').click()
     await expect(page).toHaveURL(/\/worksets\/[^/]+$/)
     await expect(drawer).toBeHidden()
-    await expect(page.getByTestId('workbench-context')).toContainText('概览与成员')
+    await expect(page.getByTestId('workbench-context')).toContainText('概览')
     // Every narrow page keeps a fixed parent to return to: the overview
     // goes to the list, 转换 to the overview, a carrier to the list, and the
     // member editor to that member's detail.

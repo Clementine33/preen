@@ -8,6 +8,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { installAddressHygiene } from '@/app/route-params'
 import { useToast } from '@/composables/use-toast'
 import { apiClientKey, ApiError } from '@/lib/api/client'
+import { desktopAdapterKey } from '@/lib/desktop/desktop-adapter'
 import { useLibraryUiStore } from '@/stores/library-ui'
 import { useMediaFactsStore } from '@/stores/media-facts'
 import { apiStub } from '@/test/api-stub'
@@ -155,7 +156,15 @@ async function mountOverview(
         router,
         installTestQueryPlugin(),
       ],
-      provide: { [apiClientKey as symbol]: api },
+      provide: {
+        [apiClientKey as symbol]: api,
+        [desktopAdapterKey as symbol]: {
+          platform: 'browser',
+          lyricsWindow: false,
+          openLyricsWindow: async () => null,
+          resolveApi: async () => ({ baseUrl: '', token: null }),
+        },
+      },
     },
   })
   await flushPromises()
@@ -186,10 +195,19 @@ it.each([
   })
   let finish = () => {}
   const { wrapper } = await mountOverview({ scanLibrary })
-  await wrapper.get(`[data-testid="${entry}"]`).trigger('click')
+  // The full rescan lives in the control cabin drawer, not on the toolbar.
+  await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+  await flushPromises()
+  const find = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement
+  expect(wrapper.find('[data-testid="full-rescan-button"]').exists()).toBe(false)
+  if (entry === 'scan-button')
+    await wrapper.get('[data-testid="scan-button"]').trigger('click')
+  else
+    find(entry).click()
+  await flushPromises()
   expect(scanLibrary).toHaveBeenCalledWith('lib-1', expect.any(AbortSignal), undefined, mode)
   expect(wrapper.get('[data-testid="scan-button"]').attributes('disabled')).toBeDefined()
-  expect(wrapper.get('[data-testid="full-rescan-button"]').attributes('disabled')).toBeDefined()
+  expect(find('full-rescan-button').disabled).toBe(true)
   finish()
   await flushPromises()
 })
@@ -428,7 +446,7 @@ describe('workbench overview', () => {
       })
       await wrapper.get('[data-testid="dir-search"]').setValue('rj01000003')
       expect(wrapper.get('[data-testid="dir-list"]').text()).toContain('共 1 个文件夹')
-      expect(wrapper.text()).toContain('文件夹（1 / 3）')
+      expect(wrapper.get('[data-testid="dir-list-spacer"]').attributes('style')).toContain('height: 56px')
     })
   })
 
@@ -759,15 +777,13 @@ describe('intake lenses, attention table and control cabin', () => {
     expect(router.currentRoute.value.query.intake_page).toBeUndefined()
   })
 
-  it('toggles intake switches and edits library properties from the control cabin drawer', async () => {
+  it('toggles intake switches in the control cabin drawer and leaves library properties to the edit dialog', async () => {
     const updateLibrary = vi.fn().mockImplementation(async (_id: string, input: Record<string, unknown>) => ({
       ...library,
       ...input,
     }))
-    const putPreferences = vi.fn(async input => ({ track_formats: [], ...input }))
     const { wrapper } = await mountOverview({
       updateLibrary,
-      putPreferences,
       getIntakeLedger: vi.fn().mockResolvedValue({
         pending: 3,
         attention: 0,
@@ -783,13 +799,10 @@ describe('intake lenses, attention table and control cabin', () => {
     await flushPromises()
     expect(updateLibrary).toHaveBeenCalledWith('lib-1', { intake_metadata_refresh: true })
 
-    ;(document.body.querySelector('[data-testid="cabin-library-ssd"]') as HTMLInputElement).click()
+    expect(document.body.querySelector('[data-testid="cabin-library-ssd"]')).toBeNull()
+    ;(document.body.querySelector('[data-testid="cabin-edit-library"]') as HTMLButtonElement).click()
     await flushPromises()
-    expect(updateLibrary).toHaveBeenCalledWith('lib-1', { storage_class: 'ssd' })
-
-    ;(document.body.querySelector('[data-testid="cabin-library-default"]') as HTMLInputElement).click()
-    await flushPromises()
-    expect(putPreferences).toHaveBeenCalledWith({ default_library_id: 'lib-1' })
+    expect(document.body.querySelector('[data-testid="library-ssd"]')).not.toBeNull()
   })
 
   it('locks intake switches in the cabin before the first successful scan', async () => {
@@ -805,5 +818,211 @@ describe('intake lenses, attention table and control cabin', () => {
     expect(document.body.querySelector('[data-testid="intake-locked-note"]')?.textContent).toContain('从未扫描')
     expect((document.body.querySelector('[data-testid="cabin-intake-metadata"]') as HTMLInputElement).disabled).toBe(true)
     expect((document.body.querySelector('[data-testid="cabin-intake-rename"]') as HTMLInputElement).disabled).toBe(true)
+  })
+  it.each([
+    [
+      'needs a scan first',
+      { last_scan_status: '' },
+      null,
+      '需先扫描',
+    ],
+    ['both switches off', {}, null, '未开启'],
+    [
+      'a switch on',
+      { intake_rename: true },
+      null,
+      '已开启',
+    ],
+    [
+      'a run in progress',
+      { intake_rename: true },
+      'running',
+      '运行中',
+    ],
+  ] as const)('shows the real pipeline state: %s', async (_name, patch, result, text) => {
+    const run = result && {
+      result,
+      reason_code: null,
+      workset_id: 'ws-1',
+      step: 'rename',
+      phase: 'planning',
+      done: 0,
+      total: 1,
+      passed: 0,
+      attention: 0,
+      deferred: 0,
+      started_at: '2026-02-01T00:00:00Z',
+      finished_at: null,
+    }
+    const { wrapper } = await mountOverview({
+      listLibraries: vi.fn().mockResolvedValue([
+        {
+          ...library,
+          ...patch,
+        },
+      ]),
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: run || null,
+      }),
+    })
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="pipeline-status"]')?.textContent).toBe(text)
+  })
+
+  it('names the pipeline 识别, 重命名, 转换 and spells each switch out as 开/关', async () => {
+    const { wrapper } = await mountOverview({
+      listLibraries: vi.fn().mockResolvedValue([
+        { ...library, intake_rename: true, last_scan_at: '2026-12-11T05:09:00Z' },
+      ]),
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: {
+          result: 'succeeded',
+          reason_code: null,
+          workset_id: 'ws-1',
+          step: 'rename',
+          phase: null,
+          done: 1,
+          total: 1,
+          passed: 2,
+          attention: 0,
+          deferred: 0,
+          started_at: '2026-12-11T05:09:00Z',
+          finished_at: '2026-12-11T05:09:30Z',
+        },
+      }),
+    })
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    const cabin = document.body.querySelector('[data-testid="library-control-cabin"]') as HTMLElement
+    expect(cabin.classList.contains('p-4')).toBe(false)
+    expect(cabin.textContent).toContain('上次扫描')
+    expect(cabin.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
+    expect(cabin.textContent).toContain('目录')
+    expect(cabin.textContent).toContain('上次通过')
+    expect(cabin.textContent).toContain('AUTOMATION')
+    expect(cabin.querySelector('[data-testid="intake-last-run"]')).toBeNull()
+    const labels = [
+      ...cabin.querySelectorAll('label.switch'),
+    ].map(row => row.textContent?.replace(/\s+/g, ''))
+    expect(labels.slice(0, 2)).toEqual(['识别关', '重命名开'])
+    expect(cabin.textContent).toMatch(/识别[\s\S]*重命名[\s\S]*转换\s*后续/)
+    for (const old of [
+      'ON SCAN',
+      'ARMED',
+      'ATTN',
+      'PEND',
+      '刮削',
+      '目录重命名',
+      '音频转换',
+    ])
+      expect(cabin.textContent).not.toContain(old)
+    const input = cabin.querySelector('[data-testid="cabin-intake-rename"]') as HTMLInputElement
+    expect(input.getAttribute('role')).toBe('switch')
+    expect(input.closest('label')?.classList.contains('min-h-11')).toBe(true)
+  })
+
+  it('hides the ignore-all buttons when there is nothing to ignore', async () => {
+    const { wrapper } = await mountOverview({
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: null,
+      }),
+    })
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="intake-ignore-pending"]')).toBeNull()
+    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    expect(wrapper.find('[data-testid="intake-ignore-attention"]').exists()).toBe(false)
+  })
+
+  it('shows one sentence and one action for an empty 入库需注意 lens, without search or table header', async () => {
+    const { wrapper } = await mountOverview({
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: null,
+      }),
+    })
+    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    expect(wrapper.get('[data-testid="intake-no-attention"]').text()).toContain('没有需要注意的文件夹')
+    expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('停下步骤与原因')
+    expect(wrapper.text()).not.toContain('台账')
+    await wrapper.get('[data-testid="intake-show-all"]').trigger('click')
+    expect(wrapper.find('[data-testid="dir-list"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(true)
+  })
+
+  it('sends an empty 当前工作集 lens back to the folder list to pick folders', async () => {
+    const { wrapper } = await mountOverview()
+    await wrapper.get('[data-testid="lens-batch"]').trigger('click')
+    expect(wrapper.get('[data-testid="empty-batch"]').text()).toContain('当前工作集还没有文件夹')
+    expect(wrapper.find('[data-testid="batch-lens-bar"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('批次')
+    await wrapper.get('[data-testid="empty-batch-pick"]').trigger('click')
+    expect(wrapper.find('[data-testid="dir-list"]').exists()).toBe(true)
+  })
+
+  it('names the workset tasks in pipeline order on the 当前工作集 lens', async () => {
+    const { wrapper } = await mountOverview({
+      getCurrentRecord: vi.fn().mockResolvedValue({ workset: record }),
+    })
+    await wrapper.get('[data-testid="lens-batch"]').trigger('click')
+    expect(wrapper.get('[data-testid="batch-lens-bar"]').findAll('a').map(link => link.text()))
+      .toEqual(['识别', '重命名', '转换'])
+  })
+
+  it('keeps the library path out of the breadcrumb, and the search input at the phone input size', async () => {
+    const { wrapper } = await mountOverview()
+    // The path is shown by the cabin only; no tier repeats it in its header.
+    expect(wrapper.text()).not.toContain('/music')
+    expect(wrapper.get('[data-testid="dir-search"]').classes()).toContain('text-[length:var(--input-font)]!')
+  })
+
+  it('edits and deletes the library through the shared dialog, not an inline form', async () => {
+    const updateLibrary = vi.fn().mockImplementation(async (_id: string, input: Record<string, unknown>) => ({
+      ...library,
+      ...input,
+    }))
+    const deleteLibrary = vi.fn().mockResolvedValue(undefined)
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    const { wrapper, router } = await mountOverview({ updateLibrary, deleteLibrary })
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="cabin-library-name"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="cabin-delete-library"]')).toBeNull()
+
+    ;(document.body.querySelector('[data-testid="cabin-edit-library"]') as HTMLElement).click()
+    await flushPromises()
+    const name = document.body.querySelector('#library-name') as HTMLInputElement
+    expect(name.value).toBe('Archive')
+    name.value = 'Renamed'
+    name.dispatchEvent(new Event('input'))
+    ;(name.closest('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenCalledWith('lib-1', { name: 'Renamed', storage_class: 'hdd' })
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    ;(document.body.querySelector('[data-testid="cabin-edit-library"]') as HTMLElement).click()
+    await flushPromises()
+    const remove = [
+      ...document.body.querySelectorAll('button'),
+    ].find(button => button.textContent?.includes('删除媒体库')) as HTMLElement
+    remove.click()
+    await flushPromises()
+    expect(deleteLibrary).toHaveBeenCalledWith('lib-1')
+    expect(router.currentRoute.value.name).toBe('worksets')
   })
 })

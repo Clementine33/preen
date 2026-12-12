@@ -259,7 +259,7 @@ describe('executionDetailPage', () => {
     // the light revision even though the panel itself does not need it.
     expect(api.getRevision).toHaveBeenCalled()
     expect(wrapper.get('[data-testid="execution-panel"]').text()).toContain('执行中')
-    expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('组件 1/2')
+    expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('组件1/2')
 
     await wrapper.get('[data-testid="execution-cancel"]').trigger('click')
     await flushPromises()
@@ -384,7 +384,7 @@ describe('executionDetailPage', () => {
     const wrapper = await mountPage(api)
 
     expect(wrapper.get('[data-testid="execution-empty"]').text()).toContain('没有执行记录')
-    expect(wrapper.find('[data-testid="execution-panel"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="execution-status"]').exists()).toBe(false)
   })
 })
 

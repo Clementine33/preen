@@ -60,11 +60,26 @@ const shell = defineComponent({
       contextBackTo: '/worksets',
       contextBackLabel: '工作集列表',
     }, {
-      'nav': () =>
-        h('div', { 'data-testid': 'nav-content' }, [
-          h('a', { href: '/' }, 'current page'),
-          h('button', { 'type': 'button', 'data-testid': 'fold-action' }, 'fold'),
-        ]),
+      'nav': (slotProps?: { compact?: boolean, canCollapse?: boolean, toggleCompact?: () => void }) =>
+        h(
+          'div',
+          {
+            'data-testid': 'nav-content',
+            'data-compact': String(Boolean(slotProps?.compact)),
+          },
+          [
+            h('a', { href: '/' }, 'current page'),
+            h('button', { 'type': 'button', 'data-testid': 'fold-action' }, 'fold'),
+            slotProps?.canCollapse
+              ? h('button', {
+                  'type': 'button',
+                  'data-testid': 'nav-collapse-btn',
+                  'aria-expanded': String(!slotProps.compact),
+                  'onClick': () => slotProps.toggleCompact?.(),
+                }, slotProps.compact ? '展开导航' : '收起导航')
+              : null,
+          ],
+        ),
       'main': () => h('div', { 'data-testid': 'main-content' }, 'list'),
       'detail': () => h('div', { 'data-testid': 'inline-detail' }, 'detail'),
       'detail-modal': () => h('div', { 'data-testid': 'modal-detail' }, 'detail'),
@@ -90,6 +105,8 @@ enableAutoUnmount(afterEach)
 afterEach(() => {
   vi.restoreAllMocks()
   StubResizeObserver.instances = []
+  localStorage.removeItem('preen.workbench-nav-compact')
+  localStorage.removeItem('preen.workbench-nav-compact-mid')
 })
 
 async function mountAt(width: number) {
@@ -118,37 +135,50 @@ describe('workbench container tiers', () => {
     elementWidth.mockRestore()
   })
 
-  it('switches to the modal sheet and hides the inline sidebar on a mid container', async () => {
+  it('switches to the modal sheet and starts in the compact icon rail on a mid container', async () => {
     const { wrapper, elementWidth } = await mountAt(800)
     expect(wrapper.find('[data-testid="inline-detail"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="modal-detail"]').exists()).toBe(true)
-    expect((wrapper.find('[data-testid="workbench-nav"]').element as HTMLElement).style.display).toBe('none')
+    expect(wrapper.find('[data-testid="workbench-nav"]').classes()).toContain('w-[48px]')
+    expect(wrapper.get('[data-testid="nav-content"]').attributes('data-compact')).toBe('true')
     elementWidth.mockRestore()
   })
 
-  it('collapses the whole sidebar on demand and brings the labelled list back', async () => {
+  it('toggles between the 200px sidebar and 48px compact rail from inside the nav', async () => {
     const { wrapper, elementWidth } = await mountAt(1280)
-    // v-show is the mechanism, so the assertion reads the inline display: after
-    // a dynamic change jsdom's getComputedStyle keeps the pre-toggle value and
-    // would report the hidden sidebar as visible.
-    const navDisplay = () =>
-      (wrapper.find('[data-testid="workbench-nav"]').element as HTMLElement).style.display
-    const toggle = () => wrapper.get('[data-testid="workbench-nav-toggle"]')
-    expect(navDisplay()).not.toBe('none')
+    const nav = () => wrapper.find('[data-testid="workbench-nav"]')
+    const toggle = () => wrapper.get('[data-testid="nav-collapse-btn"]')
+    expect(wrapper.find('[data-testid="workbench-nav-toggle"]').exists()).toBe(false)
+    expect(nav().classes()).toContain('w-[200px]')
 
     await toggle().trigger('click')
 
-    // No icon-only rail survives a collapse: the whole sidebar is
-    // hidden and the toggle is the way back.
-    expect(navDisplay()).toBe('none')
+    expect(nav().classes()).toContain('w-[48px]')
     expect(toggle().attributes('aria-expanded')).toBe('false')
-    expect(toggle().attributes('aria-label')).toBe('展开导航')
+    expect(wrapper.get('[data-testid="nav-content"]').attributes('data-compact')).toBe('true')
 
     await toggle().trigger('click')
 
-    expect(navDisplay()).not.toBe('none')
-    expect(wrapper.get('[data-testid="workbench-nav"] [data-testid="nav-content"]').isVisible()).toBe(true)
+    expect(nav().classes()).toContain('w-[200px]')
+    expect(toggle().attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('[data-testid="nav-content"]').attributes('data-compact')).toBe('false')
     elementWidth.mockRestore()
+  })
+
+  it('remembers the collapsed sidebar state across route changes and reloads', async () => {
+    const first = await mountAt(1280)
+    await first.wrapper.get('[data-testid="nav-collapse-btn"]').trigger('click')
+    expect(first.wrapper.get('[data-testid="workbench-nav"]').classes()).toContain('w-[48px]')
+
+    // Navigating between workbench pages unmounts and remounts WorkbenchShell:
+    // the collapsed compact rail must stay collapsed instead of popping back open.
+    first.wrapper.unmount()
+    first.elementWidth.mockRestore()
+
+    const reloaded = await mountAt(1280)
+    expect(reloaded.wrapper.get('[data-testid="workbench-nav"]').classes()).toContain('w-[48px]')
+    expect(reloaded.wrapper.get('[data-testid="nav-content"]').attributes('data-compact')).toBe('true')
+    reloaded.elementWidth.mockRestore()
   })
 
   it('keeps the desktop breadcrumb on the wide and mid tiers', async () => {

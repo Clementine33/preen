@@ -11,7 +11,7 @@ import { useTaskResultNotice } from './use-task-toast'
 export interface SessionIdentity { worksetId: string, operation: OperationType, libraryId: string, libraryName: string }
 // Registry identities survive page mounts and remain consumed for this SPA.
 const registries = new WeakMap<QueryClient, Map<string, Map<string, SessionIdentity>>>()
-const labels = { conversion: '转换', rename: '重命名', metadata_refresh: '获取元数据' }
+const labels = { conversion: '转换', rename: '重命名', metadata_refresh: '识别' }
 const phases_ = { planning: '规划', execution: '执行', covers: '封面' }
 const routes = { conversion: 'conversion', rename: 'rename', metadata_refresh: 'metadata-refresh' }
 

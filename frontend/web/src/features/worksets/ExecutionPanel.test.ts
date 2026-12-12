@@ -1,4 +1,4 @@
-import type { ExecutionView, MemberSummary } from '@/lib/api/types'
+import type { ExecutionView, MemberSummary, Operation } from '@/lib/api/types'
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import ExecutionPanel from './ExecutionPanel.vue'
@@ -91,6 +91,7 @@ describe('executionPanel', () => {
     expect(wrapper.get('[data-testid="execution-count-succeeded"]').text()).toBe('7')
     expect(wrapper.get('[data-testid="execution-count-failed"]').text()).toBe('1')
     expect(wrapper.get('[data-testid="execution-count-pending"]').text()).toBe('3')
+    expect(wrapper.find('[data-testid="execution-count-canceled"]').exists()).toBe(false)
     const items = wrapper.findAll('[data-testid="execution-attention-item"]')
     expect(items).toHaveLength(2)
     expect(items[0]!.get('[data-testid="execution-member-name"]').text()).toBe('专辑 A')
@@ -212,8 +213,32 @@ describe('executionPanel', () => {
     })
 
     expect(wrapper.get('[data-testid="execution-status"]').text()).toBe('执行中')
-    expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('组件 1/2')
-    expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('操作 1/3')
+    expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('组件1/2')
+    expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('操作1/3')
     expect(wrapper.text()).not.toContain('albumB')
+  })
+
+  it('heads the page with the operation state, plan facts and the stale notice', () => {
+    const wrapper = mount(ExecutionPanel, {
+      props: {
+        view: null,
+        operation: { planning_state: 'needs_planning', version: 3 } as Operation,
+        counts: {
+          members: 5,
+          changed: 2,
+          unmet_targets: 0,
+          blocked: 1,
+          unchanged: 2,
+        },
+        validationState: 'stale',
+      },
+    })
+    expect(wrapper.get('[data-testid="operation-state"]').text()).toBe('需重新规划')
+    expect(wrapper.get('[data-testid="operation-cabin"]').text()).toContain('v3')
+    const cells = wrapper.get('[data-testid="operation-counts"]').findAll(':scope > div')
+    expect(cells.map(c => c.text())).toEqual(['有变化2', '阻塞1', '无变化2'])
+    expect(cells[1]!.find('.plate-value').classes()).toContain('font-semibold')
+    expect(wrapper.get('[data-testid="validation-warning"]').text()).toContain('输入已变化')
+    expect(wrapper.get('[data-testid="execution-empty"]').text()).toContain('没有执行记录')
   })
 })

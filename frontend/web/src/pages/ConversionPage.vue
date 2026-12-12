@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet } from '@/components/ui/modal'
 import { useOperationContext } from '@/composables/use-operation-context'
 import { useToast } from '@/composables/use-toast'
+import { EXECUTION_STATUS } from '@/features/worksets/execution-labels'
 import MemberList from '@/features/worksets/MemberList.vue'
 import OperationHeader from '@/features/worksets/OperationHeader.vue'
 import {
@@ -22,6 +23,7 @@ import WorkbenchNav from '@/features/worksets/WorkbenchNav.vue'
 import { useApiClient } from '@/lib/api/client'
 import { shorterIdSelection } from '@/lib/api/id-selection'
 import { newIdempotencyKey } from '@/lib/utils'
+import ExecutionDetailPage from '@/pages/ExecutionDetailPage.vue'
 import { currentRecordQueryOptions } from '@/queries/worksets'
 import { useWorksetEditorStore } from '@/stores/workset-editor'
 import { useWorksetUiStore } from '@/stores/workset-ui'
@@ -150,6 +152,18 @@ async function closeDetail() {
   await nextTick()
 }
 
+async function toggleSettings() {
+  if (settingsOpen.value) {
+    await closeDetail()
+    return
+  }
+  await router.push({
+    name: 'conversion-settings',
+    params: { libraryId: libraryId.value },
+    query: listQuery.value,
+  })
+}
+
 /** Continuing a pending edit: the carrier its session targets. */
 function continueEditing() {
   const target = editor.session?.target
@@ -236,14 +250,6 @@ const GENERATE_CODES: Record<string, string> = {
   DRAFT_NOT_FOUND: '草稿不存在，请重新加载',
 }
 
-const EXECUTION_STATES: Record<string, string> = {
-  queued: '排队中',
-  running: '执行中',
-  succeeded: '已完成',
-  failed: '失败',
-  canceled: '已取消',
-  interrupted: '已中断',
-}
 /** Why the execution entry is unavailable, in the user's words. */
 const EXECUTE_REASONS: Record<string, string> = {
   NOT_CURRENT_REVISION: '该版本已不是当前版本，请刷新后重试',
@@ -276,7 +282,7 @@ function executionBlocked(selected = false): string | null {
     ? op.latest_execution
     : null
   if (ran)
-    return `该版本已执行（${EXECUTION_STATES[ran.status] ?? ran.status}），需重新生成新版本`
+    return `该版本已执行（${EXECUTION_STATUS[ran.status]?.label ?? ran.status}），需重新生成新版本`
   if (op.planning_state === 'orphaned')
     return '媒体库已删除：该记录只读'
   if (op.active_generation || op.planning_state === 'planning')
@@ -425,7 +431,7 @@ const parentLink = computed(() => {
   if (filesOpen.value || detailOpen.value) {
     return { to: listRoute.value, label: '转换' }
   }
-  return { to: overviewRoute.value, label: '概览与成员' }
+  return { to: overviewRoute.value, label: '概览' }
 })
 </script>
 
@@ -467,8 +473,14 @@ const parentLink = computed(() => {
       </nav>
     </template>
 
-    <template #nav>
-      <WorkbenchNav :library-id="libraryId" />
+    <template #nav="{ compact, canCollapse, toggleCompact }">
+      <WorkbenchNav
+        :library-id="libraryId"
+        :library-name="record?.library?.name"
+        :compact="compact"
+        :can-collapse="canCollapse"
+        @toggle-compact="toggleCompact"
+      />
     </template>
 
     <template #main="{ tier }">
@@ -484,9 +496,14 @@ const parentLink = computed(() => {
           <p class="mt-1 text-xs leading-5 text-[var(--text-muted)]">
             回到概览，勾选文件夹后点击“设为工作集批次”，各 Task 共用这批文件夹。
           </p>
-          <Button class="mt-3" size="sm" data-testid="goto-overview" @click="gotoOverview">
-            返回概览
-          </Button>
+          <div class="mt-3 flex items-center justify-center gap-2">
+            <Button size="sm" data-testid="goto-overview" @click="gotoOverview">
+              返回概览
+            </Button>
+            <Button variant="outline" size="sm" data-testid="open-conversion-settings" @click="toggleSettings">
+              全局设置
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -504,19 +521,18 @@ const parentLink = computed(() => {
               :title="record?.title ?? '转换记录'"
               :library-name="record?.library?.name ?? null"
               :operation="operation"
-              :counts="counts"
-              :validation-state="operation?.current_revision?.validation_state ?? null"
               :revision-label="null"
               :generating="generation.store.status === 'streaming'"
               :can-generate="canGenerate"
               :execute-blocked="executeBlocked"
-              :show-execution="Boolean(executionView)"
               :canceling="execution.store.canceling"
               :busy="busy"
+              :settings-open="settingsOpen"
               @generate="onGenerate()"
               @cancel="operation?.active_generation && generation.cancel(worksetId!, 'conversion', operation.active_generation.generation_id)"
               @execute="startExecution()"
               @open-execution="openExecution()"
+              @open-settings="toggleSettings()"
               @cancel-execution="cancelExecution()"
               @restore-current="undefined"
             />
@@ -637,11 +653,10 @@ const parentLink = computed(() => {
       </div>
     </template>
 
+    <!-- With no folder open, the detail column shows the status page. -->
     <template #detail>
       <RouterView v-if="!filesOpen" />
-      <p v-if="!detailOpen && !filesOpen" class="p-3 text-xs text-[var(--text-muted)]">
-        选择列表中的文件夹查看其冻结设置与计划结论。
-      </p>
+      <ExecutionDetailPage v-if="!detailOpen && !filesOpen && record" />
     </template>
 
     <template #detail-modal>

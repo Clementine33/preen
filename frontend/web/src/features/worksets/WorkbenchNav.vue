@@ -1,115 +1,295 @@
 <script setup lang="ts">
-import type { WorkbenchNavId } from './workbench-nav'
-import { ChevronDown, ChevronRight } from '@lucide/vue'
-import { computed, watch } from 'vue'
-import { RouterLink, useRoute } from 'vue-router'
-import { useWorkbenchNavStore } from '@/stores/workbench-nav'
+import type { QueryClient } from '@tanstack/vue-query'
+import type { Library } from '@/lib/api/types'
+import {
+  ArrowLeft,
+  ChevronsUpDown,
+  Folder,
+  PanelLeftClose,
+  PanelLeftOpen,
+  SquareLibrary,
+} from '@lucide/vue'
+import { VUE_QUERY_CLIENT } from '@tanstack/vue-query'
+import { computed, inject, onScopeDispose, shallowRef } from 'vue'
+import { RouterLink, useRoute, useRouter } from 'vue-router'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { queryKeys } from '@/queries/query-keys'
 import { useWorksetEditorStore } from '@/stores/workset-editor'
-import { workbenchNav, workbenchNavPosition } from './workbench-nav'
+import { workbenchNav, workbenchNavPosition, workbenchSectionRoute } from './workbench-nav'
 
 /**
- * The workbench's contextual navigation.
+ * The workbench's contextual navigation (Hairline + 48px compact rail).
  *
- * One list, two carriers: the inline sidebar and the narrow drawer render this
- * same component, always with labels — the sidebar is either shown in full or
- * hidden as a whole, so there is no icon-only mode to style here.
- * 转换's label is a link (it navigates) and the arrow beside it is a separate
- * button that only folds the group — two adjacent controls, never a link
- * wrapping a button.
+ * One list, two carriers: desktop renders either the full 200px labelled sidebar or
+ * the collapsed 48px rail (Folder icon for overview + mechanical 01/02/03 steps);
+ * narrow mobile screens render the full labelled list inside the modal drawer.
  */
-const props = defineProps<{
-  libraryId: string
+const props = withDefaults(
+  defineProps<{
+    libraryId: string
+    libraryName?: string
+    compact?: boolean
+    canCollapse?: boolean
+  }>(),
+  {
+    libraryName: '',
+    compact: false,
+    canCollapse: false,
+  },
+)
+
+const emit = defineEmits<{
+  toggleCompact: []
 }>()
 
 const route = useRoute()
+const router = useRouter()
 const editor = useWorksetEditorStore()
-const nav = useWorkbenchNavStore()
+
 const items = computed(() => workbenchNav(props.libraryId))
+const overviewItem = computed(() => items.value.find(item => item.id === 'overview'))
+const pipelineItems = computed(() => items.value.filter(item => item.id !== 'overview'))
 const position = computed(() => workbenchNavPosition(route.name))
 
-// Entering 转换全局设置 unfolds its group, by direct load or by navigation
-// . The watch is on the route name, never on query data, so a collapse
-// the user made afterwards is not undone by an unrelated refetch.
-watch(
-  () => position.value?.current,
-  (current) => {
-    if (current === 'conversion-settings')
-      nav.setGroupCollapsed('conversion', false)
-  },
-  { immediate: true },
+// Read already-fetched library list cache for the switcher without issuing
+// requests or subscribing to unrelated query caches.
+const queryClient = inject(VUE_QUERY_CLIENT, null) as QueryClient | null
+const librariesData = shallowRef<Library[] | undefined>(
+  queryClient?.getQueryData<Library[]>(queryKeys.libraries.list()),
+)
+if (queryClient) {
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    const key = event.query.queryKey
+    if (key[0] === 'libraries' && key[1] === 'list')
+      librariesData.value = queryClient.getQueryData<Library[]>(queryKeys.libraries.list())
+  })
+  onScopeDispose(unsubscribe)
+}
+
+const libraries = computed(() => librariesData.value ?? [])
+const activeLibrary = computed(() =>
+  libraries.value.find(library => library.id === props.libraryId) ?? null,
+)
+const resolvedLibraryName = computed(() =>
+  activeLibrary.value?.name || props.libraryName || '工作集',
 )
 
-function rowClass(current: boolean, parent: boolean, child = false): string {
+function rowClass(isCurrent: boolean): string {
   return [
-    'flex items-center gap-2 px-2 text-sm focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
-    child ? 'pl-4' : 'min-w-0 flex-1',
-    // Touch devices get the 44px minimum at any width — the tablet tiers are
-    // touch too, so this is a pointer query, not a width one.
+    'flex w-full items-center gap-2.5 px-3 text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
     'h-8 pointer-coarse:min-h-11',
-    current
+    isCurrent
       ? 'bg-primary font-medium text-primary-foreground'
-      : parent ? 'bg-sidebar-accent/60' : 'hover:bg-sidebar-accent',
+      : 'text-foreground hover:bg-sidebar-accent',
   ].join(' ')
 }
 
-function isCollapsed(id: WorkbenchNavId): boolean {
-  return nav.isGroupCollapsed(id)
+function switchLibrary(nextLibraryId: string): void {
+  if (!nextLibraryId || nextLibraryId === props.libraryId)
+    return
+  void router.push(workbenchSectionRoute(position.value?.current, nextLibraryId))
 }
 </script>
 
 <template>
-  <ul class="p-2">
-    <li v-for="item in items" :key="item.id">
-      <div class="flex items-stretch gap-0.5">
+  <div class="flex h-full min-h-0 flex-col">
+    <!-- Aligned 40px top bar: hosts library switcher + merged collapse toggle -->
+    <div
+      class="flex h-10 shrink-0 items-center border-b border-[var(--wire-fine)]"
+      :class="compact ? 'justify-center px-1' : 'gap-1 px-2'"
+    >
+      <template v-if="!compact">
+        <DropdownMenu v-if="libraries.length > 0">
+          <DropdownMenuTrigger as-child>
+            <button
+              type="button"
+              class="flex h-8 min-w-0 flex-1 items-center justify-between gap-2 px-2 text-sm font-medium text-foreground transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              data-testid="workbench-library-switcher"
+            >
+              <span class="min-w-0 truncate">{{ resolvedLibraryName }}</span>
+              <ChevronsUpDown class="size-3.5 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="bottom" align="start" :side-offset="4" class="w-48 p-1">
+            <p class="px-2 py-1 text-xs text-[var(--text-muted)]">切换媒体库</p>
+            <DropdownMenuRadioGroup
+              :model-value="libraryId"
+              @update:model-value="v => switchLibrary(String(v))"
+            >
+              <DropdownMenuRadioItem
+                v-for="lib in libraries"
+                :key="lib.id"
+                :value="lib.id"
+                class="cursor-pointer text-xs"
+              >
+                <span class="min-w-0 flex-1 truncate">{{ lib.name }}</span>
+              </DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <span v-else class="min-w-0 flex-1 truncate px-2 text-sm font-medium text-foreground">
+          {{ resolvedLibraryName }}
+        </span>
+      </template>
+
+      <button
+        v-if="canCollapse"
+        type="button"
+        :aria-expanded="!compact"
+        aria-controls="workbench-nav"
+        :aria-label="compact ? '展开导航' : '收起导航'"
+        :title="compact ? '展开导航' : '收起导航'"
+        class="grid size-7 shrink-0 place-items-center text-[var(--text-secondary)] transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        data-testid="workbench-nav-collapse"
+        @click="emit('toggleCompact')"
+      >
+        <PanelLeftOpen v-if="compact" class="size-4" aria-hidden="true" />
+        <PanelLeftClose v-else class="size-4" aria-hidden="true" />
+      </button>
+    </div>
+
+    <!-- Compact 48px rail: Folder for overview, crisp 01/02/03 numerals for pipeline -->
+    <div v-if="compact" class="flex min-h-0 flex-1 flex-col items-center gap-1 overflow-y-auto py-2.5">
+      <DropdownMenu v-if="libraries.length > 0">
+        <DropdownMenuTrigger as-child>
+          <button
+            type="button"
+            :title="`切换媒体库（当前：${resolvedLibraryName}）`"
+            :aria-label="`切换媒体库（当前：${resolvedLibraryName}）`"
+            class="grid size-9 shrink-0 place-items-center text-foreground transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            data-testid="workbench-library-switcher"
+          >
+            <SquareLibrary class="size-4" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" :side-offset="6" class="w-48 p-1">
+          <p class="px-2 py-1 text-xs text-[var(--text-muted)]">切换媒体库</p>
+          <DropdownMenuRadioGroup
+            :model-value="libraryId"
+            @update:model-value="v => switchLibrary(String(v))"
+          >
+            <DropdownMenuRadioItem
+              v-for="lib in libraries"
+              :key="lib.id"
+              :value="lib.id"
+              class="cursor-pointer text-xs"
+            >
+              <span class="min-w-0 flex-1 truncate">{{ lib.name }}</span>
+            </DropdownMenuRadioItem>
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <div v-if="libraries.length > 0" class="my-1 w-6 border-t border-[var(--wire-fine)]" />
+
+      <RouterLink
+        v-if="overviewItem"
+        :to="overviewItem.to"
+        :title="overviewItem.label"
+        :aria-label="overviewItem.label"
+        :aria-current="position?.current === 'overview' ? 'page' : undefined"
+        class="grid size-9 shrink-0 place-items-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        :class="position?.current === 'overview' ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-sidebar-accent'"
+        data-testid="nav-overview"
+      >
+        <Folder class="size-4" aria-hidden="true" />
+      </RouterLink>
+
+      <div class="my-1.5 w-6 border-t border-[var(--wire-fine)]" />
+
+      <RouterLink
+        v-for="item in pipelineItems"
+        :key="item.id"
+        :to="item.to"
+        :title="item.label"
+        :aria-label="item.label"
+        :aria-current="position?.current === item.id ? 'page' : undefined"
+        class="relative grid size-9 shrink-0 place-items-center font-mono text-xs font-medium tabular-nums transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        :class="position?.current === item.id ? 'bg-primary text-primary-foreground' : 'text-foreground hover:bg-sidebar-accent'"
+        :data-testid="`nav-${item.id}`"
+      >
+        <span>{{ item.code }}</span>
+        <span
+          v-if="item.id === 'conversion' && editor.isDirty"
+          class="absolute top-1.5 right-1.5 size-1.5 bg-[var(--warning-ink)]"
+          :class="position?.current === item.id && 'outline outline-1 outline-[var(--invert-fg)]'"
+          title="有未应用的修改"
+          data-testid="nav-dirty"
+        />
+      </RouterLink>
+
+      <div class="mt-auto border-t border-[var(--wire-fine)] pt-2">
         <RouterLink
-          :to="item.to"
-          :aria-current="position?.current === item.id ? 'page' : undefined"
-          :class="rowClass(position?.current === item.id, position?.parent === item.id)"
-          :data-testid="`nav-${item.id}`"
+          to="/worksets"
+          title="全部工作集"
+          aria-label="全部工作集"
+          class="grid size-9 shrink-0 place-items-center text-[var(--text-secondary)] transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          data-testid="nav-all-worksets"
         >
-          <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
-          <!-- An unapplied edit is never hidden behind the section switch. -->
-          <span
-            v-if="item.id === 'conversion' && editor.isDirty"
-            class="size-1.5 shrink-0 bg-[var(--warning-ink)]" :class="[position?.current === item.id && 'outline outline-1 outline-[var(--invert-fg)]']"
-            title="有未应用的修改"
-            data-testid="nav-dirty"
-          />
+          <ArrowLeft class="size-4" aria-hidden="true" />
         </RouterLink>
-        <!-- The fold control is its own button: activating 转换 navigates, the
-             arrow only folds. No empty arrow when there is nothing below. -->
-        <button
-          v-if="(item.children?.length ?? 0) > 0"
-          type="button"
-          :aria-expanded="!isCollapsed(item.id)"
-          :aria-controls="`nav-children-${item.id}`"
-          :aria-label="`${isCollapsed(item.id) ? '展开' : '收起'}${item.label}`"
-          class="flex shrink-0 items-center justify-center text-[var(--text-muted)] hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none h-8 w-7 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-          :data-testid="`nav-group-${item.id}`"
-          @click="nav.setGroupCollapsed(item.id, !isCollapsed(item.id))"
+      </div>
+    </div>
+
+    <!-- Expanded 200px Hairline list -->
+    <div v-else class="flex min-h-0 flex-1 flex-col overflow-y-auto px-2 py-2.5">
+      <!-- A 48px band whose line meets the pages' 48px toolbar line. -->
+      <div class="-mx-2 -mt-2.5 mb-2.5 flex h-12 shrink-0 items-center border-b border-[var(--wire-fine)] px-2">
+        <RouterLink
+          v-if="overviewItem"
+          :to="overviewItem.to"
+          :aria-current="position?.current === 'overview' ? 'page' : undefined"
+          :class="rowClass(position?.current === 'overview')"
+          data-testid="nav-overview"
         >
-          <ChevronDown v-if="!isCollapsed(item.id)" class="size-4" />
-          <ChevronRight v-else class="size-4" />
-        </button>
+          <span class="min-w-0 flex-1 truncate">{{ overviewItem.label }}</span>
+        </RouterLink>
       </div>
 
-      <ul
-        v-if="(item.children?.length ?? 0) > 0"
-        v-show="!isCollapsed(item.id)"
-        :id="`nav-children-${item.id}`"
-        class="ml-4 border-l border-[var(--wire-mid)]"
-      >
-        <li v-for="child in item.children" :key="child.id">
+      <ul class="space-y-0.5">
+        <li v-for="item in pipelineItems" :key="item.id">
           <RouterLink
-            :to="child.to"
-            :aria-current="position?.current === child.id ? 'page' : undefined"
-            :class="rowClass(position?.current === child.id, false, true)"
-            :data-testid="`nav-${child.id}`"
+            :to="item.to"
+            :aria-current="position?.current === item.id ? 'page' : undefined"
+            :class="rowClass(position?.current === item.id)"
+            :data-testid="`nav-${item.id}`"
           >
-            {{ child.label }}
+            <span
+              v-if="item.code"
+              class="w-4 shrink-0 text-center font-mono text-2xs tabular-nums"
+              :class="position?.current === item.id ? 'text-[var(--invert-fg)]/80' : 'text-[var(--text-muted)]'"
+            >
+              {{ item.code }}
+            </span>
+            <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+            <!-- An unapplied edit is never hidden behind the section switch. -->
+            <span
+              v-if="item.id === 'conversion' && editor.isDirty"
+              class="size-1.5 shrink-0 bg-[var(--warning-ink)]"
+              :class="position?.current === item.id && 'outline outline-1 outline-[var(--invert-fg)]'"
+              title="有未应用的修改"
+              data-testid="nav-dirty"
+            />
           </RouterLink>
         </li>
       </ul>
-    </li>
-  </ul>
+
+      <div class="mt-auto border-t border-[var(--wire-fine)] pt-2">
+        <RouterLink
+          to="/worksets"
+          class="flex h-8 w-full items-center gap-2 px-3 text-xs text-[var(--text-secondary)] transition-colors hover:bg-sidebar-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
+          data-testid="nav-all-worksets"
+        >
+          <ArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>全部工作集</span>
+        </RouterLink>
+      </div>
+    </div>
+  </div>
 </template>

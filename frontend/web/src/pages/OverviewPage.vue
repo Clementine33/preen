@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TaskTarget } from '@/features/libraries/BatchPlanBar.vue'
-import type { IntakeLedgerItem, LibraryDir, ScanMode, SkippedFolder, SkippedReason } from '@/lib/api/types'
+import type { CreateLibraryInput, LibraryDir, ScanMode, SkippedFolder, SkippedReason, StorageClass } from '@/lib/api/types'
 import { AlertTriangle, RefreshCw, ScanLine, SlidersHorizontal, Square } from '@lucide/vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, watchEffect } from 'vue'
@@ -9,6 +9,7 @@ import WorkbenchShell from '@/components/layout/WorkbenchShell.vue'
 import { Button } from '@/components/ui/button'
 import Modal from '@/components/ui/modal/Modal.vue'
 import Sheet from '@/components/ui/modal/Sheet.vue'
+import { useLibraryEdit } from '@/composables/use-library-edit'
 import { useLibraryIntake } from '@/composables/use-library-intake'
 import { useLibraryScan } from '@/composables/use-library-scan'
 import { useToast } from '@/composables/use-toast'
@@ -16,6 +17,7 @@ import AttentionTable from '@/features/libraries/AttentionTable.vue'
 import BatchPlanBar from '@/features/libraries/BatchPlanBar.vue'
 import DirList from '@/features/libraries/DirList.vue'
 import LibraryControlCabin from '@/features/libraries/LibraryControlCabin.vue'
+import LibraryManager from '@/features/libraries/LibraryManager.vue'
 import ScanProgressBar from '@/features/libraries/ScanProgressBar.vue'
 import WorkbenchNav from '@/features/worksets/WorkbenchNav.vue'
 import { useApiClient } from '@/lib/api/client'
@@ -24,13 +26,7 @@ import { shorterIdSelection } from '@/lib/api/id-selection'
 import { CONVERSION } from '@/lib/api/types'
 import { newIdempotencyKey } from '@/lib/utils'
 import { healthQueryOptions } from '@/queries/health'
-import {
-  deleteLibraryMutationOptions,
-  dirsQueryOptions,
-  updateLibraryMutationOptions,
-  useLibraryList,
-} from '@/queries/libraries'
-import { useSetDefaultLibrary } from '@/queries/preferences'
+import { dirsQueryOptions, useLibraryList } from '@/queries/libraries'
 import { createCurrentRecordMutationOptions, currentRecordQueryOptions } from '@/queries/worksets'
 import { useLibraryUiStore } from '@/stores/library-ui'
 import { useMediaFactsStore } from '@/stores/media-facts'
@@ -60,7 +56,6 @@ const libraryId = computed(() => (route.params.libraryId as string) || '')
 const filesOpen = computed(() => route.name === 'overview-files')
 
 const { activeLibrary, defaultLibraryId } = useLibraryList()
-const setDefault = useSetDefaultLibrary()
 const isDefaultLibrary = computed(() => Boolean(activeLibrary.value && activeLibrary.value.id === defaultLibraryId.value))
 
 watch(
@@ -142,6 +137,13 @@ const SKIP_TEXT: Record<SkippedReason, string> = {
   ambiguous: '多个目录对应同一标识，已拒绝',
 }
 
+/** The tasks a workset opens, in pipeline order. */
+const WORKSET_TASKS = [
+  { name: 'metadata-refresh', label: '识别' },
+  { name: 'rename', label: '重命名' },
+  { name: 'conversion', label: '转换' },
+] as const
+
 // ---- search, order & lenses -------------------------------------------
 
 type DirSort = 'rjid' | 'added'
@@ -153,13 +155,6 @@ const search = ref('')
 const sort = ref<DirSort>('rjid')
 
 const batchDirPaths = computed(() => new Set((record.value?.members ?? []).map(member => member.rel_path)))
-
-const attentionByPath = computed(() => {
-  const map = new Map<string, IntakeLedgerItem>()
-  for (const item of intake.items.value)
-    map.set(item.rel_path, item)
-  return map
-})
 
 function byPath(a: LibraryDir, b: LibraryDir) {
   return a.rel_path < b.rel_path
@@ -203,6 +198,17 @@ const shownDirs = computed(() => {
     dir => dir.name.toLowerCase().includes(query) || dir.rel_path.toLowerCase().includes(query),
   )
 })
+
+/** An empty attention or workset lens has nothing to search or sort. */
+const lensEmpty = computed(() =>
+  (lens.value === 'attention' && intake.attention.value === 0)
+  || (lens.value === 'batch' && baseDirs.value.length === 0),
+)
+const lensTabs = computed<{ value: OverviewLens, label: string, count: number }[]>(() => [
+  { value: 'all', label: '全部目录', count: dirs.value.length },
+  { value: 'attention', label: '入库需注意', count: intake.attention.value },
+  { value: 'batch', label: '当前工作集', count: batchDirPaths.value.size },
+])
 const allShownSelected = computed(
   () => shownDirs.value.length > 0 && shownDirs.value.every(dir => ui.selectedDirSet.has(dir.rel_path)),
 )
@@ -296,75 +302,70 @@ async function runScan(mode?: ScanMode) {
 
 // ---- cabin property mutations -----------------------------------------
 
-const updatePropsMutation = useMutation(updateLibraryMutationOptions(api, queryClient))
-const deletePropsMutation = useMutation(deleteLibraryMutationOptions(api, queryClient))
-const savingProps = computed(() =>
-  updatePropsMutation.isPending.value || deletePropsMutation.isPending.value || setDefault.isPending.value,
-)
+// The same save/delete flow as the entry page; rename and delete live in the dialog.
+const libraryEdit = useLibraryEdit()
+const savingProps = libraryEdit.pending
 
-async function saveLibraryName(name: string) {
+/** The control cabin's state, shared by its wide-column and drawer mounts. */
+const cabinProps = computed(() => activeLibrary.value
+  ? {
+      library: activeLibrary.value,
+      dirCount: dirs.value.length,
+      mediaFactsLine: mediaFactsLine.value,
+      scanningThisLibrary: scanningThisLibrary.value,
+      scanActiveForThisLibrary: scan.libraryId === libraryId.value,
+      scanStatus: scan.status,
+      scanTerminal: scan.terminal,
+      filesScanned: scan.filesScanned,
+      dirsScanned: scan.dirsScanned,
+      scanErrorCode: scan.errorCode,
+      scanErrorMessage: scan.errorMessage,
+      pending: intake.pending.value,
+      attention: intake.attention.value,
+      lastRun: intake.lastRun.value,
+      running: intake.running.value,
+      canOpen: intake.canOpen.value,
+      canLoad: intake.canLoad.value,
+      currentPending: intake.currentPending.value,
+      ignorePending: intake.ignorePending.value,
+      switchUpdating: intake.switchUpdating.value,
+      intakeError: intake.query.isError.value,
+      savingProps: savingProps.value,
+    }
+  : null)
+const managerOpen = ref(false)
+
+function openManager() {
+  cabinOpen.value = false
+  libraryEdit.reset()
+  managerOpen.value = true
+}
+
+async function saveLibrary({ storage_class, is_default, name }: CreateLibraryInput & {
+  storage_class: StorageClass
+  is_default?: boolean
+}) {
   if (!activeLibrary.value)
     return
   try {
-    await updatePropsMutation.mutateAsync({
-      id: activeLibrary.value.id,
-      input: { name },
-    })
+    await libraryEdit.save(activeLibrary.value.id, { name, storage_class, is_default })
+    managerOpen.value = false
   }
-  catch (error) {
-    toast.error(error, '保存名称失败')
+  catch {
+    // The refusal shows inside the dialog, which stays open.
   }
 }
 
-async function toggleSsd() {
-  const lib = activeLibrary.value
-  if (!lib)
-    return
+async function removeLibrary(id: string) {
   try {
-    await updatePropsMutation.mutateAsync({
-      id: lib.id,
-      input: {
-        storage_class: lib.storage_class === 'ssd'
-          ? 'hdd'
-          : 'ssd',
-      },
-    })
-  }
-  catch (error) {
-    toast.error(error, '更新存储类型失败')
-  }
-}
-
-async function toggleDefault() {
-  const lib = activeLibrary.value
-  if (!lib)
-    return
-  try {
-    await setDefault.mutateAsync(isDefaultLibrary.value ? null : lib.id)
-  }
-  catch (error) {
-    toast.error(error, '更新默认媒体库失败')
-  }
-}
-
-async function removeLibrary() {
-  const lib = activeLibrary.value
-  if (!lib)
-    return
-  if (
-    !window.confirm(
-      '删除这个媒体库条目？它的设置、处理记录、计划和执行结果都会一并删除；磁盘上的音频文件与 Delete/ 回收目录不会被删除。',
-    )
-  ) {
-    return
-  }
-  try {
-    await deletePropsMutation.mutateAsync(lib.id)
+    if (!(await libraryEdit.remove(id)))
+      return
+    managerOpen.value = false
     cabinOpen.value = false
     await router.push({ name: 'worksets' })
   }
-  catch (error) {
-    toast.error(error, '删除媒体库失败')
+  catch {
+    // The refusal shows inside the dialog, which stays open.
   }
 }
 
@@ -388,8 +389,7 @@ function onSelectAll(value: boolean) {
 }
 
 /** The page in view, named as the navigation names it (ADR 0001; ADR 0003). */
-const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览与成员'))
-const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
+const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
 </script>
 
 <template>
@@ -399,7 +399,7 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
     :context-title="activeLibrary?.name ?? '…'"
     :context-page="pageTitle"
     :context-back-to="filesOpen ? { name: 'workbench-overview', params: { libraryId } } : { name: 'worksets' }"
-    :context-back-label="filesOpen ? '概览与成员' : '工作集列表'"
+    :context-back-label="filesOpen ? '概览' : '工作集列表'"
   >
     <template #header>
       <nav aria-label="面包屑" class="flex min-w-0 flex-1 items-center gap-1.5 text-xs" data-testid="overview-breadcrumb">
@@ -413,13 +413,6 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
         >
           {{ activeLibrary?.name ?? '…' }}
         </RouterLink>
-        <span
-          v-if="!filesOpen && libraryRoot"
-          class="ml-2 hidden truncate font-mono text-2xs tracking-[var(--track-data)] text-[var(--text-muted)] sm:inline"
-          :title="libraryRoot"
-        >
-          {{ libraryRoot }}
-        </span>
         <template v-if="filesOpen">
           <span aria-hidden="true" class="text-[var(--text-muted)]">/</span>
           <span class="px-1 font-medium text-[var(--text-secondary)]" aria-current="page">文件</span>
@@ -427,8 +420,14 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
       </nav>
     </template>
 
-    <template #nav>
-      <WorkbenchNav :library-id="libraryId" />
+    <template #nav="{ compact, canCollapse, toggleCompact }">
+      <WorkbenchNav
+        :library-id="libraryId"
+        :library-name="activeLibrary?.name"
+        :compact="compact"
+        :can-collapse="canCollapse"
+        @toggle-compact="toggleCompact"
+      />
     </template>
 
     <template #main="{ tier }">
@@ -442,81 +441,69 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
         </div>
 
         <section class="flex min-h-0 flex-1 flex-col" data-testid="overview">
-          <!-- Flush 3-Column Hard-Cut Lens Switcher -->
-          <div class="grid shrink-0 grid-cols-3 border-b border-[var(--wire-strong)] bg-card">
+          <!-- Lens tabs: the current one is marked by a thin bottom line, not a fill -->
+          <div class="grid h-10 shrink-0 grid-cols-3 border-b border-[var(--wire-fine)] bg-card" role="tablist">
             <button
+              v-for="item in lensTabs"
+              :key="item.value"
               type="button"
-              data-testid="lens-all"
-              class="flex h-10 items-center justify-between border-r border-[var(--wire-fine)] px-3 text-xs transition-colors rail:px-4"
-              :class="lens === 'all'
-                ? 'bg-[var(--invert-bg)] font-semibold text-[var(--invert-fg)]'
-                : 'text-[var(--text-secondary)] hover:bg-muted/60'"
-              @click="lens = 'all'"
+              role="tab"
+              :aria-selected="lens === item.value"
+              :data-testid="`lens-${item.value}`"
+              class="flex items-center justify-between border-b-2 px-3 text-xs transition-colors rail:px-4"
+              :class="lens === item.value
+                ? 'border-[var(--invert-bg)] font-medium text-foreground'
+                : 'border-transparent text-[var(--text-secondary)] hover:bg-muted/60'"
+              @click="lens = item.value"
             >
-              <span class="truncate">全部目录</span>
-              <span class="font-mono text-xs tabular-nums">{{ dirs.length }}</span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="lens-attention"
-              class="flex h-10 items-center justify-between border-r border-[var(--wire-fine)] px-3 text-xs transition-colors rail:px-4"
-              :class="lens === 'attention'
-                ? 'bg-[var(--invert-bg)] font-semibold text-[var(--invert-fg)]'
-                : 'text-[var(--text-secondary)] hover:bg-muted/60'"
-              @click="lens = 'attention'"
-            >
-              <span class="truncate">入库需注意</span>
+              <span class="truncate">{{ item.label }}</span>
               <span
                 class="font-mono text-xs tabular-nums"
-                :class="lens !== 'attention' && intake.attention.value > 0 ? 'font-bold text-[var(--warning-ink)]' : ''"
+                :class="item.value === 'attention' && lens !== 'attention' && item.count > 0 ? 'font-bold text-[var(--warning-ink)]' : ''"
               >
-                {{ intake.attention.value }}
+                {{ item.count }}
               </span>
-            </button>
-
-            <button
-              type="button"
-              data-testid="lens-batch"
-              class="flex h-10 items-center justify-between px-3 text-xs transition-colors rail:px-4"
-              :class="lens === 'batch'
-                ? 'bg-[var(--invert-bg)] font-semibold text-[var(--invert-fg)]'
-                : 'text-[var(--text-secondary)] hover:bg-muted/60'"
-              @click="lens = 'batch'"
-            >
-              <span class="truncate">当前工作集</span>
-              <span class="font-mono text-xs tabular-nums">{{ batchDirPaths.size }}</span>
             </button>
           </div>
 
-          <!-- Instrument Filter & Non-Wide Action Toolbar -->
-          <div class="flex shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-2">
-            <input
-              v-model="search"
-              type="search"
-              placeholder="搜索文件夹"
-              aria-label="搜索文件夹"
-              data-testid="dir-search"
-              class="field-input min-w-36 flex-1 rail:max-w-72"
-            >
-            <div v-if="lens !== 'attention'" class="seg" role="group" aria-label="排序（降序）">
-              <button
-                v-for="item in SORTS"
-                :key="item.value"
-                type="button"
-                :aria-pressed="sort === item.value"
-                :data-testid="`sort-${item.value}`"
-                @click="sort = item.value"
+          <!-- Search, order and (below the wide tier) scan and cabin entry -->
+          <div
+            v-if="!lensEmpty || tier !== 'wide'"
+            class="flex min-h-12 shrink-0 items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-2"
+          >
+            <template v-if="!lensEmpty">
+              <input
+                v-model="search"
+                type="search"
+                placeholder="搜索文件夹"
+                aria-label="搜索文件夹"
+                data-testid="dir-search"
+                class="field-input min-w-0 flex-1 text-[length:var(--input-font)]! rail:max-w-72 rail:text-xs!"
               >
-                {{ item.label }}
-              </button>
-            </div>
+              <div
+                v-if="lens !== 'attention'"
+                class="inline-flex shrink-0 border border-[var(--wire-control)]"
+                role="group"
+                aria-label="排序（降序）"
+              >
+                <button
+                  v-for="item in SORTS"
+                  :key="item.value"
+                  type="button"
+                  class="h-7 px-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-[var(--wire-strong)]"
+                  :class="sort === item.value
+                    ? 'font-semibold text-foreground shadow-[inset_0_-2px_0_var(--invert-bg)]'
+                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'"
+                  :aria-pressed="sort === item.value"
+                  :data-testid="`sort-${item.value}`"
+                  @click="sort = item.value"
+                >
+                  {{ item.label }}
+                </button>
+              </div>
+            </template>
 
-            <span v-if="lens !== 'attention'" class="text-xs text-[var(--text-secondary)]">
-              文件夹（{{ search.trim() ? `${shownDirs.length} / ${baseDirs.length}` : baseDirs.length }}）
-            </span>
-
-            <div v-if="tier !== 'wide'" class="ml-auto flex flex-wrap items-center gap-1.5">
+            <div v-if="tier !== 'wide'" class="ml-auto flex shrink-0 items-center gap-1.5">
               <Button
                 v-if="activeLibrary"
                 size="xs"
@@ -525,7 +512,7 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
                 :disabled="scanningThisLibrary"
                 @click="runScan()"
               >
-                <ScanLine class="size-3.5" />
+                <ScanLine class="hidden size-3.5 rail:block" />
                 {{ scanningThisLibrary ? '扫描中…' : '扫描' }}
               </Button>
               <Button
@@ -542,20 +529,10 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
                 v-if="activeLibrary"
                 size="xs"
                 variant="outline"
-                data-testid="full-rescan-button"
-                :disabled="scanningThisLibrary"
-                @click="runScan('full')"
-              >
-                完整重扫
-              </Button>
-              <Button
-                v-if="activeLibrary"
-                size="xs"
-                variant="outline"
                 data-testid="open-cabin"
                 @click="cabinOpen = true"
               >
-                <SlidersHorizontal class="size-3.5" />
+                <SlidersHorizontal class="hidden size-3.5 rail:block" />
                 控制舱
                 <span v-if="intake.attention.value > 0" class="font-mono text-[var(--warning-ink)]">
                   {{ intake.attention.value }}
@@ -618,6 +595,7 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
             @open-workset="intake.openWorkset()"
             @ask-load="intake.askLoad()"
             @ignore-all-attention="intake.askIgnoreState('attention')"
+            @show-all="lens = 'all'"
             @ignore-one="intake.ignoreOne($event)"
             @set-page="intake.setPage($event)"
           />
@@ -625,31 +603,19 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
           <!-- LENS: ALL / BATCH -->
           <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div
-              v-if="lens === 'batch'"
+              v-if="lens === 'batch' && record && baseDirs.length > 0"
               class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--wire-fine)] bg-muted/25 px-4 py-2 text-xs"
               data-testid="batch-lens-bar"
             >
-              <span class="text-[var(--text-secondary)]">
-                {{ record ? '当前工作集成员（所有作业共用此批次）' : '当前媒体库还没有工作集批次' }}
-              </span>
-              <div v-if="record" class="flex items-center gap-1.5">
+              <span class="text-[var(--text-secondary)]">这些文件夹会一起处理</span>
+              <div class="flex items-center gap-1.5">
                 <RouterLink
-                  :to="{ name: 'metadata-refresh', params: { libraryId } }"
-                  class="border border-[var(--wire-mid)] px-2 py-0.5 hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]"
+                  v-for="task in WORKSET_TASKS"
+                  :key="task.name"
+                  :to="{ name: task.name, params: { libraryId } }"
+                  class="border border-[var(--wire-mid)] px-2 py-0.5 hover:bg-muted"
                 >
-                  获取元数据
-                </RouterLink>
-                <RouterLink
-                  :to="{ name: 'rename', params: { libraryId } }"
-                  class="border border-[var(--wire-mid)] px-2 py-0.5 hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]"
-                >
-                  重命名
-                </RouterLink>
-                <RouterLink
-                  :to="{ name: 'conversion', params: { libraryId } }"
-                  class="border border-[var(--wire-mid)] px-2 py-0.5 hover:bg-[var(--invert-bg)] hover:text-[var(--invert-fg)]"
-                >
-                  转换
+                  {{ task.label }}
                 </RouterLink>
               </div>
             </div>
@@ -664,16 +630,19 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
             <p v-else-if="dirs.length === 0" class="p-4 text-xs text-[var(--text-muted)]" data-testid="no-dirs">
               还没有扫描结果。先扫描媒体库，这里会列出根目录下的所有文件夹。
             </p>
-            <p v-else-if="lens === 'batch' && baseDirs.length === 0" class="p-4 text-xs text-[var(--text-muted)]" data-testid="empty-batch">
-              当前工作集为空；切换到「全部目录」勾选文件夹即可建立工作集。
-            </p>
+            <div
+              v-else-if="lens === 'batch' && baseDirs.length === 0"
+              class="grid flex-1 place-content-center justify-items-center gap-3 p-8 text-xs text-[var(--text-muted)]"
+              data-testid="empty-batch"
+            >
+              <p>当前工作集还没有文件夹。</p>
+              <Button size="xs" data-testid="empty-batch-pick" @click="lens = 'all'">去勾选文件夹</Button>
+            </div>
             <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden bg-card">
               <DirList
                 :dirs="shownDirs"
                 :selected-paths="ui.selectedDirPaths"
                 :all-selected="allShownSelected"
-                :attention-by-path="attentionByPath"
-                :batch-paths="batchDirPaths"
                 @select="(relPath, selected) => ui.setDirSelected(relPath, selected, dirs)"
                 @select-all="onSelectAll"
                 @open="openMember"
@@ -687,32 +656,8 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
     <!-- Wide Tier Inline Control Cabin -->
     <template #detail>
       <LibraryControlCabin
-        v-if="activeLibrary && !filesOpen"
-        :library="activeLibrary"
-        :is-default="isDefaultLibrary"
-        :dir-count="dirs.length"
-        :media-facts-line="mediaFactsLine"
-        :scanning-this-library="scanningThisLibrary"
-        :scan-active-for-this-library="scan.libraryId === libraryId"
-        :scan-status="scan.status"
-        :scan-terminal="scan.terminal"
-        :files-scanned="scan.filesScanned"
-        :dirs-scanned="scan.dirsScanned"
-        :scan-error-code="scan.errorCode"
-        :scan-error-message="scan.errorMessage"
-        :pending="intake.pending.value"
-        :attention="intake.attention.value"
-        :last-run="intake.lastRun.value"
-        :running="intake.running.value"
-        :finished-at="intake.finishedAt.value"
-        :can-open="intake.canOpen.value"
-        :can-load="intake.canLoad.value"
-        :can-enable-intake="intake.canEnableIntake.value"
-        :current-pending="intake.currentPending.value"
-        :ignore-pending="intake.ignorePending.value"
-        :switch-updating="intake.switchUpdating.value"
-        :intake-error="intake.query.isError.value"
-        :saving-props="savingProps"
+        v-if="cabinProps && !filesOpen"
+        v-bind="cabinProps"
         @scan="runScan"
         @cancel-scan="libraryScan.cancel"
         @toggle-intake="intake.toggleIntakeStep"
@@ -720,10 +665,7 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
         @open-workset="intake.openWorkset()"
         @ask-load="intake.askLoad()"
         @ignore-pending="intake.askIgnoreState('pending')"
-        @save-name="saveLibraryName"
-        @toggle-ssd="toggleSsd"
-        @toggle-default="toggleDefault"
-        @delete-library="removeLibrary"
+        @edit-library="openManager"
       />
     </template>
 
@@ -752,31 +694,8 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
     @close="cabinOpen = false"
   >
     <LibraryControlCabin
-      :library="activeLibrary"
-      :is-default="isDefaultLibrary"
-      :dir-count="dirs.length"
-      :media-facts-line="mediaFactsLine"
-      :scanning-this-library="scanningThisLibrary"
-      :scan-active-for-this-library="scan.libraryId === libraryId"
-      :scan-status="scan.status"
-      :scan-terminal="scan.terminal"
-      :files-scanned="scan.filesScanned"
-      :dirs-scanned="scan.dirsScanned"
-      :scan-error-code="scan.errorCode"
-      :scan-error-message="scan.errorMessage"
-      :pending="intake.pending.value"
-      :attention="intake.attention.value"
-      :last-run="intake.lastRun.value"
-      :running="intake.running.value"
-      :finished-at="intake.finishedAt.value"
-      :can-open="intake.canOpen.value"
-      :can-load="intake.canLoad.value"
-      :can-enable-intake="intake.canEnableIntake.value"
-      :current-pending="intake.currentPending.value"
-      :ignore-pending="intake.ignorePending.value"
-      :switch-updating="intake.switchUpdating.value"
-      :intake-error="intake.query.isError.value"
-      :saving-props="savingProps"
+      v-if="cabinProps"
+      v-bind="cabinProps"
       :in-drawer="true"
       @scan="runScan"
       @cancel-scan="libraryScan.cancel"
@@ -785,12 +704,21 @@ const libraryRoot = computed(() => activeLibrary.value?.root_path ?? '')
       @open-workset="intake.openWorkset()"
       @ask-load="intake.askLoad()"
       @ignore-pending="intake.askIgnoreState('pending')"
-      @save-name="saveLibraryName"
-      @toggle-ssd="toggleSsd"
-      @toggle-default="toggleDefault"
-      @delete-library="removeLibrary"
+      @edit-library="openManager"
     />
   </Sheet>
+
+  <LibraryManager
+    v-if="managerOpen && activeLibrary"
+    :open="managerOpen"
+    :library="activeLibrary"
+    :is-default="isDefaultLibrary"
+    :saving="savingProps"
+    :error="libraryEdit.error.value?.message"
+    @close="managerOpen = false"
+    @save="saveLibrary"
+    @remove="removeLibrary"
+  />
 
   <!-- The replace confirmation is a page-level decision, not a carrier: it is
        portalled, so it reaches the user at every container tier. -->

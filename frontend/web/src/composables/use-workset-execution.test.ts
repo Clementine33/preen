@@ -842,7 +842,7 @@ describe.each(['metadata_refresh', 'rename'] as const)('%s execution notices', (
     await app.start(operation)
     expect(notice()).toContain(`Archive · ${operation === 'rename'
       ? '重命名'
-      : '获取元数据'}`)
+      : '识别'}`)
     document.body.querySelector<HTMLButtonElement>('[data-testid="task-toast-action"]')!.click()
     await flushPromises()
     expect(app.router.currentRoute.value.name).toBe(operation === 'rename'

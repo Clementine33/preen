@@ -41,7 +41,7 @@ list are file configuration.
 
 ### Intake switches
 
-`intake_metadata_refresh` (刮削) and `intake_rename` (重命名) are the library's
+`intake_metadata_refresh` (识别) and `intake_rename` (重命名) are the library's
 Intake automation switches (ADR 0021); both default to `false`, and there is no
 conversion switch. `PATCH` accepts them as booleans next to `name` and
 `storage_class`; an omitted switch keeps its value. They only store

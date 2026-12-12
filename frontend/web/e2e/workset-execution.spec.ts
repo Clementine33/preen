@@ -193,7 +193,7 @@ test.describe('workset execution', () => {
     // facts live on the member page.
     await expect(page.getByTestId('execution-count-succeeded')).toHaveText('1')
     await expectCjkFloor(page)
-    await expect(page.getByTestId('execution-count-failed')).toHaveText('0')
+    await expect(page.getByTestId('execution-count-failed')).toBeHidden()
     await expect(page.getByTestId('execution-attention')).toBeHidden()
     await expect(page.getByTestId('execution-panel')).not.toContainText('00.wav')
 

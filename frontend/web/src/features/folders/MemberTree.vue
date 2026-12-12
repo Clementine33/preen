@@ -147,7 +147,7 @@ function meta(node: TreeModelNode): string {
             :indeterminate="node.type === 'dir' && model.dirSelection(node.relPath) === 'indeterminate'"
             :aria-label="`选择 ${node.name}`"
             :disabled="frozen || model.isCovered(node.relPath)"
-            class="size-4 shrink-0 accent-[var(--ring)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="size-4 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             @change="onToggle(node, $event)"
           >
 

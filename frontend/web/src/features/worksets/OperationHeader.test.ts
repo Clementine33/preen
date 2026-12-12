@@ -12,7 +12,6 @@ const base = {
   generating: false,
   canGenerate: false,
   executeBlocked: null,
-  showExecution: false,
   canceling: false,
   busy: false,
 }
@@ -24,5 +23,16 @@ describe('operationHeader', () => {
       props: { ...base, libraryName: 'Lib' },
     })
     expect(other.get('p.truncate').text()).toBe('Lib')
+  })
+
+  it('exposes global settings next to the library title and reflects active state', async () => {
+    const wrapper = mount(OperationHeader, {
+      props: { ...base, settingsOpen: true },
+    })
+    const btn = wrapper.get('[data-testid="open-conversion-settings"]')
+    expect(btn.text()).toContain('全局设置')
+    expect(btn.attributes('aria-pressed')).toBe('true')
+    await btn.trigger('click')
+    expect(wrapper.emitted('open-settings')).toHaveLength(1)
   })
 })

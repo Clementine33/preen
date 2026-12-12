@@ -125,6 +125,21 @@ describe('dirList', () => {
     expect(wrapper.get('[data-testid="dir-list"]').classes()).toContain('min-w-0')
   })
 
+  it('has no CODE or 状态 column, even for a coded folder', async () => {
+    const dirs = makeDirs(1)
+    dirs[0] = { ...dirs[0], work_code: 'RJ01000003' }
+    const { wrapper } = scaffold(dirs)
+    await settle()
+
+    expect(wrapper.text()).not.toContain('CODE')
+    expect(wrapper.text()).not.toContain('状态')
+    expect(wrapper.text()).not.toContain('RJ01000003')
+    // Checkbox, name, open button: the same three cells in both tiers.
+    expect(wrapper.get('li').element.children).toHaveLength(3)
+    expect(wrapper.get('li').classes()).toContain('rail:grid-cols-[38px_minmax(0,1fr)_32px]')
+    expect(wrapper.get('li').classes()).toContain('h-14')
+  })
+
   it('keeps the view action on screen instead of revealing it on hover', async () => {
     const { wrapper } = scaffold(makeDirs(1))
     await settle()
@@ -141,6 +156,8 @@ describe('dirList', () => {
     await settle()
 
     expect((wrapper.find('[data-testid="dir-checkbox-f-5"]').element as HTMLInputElement).checked).toBe(true)
+    expect(rowOf(wrapper, 'dir-name-f-5')?.classList.contains('bg-accent/30')).toBe(true)
+    expect(rowOf(wrapper, 'dir-name-f-6')?.classList.contains('bg-accent/30')).toBe(false)
 
     setScrollTop(2800)
     await settle()
@@ -150,6 +167,8 @@ describe('dirList', () => {
     setScrollTop(0)
     await settle()
     expect((wrapper.find('[data-testid="dir-checkbox-f-5"]').element as HTMLInputElement).checked).toBe(true)
+    expect(rowOf(wrapper, 'dir-name-f-5')?.classList.contains('bg-accent/30')).toBe(true)
+    expect(rowOf(wrapper, 'dir-name-f-6')?.classList.contains('bg-accent/30')).toBe(false)
   })
 
   it('emits selectAll, select and open, and opens only from the chevron', async () => {

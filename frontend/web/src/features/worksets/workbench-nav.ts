@@ -6,53 +6,46 @@ import type { RouteLocationRaw } from 'vue-router'
  * The inline sidebar of the mid/wide tiers and the narrow drawer both render
  * this one list, exactly as the global rail and bottom bar share
  * `global-nav` — two renderers, never two hard-coded entry lists.
- * Entries carry only id/label/to/children, and every location is built
+ * Entries carry only id/code/label/to/children, and every location is built
  * from a *named* route plus `libraryId`, so a path rename cannot quietly
  * break navigation.
  */
-export type WorkbenchNavId = 'overview' | 'conversion' | 'conversion-settings' | 'rename' | 'metadata-refresh'
+export type WorkbenchNavId = 'overview' | 'conversion' | 'rename' | 'metadata-refresh'
 
 export interface WorkbenchNavItem {
   id: WorkbenchNavId
+  code?: string
   label: string
   to: RouteLocationRaw
-  children?: WorkbenchNavItem[]
 }
 
 /**
- * The workbench's own entries for one workset: one section per operation,
- *  and the settings page nested under 转换 (the only nesting defined).
+ * The workbench's own entries for one workset: overview plus one entry per
+ * operation in pipeline order (识别, 重命名, 转换). Task settings live in
+ * the operation header beside the library name.
  */
 export function workbenchNav(libraryId: string): WorkbenchNavItem[] {
   return [
     {
       id: 'overview',
-      label: '概览与成员',
+      label: '概览',
       to: {
         name: 'workbench-overview',
         params: { libraryId },
       },
     },
     {
-      id: 'conversion',
-      label: '转换',
+      id: 'metadata-refresh',
+      code: '01',
+      label: '识别',
       to: {
-        name: 'conversion',
+        name: 'metadata-refresh',
         params: { libraryId },
       },
-      children: [
-        {
-          id: 'conversion-settings',
-          label: '转换全局设置',
-          to: {
-            name: 'conversion-settings',
-            params: { libraryId },
-          },
-        },
-      ],
     },
     {
       id: 'rename',
+      code: '02',
       label: '重命名',
       to: {
         name: 'rename',
@@ -60,10 +53,11 @@ export function workbenchNav(libraryId: string): WorkbenchNavItem[] {
       },
     },
     {
-      id: 'metadata-refresh',
-      label: '获取元数据',
+      id: 'conversion',
+      code: '03',
+      label: '转换',
       to: {
-        name: 'metadata-refresh',
+        name: 'conversion',
         params: { libraryId },
       },
     },
@@ -88,11 +82,6 @@ export type WorkbenchRouteName
 export interface WorkbenchNavPosition {
   /** The entry that IS the current page. */
   current: WorkbenchNavId
-  /**
-   * The entry whose section contains the current page. It is shown as the
-   * owning level, never as a second current page.
-   */
-  parent?: WorkbenchNavId
 }
 
 const POSITION_BY_ROUTE_NAME: Record<WorkbenchRouteName, WorkbenchNavPosition> = {
@@ -100,10 +89,9 @@ const POSITION_BY_ROUTE_NAME: Record<WorkbenchRouteName, WorkbenchNavPosition> =
   'overview-files': { current: 'overview' },
   'conversion': { current: 'conversion' },
   'conversion-member-files': { current: 'conversion' },
-  'conversion-settings': { current: 'conversion-settings', parent: 'conversion' },
-  // The detail, batch and execution entries are carriers of the conversion
-  // list, so the list stays the current entry and 转换全局设置 is never faked
-  // as current.
+  // The detail, settings, batch and execution entries are carriers of the
+  // conversion list, so the list stays the current entry.
+  'conversion-settings': { current: 'conversion' },
   'conversion-member': { current: 'conversion' },
   'conversion-member-edit': { current: 'conversion' },
   'conversion-batch-edit': { current: 'conversion' },
@@ -117,4 +105,22 @@ export function workbenchNavPosition(routeName: unknown): WorkbenchNavPosition |
   return typeof routeName === 'string' && routeName in POSITION_BY_ROUTE_NAME
     ? POSITION_BY_ROUTE_NAME[routeName as WorkbenchRouteName]
     : null
+}
+
+const SECTION_ROUTE_BY_ID: Record<WorkbenchNavId, WorkbenchRouteName> = {
+  'overview': 'workbench-overview',
+  'metadata-refresh': 'metadata-refresh',
+  'rename': 'rename',
+  'conversion': 'conversion',
+}
+
+/** Route for switching libraries while staying on the corresponding top section. */
+export function workbenchSectionRoute(current: WorkbenchNavId | undefined, libraryId: string): RouteLocationRaw {
+  const name = current
+    ? SECTION_ROUTE_BY_ID[current]
+    : 'workbench-overview'
+  return {
+    name,
+    params: { libraryId },
+  }
 }

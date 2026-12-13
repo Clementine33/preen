@@ -61,7 +61,8 @@ func start(t *testing.T, p *ports) (*autoscan.Scheduler, context.CancelFunc) {
 }
 
 func TestCatchUp(t *testing.T) {
-	for _, class := range []library.StorageClass{library.StorageHDD, library.StorageSSD} {
+	// Local SSD libraries also scan hourly; TestHourlyLocalSSD covers them.
+	for _, class := range []library.StorageClass{library.StorageHDD} {
 		t.Run(string(class), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				now := time.Now()
@@ -188,6 +189,126 @@ func TestReloadAndShutdown(t *testing.T) {
 		synctest.Wait()
 		if p.admits != 3 {
 			t.Fatal("wake after shutdown")
+		}
+	})
+}
+
+// advance passes the test's fake-port accesses to timer goroutines through the
+// scheduler lock, then moves the virtual clock.
+func advance(s *autoscan.Scheduler, d time.Duration) {
+	s.Pending("a")
+	time.Sleep(d)
+	synctest.Wait()
+}
+
+func TestHourlyLocalSSD(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p := &ports{lib: &library.Library{
+			ID:           "a",
+			RootPath:     "/music",
+			StorageClass: library.StorageSSD,
+			AutoScan:     true,
+		}}
+		s, cancel := start(t, p)
+		defer cancel()
+		p.admitErr = &admission.BusyError{}
+		advance(s, 59*time.Minute)
+		if p.admits != 0 {
+			t.Fatalf("59 min: %+v", p)
+		}
+		advance(s, time.Minute)
+		if !s.Pending("a") || p.admits != 1 || p.scans != 0 {
+			t.Fatalf("busy tick: %+v", p)
+		}
+		p.admitErr = nil
+		advance(s, 59*time.Minute)
+		if p.admits != 1 {
+			t.Fatalf("missed tick made up: %+v", p)
+		}
+		for i := 1; i <= 3; i++ {
+			advance(s, time.Hour)
+			if s.Pending("a") || p.scans != i || p.notifications != i {
+				t.Fatalf("tick %d: %+v", i, p)
+			}
+		}
+	})
+}
+
+func TestNoTimerForRemoteOrHDD(t *testing.T) {
+	for _, lib := range []library.Library{
+		{StorageClass: library.StorageSSD, Remote: true},
+		{StorageClass: library.StorageHDD},
+		{StorageClass: library.StorageHDD, Remote: true},
+	} {
+		synctest.Test(t, func(t *testing.T) {
+			lib.ID, lib.RootPath, lib.AutoScan = "a", "/music", true
+			p := &ports{lib: &lib}
+			s, cancel := start(t, p)
+			defer cancel()
+			advance(s, 24*time.Hour)
+			if p.admits != 0 {
+				t.Fatalf("%+v: %+v", lib, p)
+			}
+		})
+	}
+}
+
+func TestHourlyReloadLateTickAndShutdown(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		lib := &library.Library{ID: "a", RootPath: "/music", StorageClass: library.StorageHDD, AutoScan: true}
+		p := &ports{lib: lib}
+		s, cancel := start(t, p)
+		defer cancel()
+		advance(s, 2*time.Hour)
+		lib.StorageClass = library.StorageSSD
+		s.Reload("a")
+		advance(s, 30*time.Minute)
+		s.Reload("a") // unchanged combination keeps the hour
+		advance(s, 29*time.Minute)
+		if p.admits != 0 {
+			t.Fatalf("hdd to ssd early: %+v", p)
+		}
+		advance(s, time.Minute)
+		if p.scans != 1 {
+			t.Fatalf("hdd to ssd: %+v", p)
+		}
+
+		// Suspend: the wall clock runs on two hours while timers stand still.
+		wall := *autoscan.WallNow
+		defer func() { *autoscan.WallNow = wall }()
+		advance(s, 30*time.Minute)
+		*autoscan.WallNow = func() time.Time { return wall().Add(2 * time.Hour) }
+		advance(s, 30*time.Minute)
+		if p.admits != 1 {
+			t.Fatalf("late tick: %+v", p)
+		}
+		advance(s, time.Hour)
+		if p.scans != 2 {
+			t.Fatalf("after late tick: %+v", p)
+		}
+
+		lib.Remote = true
+		s.Reload("a")
+		advance(s, 5*time.Hour)
+		if p.admits != 2 {
+			t.Fatalf("ssd to remote: %+v", p)
+		}
+		lib.Remote, p.block = false, true
+		s.Reload("a")
+		advance(s, time.Hour)
+		lib.StorageClass = library.StorageHDD
+		s.Reload("a")
+		advance(s, 5*time.Hour)
+		if p.admits != 3 || p.releases != 2 {
+			t.Fatalf("switch during scan: %+v", p)
+		}
+		lib.StorageClass = library.StorageSSD
+		s.Reload("a")
+		cancel()
+		<-s.Done()
+		advance(s, 5*time.Hour)
+		if p.admits != 3 || p.releases != 3 {
+			t.Fatalf("shutdown: %+v", p)
 		}
 	})
 }

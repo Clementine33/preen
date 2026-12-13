@@ -135,6 +135,15 @@ with no timer, disk access or notification at expiry. Automatic scans record
 their terminal status and then signal [works_changed](works.md), including
 on failure and cancellation.
 
+An enabled `ssd` library that is not `remote` also gets the same ordinary
+whole-library scan every hour, even without known changes, counted from process
+start, enablement or the edit that switched it into that combination; the
+interval is fixed, not a setting. A busy tick is skipped without a make-up run
+and leaves the flag set, and a tick that arrives clearly late (such as after
+system suspend) only schedules the next. Switching `storage_class` or `remote`
+starts or cancels the hourly timer at once without affecting a scan already
+running. Remote and `hdd` libraries never scan on a timer.
+
 ## Scan: POST + SSE
 
 `POST /api/v1/libraries/:id/scans` takes a JSON object body; an empty body is

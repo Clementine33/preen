@@ -34,6 +34,12 @@ const props = defineProps<{
   members?: WorksetMember[]
   /** Builds the member execution page's link; absent renders plain text. */
   memberRoute?: (memberId: string) => RouteLocationRaw
+  /**
+   * Stacked in a Task cabin: the host column owns the gutter, the host's
+   * centre pane lists the exceptions, whose names can be long, and the member
+   * counts stand for the progress, so the component/operation row is left out.
+   */
+  embedded?: boolean
 }>()
 
 const { warning: WARN, danger: DANGER, success: SUCCESS, brand: BRAND, neutral: MUTED } = TONE_INK
@@ -109,7 +115,7 @@ const scope = computed(() => {
 </script>
 
 <template>
-  <section aria-label="执行结果" class="space-y-4 p-4 text-xs" data-testid="execution-panel">
+  <section aria-label="执行结果" class="space-y-4 text-xs" :class="embedded ? '' : 'p-4'" data-testid="execution-panel">
     <div v-if="operation" class="plate" data-testid="operation-cabin">
       <div class="strip">
         <span class="strip-name lbl">PLAN</span>
@@ -153,7 +159,7 @@ const scope = computed(() => {
           <span class="lbl lbl-xs block">状态</span>
           <span class="mt-0.5 block text-sm font-medium" :class="status?.ink" data-testid="execution-status">{{ status?.label }}</span>
         </div>
-        <div class="grid grid-cols-3 gap-px bg-[var(--wire-fine)]" data-testid="execution-progress">
+        <div v-if="!embedded" class="grid grid-cols-3 gap-px bg-[var(--wire-fine)]" data-testid="execution-progress">
           <div class="bg-background px-3 py-2.5">
             <span class="lbl lbl-xs block">组件</span>
             <span class="plate-value font-medium">{{ view.completed_components }}/{{ view.total_components }}</span>
@@ -196,7 +202,7 @@ const scope = computed(() => {
             >{{ memberBlock.counts[key] }}</span>
           </li>
         </ul>
-        <ul v-if="memberBlock && memberBlock.attention.length > 0" class="grid gap-px bg-[var(--wire-fine)]" data-testid="execution-attention">
+        <ul v-if="!embedded && memberBlock && memberBlock.attention.length > 0" class="grid gap-px bg-[var(--wire-fine)]" data-testid="execution-attention">
           <li
             v-for="member in memberBlock.attention"
             :key="member.member_id"
@@ -233,7 +239,7 @@ const scope = computed(() => {
             </p>
           </li>
         </ul>
-        <p v-if="hiddenAttention > 0" class="bg-background px-3 py-2 text-[var(--text-secondary)]" data-testid="execution-attention-more">
+        <p v-if="!embedded && hiddenAttention > 0" class="bg-background px-3 py-2 text-[var(--text-secondary)]" data-testid="execution-attention-more">
           另有 {{ hiddenAttention }} 个
         </p>
       </template>

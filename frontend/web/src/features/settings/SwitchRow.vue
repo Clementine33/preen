@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * One labelled on/off row of the control cabin. The whole row is the click
+ * One labelled on/off row of a cabin plate or a settings field. The whole row is the click
  * target (a label around a native checkbox exposed as a switch) and the state
  * is spelled out as 开/关 beside the track, so it never rests on shape alone.
  */

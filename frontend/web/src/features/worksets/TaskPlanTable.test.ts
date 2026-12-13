@@ -28,7 +28,8 @@ describe('taskPlanTable', () => {
       },
     }).findAll('li')
     expect(rows).toHaveLength(1)
-    const [oldLine, newLine] = rows[0].findAll('span.truncate')
+    const oldLine = rows[0].get('[data-testid="plan-source"]')
+    const newLine = rows[0].get('[data-testid="plan-target"]')
     expect(oldLine.text()).toContain('分类/RJ01 old')
     expect(newLine.text()).toBe('↘ 分类/[RJ01] new')
   })
@@ -41,7 +42,7 @@ describe('taskPlanTable', () => {
         members: [top],
       },
     })
-    expect(wrapper.findAll('span.truncate')[1].text()).toBe('↘ [RJ01] new')
+    expect(wrapper.get('[data-testid="plan-target"]').text()).toBe('↘ [RJ01] new')
   })
 
   it('lists only the proposals of the chosen tab', () => {

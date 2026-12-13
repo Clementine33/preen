@@ -18,12 +18,13 @@ enableAutoUnmount(afterEach)
  * The rename and metadata refresh pages (ADR 0012): one component on two
  * routes, reading the record, settings and frozen plan of its operation.
  *
- * jsdom has no layout, so the plan list's virtualizer would render an empty
- * window; every element reports a fixed box instead.
+ * jsdom has no layout, so every element reports a fixed box instead; the
+ * shell measures a wide container, so the cabin is its detail column.
  */
 beforeEach(() => {
   vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(560)
   vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(800)
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1400)
 })
 afterEach(() => {
   vi.restoreAllMocks()
@@ -307,7 +308,8 @@ describe('task operation page', () => {
         },
       }),
     })
-    expect(wrapper.get('[data-testid="results-pane"]').text()).toContain('2/2')
+    expect(wrapper.get('[data-testid="execution-status"]').text()).toBe('失败')
+    expect(wrapper.find('[data-testid="execution-progress"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -370,7 +372,7 @@ describe('task operation page', () => {
     await router.push('/worksets/lib-1/metadata')
     await flushPromises()
     expect(wrapper.get('[data-testid="task-page-metadata_refresh"]').element).toBe(original)
-    expect(wrapper.get('[data-testid="results-pane"]').text()).toContain('2/3')
+    expect(wrapper.get('[data-testid="execution-status"]').text()).toBe('执行中')
     expect(api.getExecution).toHaveBeenCalledWith('ws-1', 'metadata_refresh', 'metadata_refresh', expect.any(AbortSignal), { view: 'members' })
     finishRename()
     await flushPromises()
@@ -385,7 +387,7 @@ describe('task operation page', () => {
     await vi.advanceTimersByTimeAsync(2000)
     await flushPromises()
     expect(wrapper.find('[data-testid="task-toast"]').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="results-pane"]').text()).toContain('3/3')
+    expect(wrapper.get('[data-testid="execution-status"]').text()).toBe('已完成')
     wrapper.unmount()
   })
 
@@ -397,7 +399,7 @@ describe('task operation page', () => {
     expect(wrapper.get('[data-testid="tab-rename"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[data-testid="task-plan-table"]').text()).toContain('[RJ01] Title')
     expect((wrapper.get('[data-testid="rename-template"]').element as HTMLInputElement).value).toBe('[{rj}] {title}')
-    expect(wrapper.find('[data-testid="execute"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="start-execution"]').attributes('disabled')).toBeUndefined()
   })
 
   it('saves all title filters and executes rename', async () => {
@@ -416,7 +418,7 @@ describe('task operation page', () => {
       { strip_bracketed_title: true, strip_tilde_title: true, strip_book_title: true },
       '"e1"',
     ])
-    await wrapper.get('[data-testid="execute"]').trigger('click')
+    await wrapper.get('[data-testid="start-execution"]').trigger('click')
     await flushPromises()
     expect(api.startExecution).toHaveBeenCalledWith('ws-1', 'rename', 'p-1', expect.objectContaining({ ifMatchVersion: 3 }))
   })
@@ -467,11 +469,11 @@ describe('task operation page', () => {
       getRevision: vi.fn(async (_id, _type, _plan, _signal, read) => revisionOf(members as never, read)) as never,
     })
     expect(wrapper.text()).not.toContain('排除阻塞项后重新生成')
-    expect(wrapper.find('[data-testid="execute"]').exists()).toBe(true)
+    expect(wrapper.get('[data-testid="start-execution"]').attributes('disabled')).toBeUndefined()
     expect(wrapper.get('[data-testid="tab-blocked"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[data-testid="task-plan-table"]').findAll('li')).toHaveLength(1)
     expect(wrapper.get('[data-testid="task-plan-table"]').text()).toContain('目标名称已存在')
-    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名 1跳过 1已手动改名 0')
+    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名1跳过1已手动改名0')
     expect(wrapper.get('[data-testid="plan-unchanged"]').text()).toBe('1 个名称不变（未显示）')
   })
 
@@ -494,7 +496,7 @@ describe('task operation page', () => {
     // Opens on the skipped folders, all of them, in one read of that category.
     expect(api.getRevision).toHaveBeenCalledWith('ws-1', 'rename', 'p-1', expect.anything(), { category: 'blocked', limit: 10_000 })
     expect(api.getRevision).not.toHaveBeenCalledWith('ws-1', 'rename', 'p-1', expect.anything(), undefined)
-    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名 205跳过 3已手动改名 0')
+    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名205跳过3已手动改名0')
     expect(wrapper.get('[data-testid="task-plan-table"]').findAll('li')).toHaveLength(3)
     expect(wrapper.find('[data-testid="plan-more"]').exists()).toBe(false)
 
@@ -562,7 +564,7 @@ describe('task operation page', () => {
           }) as never,
     })
     expect(api.getExecution).toHaveBeenCalledWith('ws-1', 'rename', 'e-1', expect.any(AbortSignal), { view: 'members' })
-    expect(wrapper.get('[data-testid="results-pane"]').text()).toContain('已中断')
+    expect(wrapper.get('[data-testid="execution-status"]').text()).toBe('已中断')
     expect(wrapper.get('[data-testid="execution-count-succeeded"]').text()).toBe('49')
     expect(wrapper.get('[data-testid="execution-count-failed"]').text()).toBe('5')
     expect(wrapper.findAll('[data-testid="execution-attention-item"]')).toHaveLength(2)
@@ -575,7 +577,7 @@ describe('task operation page', () => {
     await flushPromises()
     expect(api.getExecution).toHaveBeenCalledWith('ws-1', 'rename', 'e-1', expect.any(AbortSignal), { memberId: 'm-1' })
     expect(wrapper.get('[data-testid="task-member-result"]').text()).toContain('失败（已恢复原名称）')
-    expect(wrapper.find('[data-testid="execute"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="start-execution"]').attributes('disabled')).toBeDefined()
   })
 
   it('summarizes the metadata plan as a count', async () => {
@@ -677,7 +679,8 @@ describe('task operation page', () => {
     expect(rows[0].text()).toContain('not found')
     expect(wrapper.find('[data-testid="execution-attention-more"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="tab-succeeded"]').exists()).toBe(false)
-    expect(wrapper.find('[data-testid="covers"]').exists()).toBe(true)
+    // No cover in any state: the COVERS plate says nothing, so it is left out.
+    expect(wrapper.find('[data-testid="covers"]').exists()).toBe(false)
     await wrapper.get('[data-testid="execution-member-open"]').trigger('click')
     await flushPromises()
     expect(api.getExecution).toHaveBeenCalledWith('ws-1', 'metadata_refresh', 'e-1', expect.any(AbortSignal), { memberId: 'm-1' })
@@ -698,7 +701,7 @@ describe('task operation page', () => {
     expect(type).toBe('metadata_refresh')
     expect(settings).toMatchObject({ mode: 'refresh_dynamic' })
 
-    await wrapper.get('[data-testid="execute"]').trigger('click')
+    await wrapper.get('[data-testid="start-execution"]').trigger('click')
     await flushPromises()
     expect(api.startExecution).toHaveBeenCalledWith('ws-1', 'metadata_refresh', 'p-1', expect.objectContaining({ ifMatchVersion: 3 }))
   })
@@ -759,6 +762,8 @@ it('keeps failed cover retries visible inline without a fictional task result', 
     }),
     changeExecutionCovers: vi.fn().mockRejectedValue(new Error('封面重试不可用')),
   })
+  // Only the states some cover is in.
+  expect(wrapper.findAll('[data-testid^="cover-count-"]').map(cell => cell.text())).toEqual(['失败1'])
   const retry = wrapper.get('[data-testid="covers"]').findAll('button').find(button => button.text() === '重试')!
   await retry.trigger('click')
   await flushPromises()
@@ -779,21 +784,34 @@ describe('task settings column', () => {
     expect(api.saveTaskSettings).not.toHaveBeenCalled()
   })
 
-  it('folds into a one-line summary in a narrow container and opens in place', async () => {
+  it('holds plan generation back while settings edits are unapplied', async () => {
     const { wrapper } = await mountPage('/worksets/lib-1/rename')
-    const summary = wrapper.get('[data-testid="settings-summary"]')
-    expect(summary.text()).toContain('[{rj}] {title}')
-    expect(wrapper.get('[data-testid="settings-body"]').attributes('style')).toContain('display: none')
-    await wrapper.get('[data-testid="rename-strip-bracketed"]').setValue(true)
-    expect(summary.text()).toBe('[{rj}] {title} · 移除【】▾')
-    await summary.trigger('click')
-    expect(summary.attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('[data-testid="settings-body"]').attributes('style') ?? '').not.toContain('display: none')
+    const generate = () => wrapper.get('[data-testid="start-generation"]')
+    expect(generate().attributes('disabled')).toBeUndefined()
+    await wrapper.get('[data-testid="rename-template"]').setValue('{rj}')
+    expect(generate().attributes('disabled')).toBeDefined()
+    expect(generate().attributes('title')).toBe('先应用或放弃设置修改')
+    await wrapper.get('[data-testid="settings-discard"]').trigger('click')
+    expect(generate().attributes('disabled')).toBeUndefined()
   })
 
-  it('summarizes metadata settings', async () => {
-    const { wrapper } = await mountPage('/worksets/lib-1/metadata')
-    expect(wrapper.get('[data-testid="settings-summary"]').text()).toBe('只补缺失 · 日本語 · 封面▾')
+  it('opens the cabin as a sheet below the wide tier and asks before closing it on unapplied edits', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { wrapper } = await mountPage('/worksets/lib-1/rename')
+    expect(wrapper.find('[data-testid="workbench-detail-inline"]').exists()).toBe(false)
+    const template = () => document.body.querySelector<HTMLInputElement>('[data-testid="rename-template"]')
+    expect(template()).toBeNull()
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    template()!.value = '{rj}'
+    template()!.dispatchEvent(new Event('input'))
+    await flushPromises()
+    document.body.querySelector<HTMLElement>('[aria-label="关闭"]')!.click()
+    await flushPromises()
+    expect(confirm).toHaveBeenCalled()
+    expect(template()).not.toBeNull()
   })
 
   it('works without a record: settings stay, the right pane is the empty state', async () => {

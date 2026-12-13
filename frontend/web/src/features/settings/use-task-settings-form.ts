@@ -21,7 +21,7 @@ export function useTaskSettingsForm<T extends OperationType, V extends object>(o
   toView: (settings: TaskSettingsMap[T]) => V
   /** What a fresh install starts from; undefined while unknown. */
   defaults: MaybeRefOrGetter<V | undefined>
-  /** Names the kind in refusals: 转换, 重命名, 元数据刷新. */
+  /** Names the kind in refusals: 转换, 重命名, 识别. */
   label: string
 }) {
   const api = useApiClient()

@@ -10,17 +10,22 @@ import type {
   RevisionDetailResponse,
 } from '@/lib/api/types'
 import { useQuery } from '@tanstack/vue-query'
+import { createReusableTemplate } from '@vueuse/core'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import WorkbenchShell from '@/components/layout/WorkbenchShell.vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import Sheet from '@/components/ui/modal/Sheet.vue'
 import { useWorksetExecution } from '@/composables/use-workset-execution'
 import { useWorksetGeneration } from '@/composables/use-workset-generation'
-import { EXECUTION_STATUS, MEMBER_COUNT_ORDER, MEMBER_STATUS } from '@/features/worksets/execution-labels'
+import { MEMBER_STATUS } from '@/features/worksets/execution-labels'
+import ExecutionPanel from '@/features/worksets/ExecutionPanel.vue'
 import FilterTabs from '@/features/worksets/FilterTabs.vue'
 import MetadataSettingsFields from '@/features/worksets/MetadataSettingsFields.vue'
+import OperationHeader from '@/features/worksets/OperationHeader.vue'
 import RenameSettingsFields from '@/features/worksets/RenameSettingsFields.vue'
+import RowList from '@/features/worksets/RowList.vue'
 import TaskMemberResult from '@/features/worksets/TaskMemberResult.vue'
 import TaskPlanTable from '@/features/worksets/TaskPlanTable.vue'
 import WorkbenchNav from '@/features/worksets/WorkbenchNav.vue'
@@ -44,6 +49,12 @@ import {
  *
  * Both routes share this component and the router reuses the instance across
  * them, so every query reads `operation` reactively instead of capturing it.
+ *
+ * Laid out like the overview: the centre column holds the long lists (the
+ * rename preview, the members a run needs a look at) under the shared
+ * operation header and a 48px toolbar; the cabin — the settings plate, the
+ * EXECUTION plate and, for 识别, the COVERS plate — is the wide tier's detail
+ * column and the 控制舱 sheet below it.
  */
 const props = defineProps<{ operation: OperationType }>()
 const operation = computed(() => props.operation)
@@ -114,9 +125,19 @@ const components = computed(() => (revision.value?.members ?? []).flatMap(conclu
 ))
 const counts: ComputedRef<Record<string, number> | null> = computed(() => revision.value?.category_counts ?? null)
 
-// ---- settings -----------------------------------------------------------
+// ---- settings and the cabin ---------------------------------------------
 
 const sessionActive = computed(() => Boolean(op.value?.active_generation || op.value?.active_execution))
+// A plan is generated from the saved settings, so unapplied edits hold it back.
+const settingsDirty = ref(false)
+const [DefineCabin, ReuseCabin] = createReusableTemplate<{ inDrawer: boolean }>()
+const cabinOpen = ref(false)
+// shortcut: the sheet unmounts the form, so closing it (or crossing the wide
+// tier) drops unapplied edits; closing asks first, a resize does not.
+function closeCabin() {
+  if (!settingsDirty.value || window.confirm('有未应用的设置修改，确定放弃吗？'))
+    cabinOpen.value = false
+}
 
 // ---- planning -----------------------------------------------------------
 
@@ -160,6 +181,14 @@ const generationProgress = computed(() => {
   }
   return { done: active.completed_roots, total: active.total_roots }
 })
+
+const canGenerate = computed(() => Boolean(op.value) && !sessionActive.value && !settingsDirty.value)
+const generateBlocked = computed(() => (settingsDirty.value ? '先应用或放弃设置修改' : null))
+function cancelGeneration() {
+  const active = op.value?.active_generation
+  if (worksetId.value && active)
+    void generation.cancel(worksetId.value, operation.value, active.generation_id)
+}
 
 const LOCALE_LABELS: Record<string, string> = { 'ja-jp': '日本語', 'zh-cn': '简体中文', 'zh-tw': '繁體中文' }
 const metadataLocaleLabel = computed(() => {
@@ -206,6 +235,7 @@ const executionView = computed(() => {
 // list the server caps; one member's own result is read when the reader opens it.
 const memberBlock = computed(() => executionView.value?.members ?? null)
 const hiddenAttention = computed(() => Math.max(0, (memberBlock.value?.attention_total ?? 0) - (memberBlock.value?.attention.length ?? 0)))
+const attentionTotal = computed(() => memberBlock.value?.attention_total ?? 0)
 const memberNames = computed(() => new Map((record.value?.members ?? []).map(member => [member.member_id, member.folder_name])))
 const openMembers = ref(new Set<string>())
 function toggleMember(memberId: string) {
@@ -261,6 +291,23 @@ const canExecute = computed(
     && planNote.value === null,
 )
 
+const executeBlocked = computed(() => {
+  if (canExecute.value)
+    return null
+  if (planNote.value)
+    return planNote.value
+  if (revision.value?.execution)
+    return '这个计划版本已执行，需重新生成计划'
+  return sessionActive.value
+    ? '正在生成或执行'
+    : '还没有可执行的计划'
+})
+function cancelExecution() {
+  const active = op.value?.active_execution
+  if (worksetId.value && active)
+    void execution.cancel(worksetId.value, operation.value, active.execution_id)
+}
+
 async function execute() {
   if (!worksetId.value || !op.value || !planId.value)
     return
@@ -297,6 +344,21 @@ function changeCovers(action: 'retry' | 'cancel') {
   }
 }
 
+const coverCounts = computed(() => coversQuery.data.value?.counts ?? null)
+/** Only the states some cover is in; a zero says nothing, and all zeros hide the plate. */
+const coverFacts = computed(() => {
+  const c = coverCounts.value
+  return c
+    ? [
+        { label: '完成', value: c.succeeded },
+        { label: '等待', value: c.pending + c.running },
+        { label: '跳过', value: c.skipped },
+        { label: '失败', value: c.failed },
+        { label: '已停止', value: c.canceled },
+      ].filter(fact => fact.value > 0)
+    : []
+})
+
 // Reload and route-return recovery: re-attach whichever session is live. The
 // stores refuse an attach while they already stream, so this never doubles.
 watch(
@@ -318,8 +380,57 @@ watch(
 </script>
 
 <template>
+  <!-- The cabin is drawn once and mounted where the tier puts it: the wide
+       detail column, or the 控制舱 sheet. -->
+  <DefineCabin v-slot="{ inDrawer }">
+    <component
+      :is="isMetadata ? MetadataSettingsFields : RenameSettingsFields"
+      :key="operation"
+      :in-drawer="inDrawer"
+      @dirty="settingsDirty = $event"
+    >
+      <ExecutionPanel v-if="record" embedded :view="executionView" :members="record.members" />
+      <section v-if="isMetadata && coverCounts && coverFacts.length" class="plate text-xs" aria-label="封面" data-testid="covers">
+        <div class="strip">
+          <span class="strip-name lbl">COVERS</span>
+        </div>
+        <div class="flex gap-px bg-[var(--wire-fine)] text-center">
+          <div v-for="fact in coverFacts" :key="fact.label" class="flex-1 bg-background py-2.5" :data-testid="`cover-count-${fact.label}`">
+            <span class="lbl lbl-xs block">{{ fact.label }}</span>
+            <span class="plate-value font-medium">{{ fact.value }}</span>
+          </div>
+        </div>
+        <div
+          v-if="coverCounts.failed + coverCounts.canceled > 0 || coverCounts.pending + coverCounts.running > 0"
+          class="flex gap-px bg-[var(--wire-fine)]"
+        >
+          <button
+            v-if="coverCounts.failed + coverCounts.canceled > 0"
+            type="button"
+            class="flex h-9 flex-1 items-center justify-center plate-btn"
+            :disabled="coversMutation.isPending.value"
+            @click="changeCovers('retry')"
+          >
+            重试
+          </button>
+          <button
+            v-if="coverCounts.pending + coverCounts.running > 0"
+            type="button"
+            class="flex h-9 flex-1 items-center justify-center plate-btn text-[var(--text-secondary)]"
+            :disabled="coversMutation.isPending.value"
+            @click="changeCovers('cancel')"
+          >
+            停止
+          </button>
+        </div>
+        <p v-if="coversMutation.error.value" role="alert" class="bg-background px-3 py-2 text-[var(--danger-ink)]">
+          {{ coversMutation.error.value.message }}
+        </p>
+      </section>
+    </component>
+  </DefineCabin>
+
   <WorkbenchShell
-    :detail-column="false"
     :context-title="record?.title ?? '…'"
     :context-page="label"
     :context-back-to="overviewRoute"
@@ -348,162 +459,131 @@ watch(
     </template>
 
     <template #main="{ tier }">
-      <section
-        class="flex min-h-0 flex-1"
-        :class="tier === 'narrow' ? 'flex-col' : 'flex-row'"
-        :data-testid="`task-page-${operation}`"
-      >
-        <!-- Settings are the Task's, not the record's: they work with no record. -->
-        <!-- Like the conversion page's detail column, the settings sit to the
-             right of the list; on a phone they fold into a summary above it. -->
-        <aside
-          class="flex min-h-0 shrink-0 flex-col"
-          :class="tier === 'narrow' ? 'max-h-[65%] border-b border-[var(--wire-mid)]' : 'order-last w-[380px] border-l border-border substrate-panel'"
-        >
-          <component :is="isMetadata ? MetadataSettingsFields : RenameSettingsFields" :key="operation" :collapsible="tier === 'narrow'" />
-        </aside>
-
+      <section class="flex min-h-0 flex-1 flex-col" :data-testid="`task-page-${operation}`">
+        <!-- Settings are the Task's, not the record's: with no record the
+             cabin still holds them, and below the wide tier the empty state
+             opens it. -->
         <div
           v-if="!recordQuery.isPending.value && !record"
-          class="grid min-w-0 flex-1 place-items-center px-6 text-center"
+          class="grid min-h-0 flex-1 place-items-center px-6 text-center"
           data-testid="no-record"
         >
           <div class="max-w-sm">
             <h2 class="font-heading text-sm font-semibold">这个媒体库还没有工作集批次</h2>
             <p class="mt-1 text-xs text-[var(--text-secondary)]">回到概览，勾选文件夹后点击“设为工作集批次”，各 Task 共用这批文件夹。</p>
-            <RouterLink :to="overviewRoute" class="mt-3 inline-block text-xs text-[var(--brand-ink)]">返回概览 →</RouterLink>
+            <div class="mt-3 flex items-center justify-center gap-2">
+              <RouterLink :to="overviewRoute" class="text-xs text-[var(--brand-ink)]">返回概览 →</RouterLink>
+              <Button v-if="tier !== 'wide'" size="xs" variant="outline" data-testid="open-cabin" @click="cabinOpen = true">控制舱</Button>
+            </div>
           </div>
         </div>
 
-        <div v-else class="min-h-0 min-w-0 flex-1 overflow-y-auto" data-testid="results-pane">
-          <!-- The breadcrumb and the nav already name the page: the header
-               carries only the list's state, its filters and its actions. -->
-          <header class="sticky top-0 z-10 flex min-h-10 flex-col justify-center gap-1.5 border-b border-[var(--wire-strong)] bg-background px-3 py-1">
-            <div class="flex min-h-7 flex-wrap items-center gap-2">
-              <FilterTabs v-if="!executionView && !isMetadata && planCountTotal" v-model="planTab" :tabs="planTabs" />
-              <span class="font-mono text-xs text-[var(--text-secondary)]" data-testid="folder-count">
-                {{ record?.members.length ?? 0 }} 个文件夹
-              </span>
-              <Badge v-if="planNote" tone="warning">{{ planNote }}</Badge>
-              <template v-if="executionView">
-                <Badge tone="neutral">{{ EXECUTION_STATUS[executionView.status]?.label ?? executionView.status }}</Badge>
-                <span class="font-mono text-xs">{{ executionView.completed_components }}/{{ executionView.total_components }}</span>
-              </template>
-              <div class="ml-auto flex items-center gap-2">
-                <template v-if="generationProgress">
-                  <span class="text-xs tabular-nums">生成中 {{ generationProgress.done }}/{{ generationProgress.total }}</span>
-                  <Button
-                    size="xs"
-                    variant="ghost"
-                    @click="generation.cancel(worksetId!, operation, op!.active_generation!.generation_id)"
-                  >
-                    取消
-                  </Button>
-                </template>
-                <Button
-                  v-if="op?.active_execution && executionView"
-                  size="xs"
-                  variant="ghost"
-                  :disabled="execution.store.canceling"
-                  @click="execution.cancel(worksetId!, operation, executionView.execution_id)"
-                >
-                  {{ execution.store.canceling ? '取消中…' : '取消' }}
-                </Button>
-                <Button v-if="!generationProgress" size="xs" :variant="canExecute ? 'outline' : 'default'" :disabled="!op || sessionActive" data-testid="generate" @click="generate">
-                  {{ planId ? '重新生成计划' : '生成计划' }}
-                </Button>
-                <Button v-if="canExecute" size="xs" data-testid="execute" @click="execute">执行</Button>
-              </div>
-            </div>
-            <p v-if="!isMetadata && !executionView && planCounts.unchanged" class="text-xs text-[var(--text-secondary)]" data-testid="plan-unchanged">
-              {{ planCounts.unchanged }} 个名称不变（未显示）
-            </p>
-            <p v-if="generateError" class="text-xs text-[var(--danger-ink)]" role="alert">{{ generateError }}</p>
-            <p v-if="executeError" class="text-xs text-[var(--danger-ink)]" role="alert">{{ executeError }}</p>
-            <p v-if="executionView?.error_message" class="text-xs text-[var(--danger-ink)]">{{ executionView.error_message }}</p>
-          </header>
+        <template v-else>
+          <OperationHeader
+            :title="record?.title ?? label"
+            :library-name="record?.library?.name ?? null"
+            :operation="op"
+            :revision-label="null"
+            :generating="Boolean(generationProgress)"
+            :can-generate="canGenerate"
+            :generate-blocked="generateBlocked"
+            :progress="generationProgress"
+            :execute-blocked="executeBlocked"
+            :canceling="execution.store.canceling"
+            :busy="false"
+            :carriers="false"
+            @generate="generate()"
+            @cancel="cancelGeneration()"
+            @execute="execute()"
+            @cancel-execution="cancelExecution()"
+          >
+            <Button v-if="tier !== 'wide'" size="xs" variant="outline" data-testid="open-cabin" @click="cabinOpen = true">
+              控制舱
+              <span v-if="attentionTotal > 0" class="font-mono text-[var(--warning-ink)]">{{ attentionTotal }}</span>
+            </Button>
+          </OperationHeader>
 
-          <div class="px-3 pb-4" :data-testid="executionView ? 'execution' : 'plan'">
-            <template v-if="executionView">
-              <template v-if="memberBlock">
-                <ul class="mt-3 flex flex-wrap gap-1.5" aria-label="成员执行状态" data-testid="execution-member-counts">
-                  <li v-for="key in MEMBER_COUNT_ORDER" :key="key" class="flex items-center gap-1">
-                    <Badge :tone="MEMBER_STATUS[key].tone">{{ MEMBER_STATUS[key].label }}</Badge>
-                    <span class="font-mono text-xs tabular-nums" :data-testid="`execution-count-${key}`">{{ memberBlock.counts[key] }}</span>
-                  </li>
-                </ul>
-                <ul v-if="memberBlock.attention.length > 0" class="mt-3 border border-[var(--wire-mid)]" data-testid="execution-attention">
-                  <li
-                    v-for="member in memberBlock.attention"
-                    :key="member.member_id"
-                    class="border-b border-border/60 px-3 py-2 text-xs last:border-b-0"
-                    data-testid="execution-attention-item"
-                    :data-member-status="member.status"
-                  >
-                    <div class="flex items-center gap-2">
-                      <span class="min-w-0 flex-1 truncate font-heading font-semibold" :title="member.root_path">
-                        {{ memberNames.get(member.member_id) ?? member.root_path }}
-                      </span>
-                      <Badge :tone="MEMBER_STATUS[member.status].tone" class="shrink-0">{{ MEMBER_STATUS[member.status].label }}</Badge>
-                      <Button size="xs" variant="ghost" data-testid="execution-member-open" @click="toggleMember(member.member_id)">
-                        {{ openMembers.has(member.member_id) ? '收起' : '详情' }}
-                      </Button>
-                    </div>
-                    <p v-if="member.error_message" class="mt-1 text-xs text-[var(--danger-ink)]">{{ member.error_message }}</p>
-                    <p v-if="member.inventory_sync_error" class="mt-1 text-xs text-[var(--warning-ink)]">
+          <!-- One line per notice, as on the conversion page. -->
+          <p v-if="planNote" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--warning-ink)]" data-testid="plan-note">{{ planNote }}</p>
+          <p v-if="generateError" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]" role="alert">{{ generateError }}</p>
+          <p v-if="executeError" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]" role="alert">{{ executeError }}</p>
+          <p v-if="executionView?.error_message" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]">{{ executionView.error_message }}</p>
+
+          <!-- The list's own 48px toolbar: its line meets the nav's at y = 88. -->
+          <div class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-3 py-2 rail:px-4" data-testid="task-toolbar">
+            <FilterTabs v-if="!executionView && !isMetadata && planCountTotal" v-model="planTab" :tabs="planTabs" />
+            <span class="font-mono text-xs text-[var(--text-secondary)]" data-testid="folder-count">
+              {{ record?.members.length ?? 0 }} 个文件夹
+            </span>
+            <span v-if="isMetadata && planId && !executionView" class="text-xs text-[var(--text-secondary)]" data-testid="metadata-plan-count">
+              标签语言 {{ metadataLocaleLabel }} · 将刷新 {{ metadataPlanCounts.run }} 个 · 跳过 {{ metadataPlanCounts.skip }} 个
+            </span>
+            <span v-if="!isMetadata && !executionView && planCounts.unchanged" class="text-xs text-[var(--text-secondary)]" data-testid="plan-unchanged">
+              {{ planCounts.unchanged }} 个名称不变（未显示）
+            </span>
+          </div>
+
+          <div class="min-h-0 flex-1 overflow-y-auto" data-testid="results-pane">
+            <div v-if="executionView" data-testid="execution">
+              <p v-if="memberBlock && !memberBlock.attention.length" class="px-3 py-3 text-xs text-[var(--text-secondary)] rail:px-4">
+                没有需注意的文件夹。
+              </p>
+              <RowList
+                v-else-if="memberBlock"
+                :items="memberBlock.attention"
+                :item-key="(member) => member.member_id"
+                testid="execution-attention"
+              >
+                <template #head>
+                  <span>状态</span>
+                  <span>需注意的文件夹 {{ attentionTotal }}</span>
+                  <span />
+                </template>
+                <template #default="{ item: member }">
+                  <Badge :tone="MEMBER_STATUS[member.status].tone" class="justify-self-start">{{ MEMBER_STATUS[member.status].label }}</Badge>
+                  <div class="min-w-0 break-words" data-testid="execution-attention-item" :data-member-status="member.status">
+                    <span class="font-heading text-sm font-semibold" :title="member.root_path">
+                      {{ memberNames.get(member.member_id) ?? member.root_path }}
+                    </span>
+                    <p v-if="member.error_message" class="mt-0.5 text-[var(--danger-ink)]">{{ member.error_message }}</p>
+                    <p v-if="member.inventory_sync_error" class="mt-0.5 text-[var(--warning-ink)]">
                       磁盘结果与媒体库索引未完全同步：{{ member.inventory_sync_error }}
                     </p>
                     <TaskMemberResult
-                      v-if="openMembers.has(member.member_id) && worksetId && executionView"
+                      v-if="openMembers.has(member.member_id) && worksetId"
                       :workset-id="worksetId"
                       :operation="operation"
                       :execution-id="executionView.execution_id"
                       :member-id="member.member_id"
                     />
-                  </li>
-                </ul>
-                <p v-if="hiddenAttention > 0" class="mt-2 px-1 text-xs text-[var(--text-secondary)]" data-testid="execution-attention-more">
-                  另有 {{ hiddenAttention }} 个
-                </p>
-              </template>
-              <div v-if="isMetadata && coversQuery.data.value" class="mt-3 flex flex-wrap items-center gap-2 text-xs" data-testid="covers">
-                <span class="font-semibold text-[var(--text-secondary)]">封面</span>
-                <span>完成 {{ coversQuery.data.value.counts.succeeded }}</span>
-                <span>等待 {{ coversQuery.data.value.counts.pending + coversQuery.data.value.counts.running }}</span>
-                <span>跳过 {{ coversQuery.data.value.counts.skipped }}</span>
-                <span>失败 {{ coversQuery.data.value.counts.failed }}</span>
-                <span>已停止 {{ coversQuery.data.value.counts.canceled }}</span>
-                <Button
-                  v-if="coversQuery.data.value.counts.failed + coversQuery.data.value.counts.canceled > 0"
-                  size="xs"
-                  variant="outline"
-                  :disabled="coversMutation.isPending.value"
-                  @click="changeCovers('retry')"
-                >
-                  重试
-                </Button>
-                <Button
-                  v-if="coversQuery.data.value.counts.pending + coversQuery.data.value.counts.running > 0"
-                  size="xs"
-                  variant="ghost"
-                  :disabled="coversMutation.isPending.value"
-                  @click="changeCovers('cancel')"
-                >
-                  停止
-                </Button>
-                <span v-if="coversMutation.error.value" role="alert" class="text-[var(--danger-ink)]">{{ coversMutation.error.value.message }}</span>
-              </div>
-            </template>
-            <template v-else>
-              <p v-if="!planId && !generationProgress" class="py-3 text-xs text-[var(--text-secondary)]">尚未生成计划。</p>
-              <p v-else-if="isMetadata" class="py-3 text-xs text-[var(--text-secondary)]" data-testid="metadata-plan-count">
-                标签语言 {{ metadataLocaleLabel }} · 将刷新 {{ metadataPlanCounts.run }} 个 · 跳过 {{ metadataPlanCounts.skip }} 个
+                  </div>
+                  <Button size="xs" variant="ghost" class="self-start" data-testid="execution-member-open" @click="toggleMember(member.member_id)">
+                    {{ openMembers.has(member.member_id) ? '收起' : '详情' }}
+                  </Button>
+                </template>
+              </RowList>
+              <p v-if="hiddenAttention > 0" class="px-3 py-2 text-xs text-[var(--text-secondary)] rail:px-4" data-testid="execution-attention-more">
+                另有 {{ hiddenAttention }} 个
+              </p>
+            </div>
+            <div v-else data-testid="plan">
+              <p v-if="!planId && !generationProgress" class="px-3 py-3 text-xs text-[var(--text-secondary)] rail:px-4">尚未生成计划。</p>
+              <p v-else-if="isMetadata && planId" class="px-3 py-3 text-xs text-[var(--text-secondary)] rail:px-4">
+                识别计划不逐个列出文件夹；执行后，这里列出需注意的文件夹。
               </p>
               <TaskPlanTable v-else-if="planCountTotal" :components="renameComponents" :members="record?.members" :tab="planTab" :hidden="planHidden" />
-            </template>
+            </div>
           </div>
-        </div>
+        </template>
+
+        <Sheet v-if="tier !== 'wide'" :open="cabinOpen" title="控制舱" @close="closeCabin">
+          <ReuseCabin :in-drawer="true" />
+        </Sheet>
       </section>
+    </template>
+
+    <template #detail>
+      <ReuseCabin :in-drawer="false" />
     </template>
   </WorkbenchShell>
 </template>

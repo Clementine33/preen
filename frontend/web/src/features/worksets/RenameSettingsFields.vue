@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import SettingsApplyBar from '@/features/settings/SettingsApplyBar.vue'
 import SettingsColumn from '@/features/settings/SettingsColumn.vue'
 import SettingsField from '@/features/settings/SettingsField.vue'
-import SettingsHead from '@/features/settings/SettingsHead.vue'
-import SettingsSwitch from '@/features/settings/SettingsSwitch.vue'
+import SettingsPlate from '@/features/settings/SettingsPlate.vue'
+import SwitchRow from '@/features/settings/SwitchRow.vue'
 import { useTaskSettingsForm } from '@/features/settings/use-task-settings-form'
 
 /**
  * The deployment-wide rename settings (ADR 0008), edited and applied through
- * the Task settings endpoint, so they work with or without a record.
+ * the Task settings endpoint, so they work with or without a record. The
+ * default slot stacks the host's plates below the settings in one column;
+ * `dirty` tells the host while edits are unapplied.
  */
-defineProps<{ collapsible: boolean }>()
+defineProps<{ inDrawer?: boolean }>()
+const emit = defineEmits<{ dirty: [dirty: boolean] }>()
 
 const PLACEHOLDERS = [
   '{rj}',
@@ -41,19 +44,16 @@ const STRIPS = [
     key: 'strip_bracketed_title',
     id: 'rename-strip-bracketed',
     label: '去掉【…】',
-    mark: '【】',
   },
   {
     key: 'strip_tilde_title',
     id: 'rename-strip-tilde',
     label: '去掉 ～…～',
-    mark: '～～',
   },
   {
     key: 'strip_book_title',
     id: 'rename-strip-book',
     label: '去掉《…》',
-    mark: '《》',
   },
 ] as const
 
@@ -70,13 +70,10 @@ const { form, query, saved } = useTaskSettingsForm({
   }),
 })
 
+watch(form.dirty, dirty => emit('dirty', dirty))
+onBeforeUnmount(() => emit('dirty', false))
+
 const template = computed(() => form.value('template') ?? '')
-const summary = computed(() => {
-  if (!saved.value)
-    return '设置'
-  const marks = STRIPS.filter(strip => form.value(strip.key)).map(strip => `移除${strip.mark}`)
-  return [template.value, ...marks].join(' · ')
-})
 const stripsModified = computed(() => STRIPS.some(strip => form.modified(strip.key)))
 function undoStrips() {
   for (const strip of STRIPS) form.undo(strip.key)
@@ -98,20 +95,19 @@ function insertPlaceholder(placeholder: string) {
 </script>
 
 <template>
-  <SettingsColumn :summary="summary" :collapsible="collapsible">
+  <SettingsColumn :in-drawer="inDrawer">
     <p v-if="query.isError.value" class="text-xs text-[var(--danger-ink)]" role="alert">
       设置读取失败：{{ (query.error.value as Error)?.message }}
       <Button size="xs" variant="outline" class="ml-2" @click="query.refetch()">重试</Button>
     </p>
     <p v-else-if="!saved" class="text-xs text-[var(--text-secondary)]">加载中…</p>
     <template v-else>
-      <div>
-        <SettingsHead
-          scope="所有重命名记录共用这组设置。"
-          :can-restore="form.canRestoreDefaults.value"
-          :disabled="form.applying.value"
-          @restore="form.restoreDefaults()"
-        />
+      <SettingsPlate
+        scope="所有重命名记录共用这组设置。"
+        :can-restore="form.canRestoreDefaults.value"
+        :disabled="form.applying.value"
+        @restore="form.restoreDefaults()"
+      >
         <SettingsField
           id="rename-template"
           label="命名模板"
@@ -171,21 +167,21 @@ function insertPlaceholder(placeholder: string) {
           :disabled="form.applying.value"
           @undo="undoStrips"
         >
-          <div class="flex flex-col gap-2">
-            <SettingsSwitch
+          <div class="divide-y divide-[var(--wire-fine)]">
+            <SwitchRow
               v-for="strip in STRIPS"
               :key="strip.key"
+              :label="strip.label"
               :checked="form.value(strip.key)"
               :disabled="form.applying.value"
               :testid="strip.id"
-              @change="form.set(strip.key, $event)"
-            >
-              {{ strip.label }}
-            </SettingsSwitch>
+              @change="form.set(strip.key, !form.value(strip.key))"
+            />
           </div>
         </SettingsField>
-      </div>
+      </SettingsPlate>
     </template>
+    <slot />
     <template #bar>
       <SettingsApplyBar
         v-if="form.dirty.value"

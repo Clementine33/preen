@@ -1,21 +1,24 @@
 <script setup lang="ts">
 import type { MetadataSettings } from '@/lib/api/types'
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { Button } from '@/components/ui/button'
 import SettingsApplyBar from '@/features/settings/SettingsApplyBar.vue'
 import SettingsColumn from '@/features/settings/SettingsColumn.vue'
 import SettingsField from '@/features/settings/SettingsField.vue'
-import SettingsHead from '@/features/settings/SettingsHead.vue'
 import SettingsOptions from '@/features/settings/SettingsOptions.vue'
+import SettingsPlate from '@/features/settings/SettingsPlate.vue'
 import SettingsSegmented from '@/features/settings/SettingsSegmented.vue'
-import SettingsSwitch from '@/features/settings/SettingsSwitch.vue'
+import SwitchRow from '@/features/settings/SwitchRow.vue'
 import { useTaskSettingsForm } from '@/features/settings/use-task-settings-form'
 
 /**
- * The deployment-wide metadata refresh settings (ADR 0008), edited and applied
- * through the Task settings endpoint, so they work with or without a record.
+ * The deployment-wide 识别 (metadata refresh) settings (ADR 0008), edited and
+ * applied through the Task settings endpoint, so they work with or without a
+ * record. The default slot stacks the host's plates below the settings in one
+ * column; `dirty` tells the host while edits are unapplied.
  */
-defineProps<{ collapsible: boolean }>()
+defineProps<{ inDrawer?: boolean }>()
+const emit = defineEmits<{ dirty: [dirty: boolean] }>()
 
 const MODES = [
   { value: 'fill_missing', label: '只补缺失', hint: '数据已齐的作品跳过，只在缺封面时补封面。' },
@@ -31,7 +34,7 @@ const DEFAULTS: Required<MetadataSettings> = { mode: 'fill_missing', locale: 'ja
 
 const { form, query, saved } = useTaskSettingsForm({
   operation: 'metadata_refresh',
-  label: '元数据刷新',
+  label: '识别',
   defaults: DEFAULTS,
   toView: (s): Required<MetadataSettings> => ({ mode: s.mode, locale: s.locale, download_cover: s.download_cover }),
 })
@@ -39,36 +42,24 @@ const { form, query, saved } = useTaskSettingsForm({
 // The backend drops the cover download for a dynamic refresh, so the box is
 // shown off and says why.
 const coverLocked = computed(() => form.value('mode') === 'refresh_dynamic')
-const summary = computed(() => {
-  if (!saved.value)
-    return '设置'
-  const label = (options: { value: string, label: string }[], value: string) =>
-    options.find(option => option.value === value)?.label ?? value
-  const mode = form.value('mode')
-  return [
-    label(MODES, mode),
-    label(LOCALES, form.value('locale')),
-    ...(form.value('download_cover') && !coverLocked.value
-      ? ['封面']
-      : []),
-  ].join(' · ')
-})
+watch(form.dirty, dirty => emit('dirty', dirty))
+onBeforeUnmount(() => emit('dirty', false))
 </script>
 
 <template>
-  <SettingsColumn :summary="summary" :collapsible="collapsible">
+  <SettingsColumn :in-drawer="inDrawer">
     <p v-if="query.isError.value" class="text-xs text-[var(--danger-ink)]" role="alert">
       设置读取失败：{{ (query.error.value as Error)?.message }}
       <Button size="xs" variant="outline" class="ml-2" @click="query.refetch()">重试</Button>
     </p>
     <p v-else-if="!saved" class="text-xs text-[var(--text-secondary)]">加载中…</p>
-    <div v-else>
-      <SettingsHead
-        scope="所有元数据刷新记录共用这组设置。"
-        :can-restore="form.canRestoreDefaults.value"
-        :disabled="form.applying.value"
-        @restore="form.restoreDefaults()"
-      />
+    <SettingsPlate
+      v-else
+      scope="所有识别记录共用这组设置。"
+      :can-restore="form.canRestoreDefaults.value"
+      :disabled="form.applying.value"
+      @restore="form.restoreDefaults()"
+    >
       <SettingsField
         id="metadata-mode"
         label="刷新范围"
@@ -110,19 +101,19 @@ const summary = computed(() => {
         :disabled="form.applying.value || coverLocked"
         @undo="form.undo('download_cover')"
       >
-        <SettingsSwitch
+        <SwitchRow
+          label="下载封面"
           :checked="form.value('download_cover') && !coverLocked"
           :disabled="form.applying.value || coverLocked"
           testid="metadata-cover"
-          @change="form.set('download_cover', $event)"
-        >
-          下载封面
-        </SettingsSwitch>
+          @change="form.set('download_cover', !form.value('download_cover'))"
+        />
         <p v-if="coverLocked" class="text-xs text-[var(--text-secondary)]" data-testid="metadata-cover-reason">
           刷新动态数据不会下载封面
         </p>
       </SettingsField>
-    </div>
+    </SettingsPlate>
+    <slot />
     <template #bar>
       <SettingsApplyBar
         v-if="form.dirty.value"

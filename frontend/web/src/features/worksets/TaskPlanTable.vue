@@ -5,13 +5,14 @@ import { Badge } from '@/components/ui/badge'
 import RowList from '@/features/worksets/RowList.vue'
 
 /**
- * The frozen proposals of a rename plan, as a static two-line table: the old
- * name above, the new name below, so the eye zigzags old → new down the list.
- * A whole-library plan is mostly folders whose name does not change, so those
- * are never drawn; the page's tabs choose among renames, skipped (blocked)
- * folders and followed hand renames, and own the counts, and read only the
- * chosen category from the server (`hidden` says how many it left out). Both lines carry the parent folder in grey: a rename only
- * changes the last segment, and the shared prefix shows it stays in place.
+ * The frozen proposals of a rename plan, as a two-line table: the old name
+ * above, the new name below, both wrapped whole rather than cut, so the eye
+ * zigzags old → new down the list. A whole-library plan is mostly folders whose
+ * name does not change, so those are never drawn; the page's tabs choose
+ * among renames, skipped (blocked) folders and followed hand renames, own the
+ * counts, and read only the chosen category from the server (`hidden` says how many it left out).
+ * Both lines carry the parent folder in grey: a rename only changes the last
+ * segment, and the shared prefix shows it stays in place.
  * Review always shows the frozen payload (ADR 0012).
  */
 const props = withDefaults(defineProps<{
@@ -73,29 +74,33 @@ function secondLine(component: RenameComponent): string {
 
 <template>
   <div>
-    <p v-if="!shown.length" class="px-2 py-3 text-xs text-[var(--text-secondary)]" data-testid="plan-empty">没有这一类的文件夹。</p>
+    <p v-if="!shown.length" class="px-3 py-3 text-xs rail:px-4 text-[var(--text-secondary)]" data-testid="plan-empty">没有这一类的文件夹。</p>
     <RowList
       v-else
       :items="shown"
       :item-key="(component) => component.member_id"
       testid="task-plan-table"
-      row-class="h-12 [contain-intrinsic-size:auto_48px]"
     >
+      <template #head>
+        <span>结果</span>
+        <span>原名称 ↘ {{ tab === 'blocked' ? '原因' : '新名称' }}</span>
+      </template>
       <template #default="{ item }">
-        <Badge :tone="ACTIONS[item.action]?.tone ?? 'neutral'">{{ ACTIONS[item.action]?.label ?? item.action }}</Badge>
-        <span class="flex min-w-0 flex-col">
-          <span class="truncate" :title="item.source_name">
+        <Badge :tone="ACTIONS[item.action]?.tone ?? 'neutral'" class="justify-self-start">{{ ACTIONS[item.action]?.label ?? item.action }}</Badge>
+        <!-- Long names wrap: the whole name is the review, never an ellipsis. -->
+        <span class="flex min-w-0 flex-col break-words">
+          <span data-testid="plan-source">
             <span v-if="parents.get(item.member_id)" class="text-[var(--text-muted)]">{{ parents.get(item.member_id) }}</span>{{ item.source_name }}
             <span v-if="item.observed_name" class="font-sans text-xs text-[var(--text-secondary)]">
               已手动改名为 {{ item.observed_name }}
             </span>
           </span>
-          <span class="truncate text-[var(--text-secondary)]" :title="secondLine(item)">
+          <span class="text-[var(--text-secondary)]" data-testid="plan-target">
             ↘ <span v-if="item.action !== 'blocked' && parents.get(item.member_id)" class="text-[var(--text-muted)]">{{ parents.get(item.member_id) }}</span>{{ secondLine(item) }}
           </span>
         </span>
       </template>
     </RowList>
-    <p v-if="hidden > 0" class="px-2 py-2 text-xs text-[var(--text-secondary)]" data-testid="plan-more">另有 {{ hidden }} 条</p>
+    <p v-if="hidden > 0" class="px-3 py-2 text-xs rail:px-4 text-[var(--text-secondary)]" data-testid="plan-more">另有 {{ hidden }} 条</p>
   </div>
 </template>

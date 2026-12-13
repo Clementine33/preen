@@ -22,7 +22,7 @@ export interface SettingsFormOptions<S extends object> {
   defaults: MaybeRefOrGetter<S | undefined>
   /** Persist the edited fields over the saved settings. */
   save: (edits: Partial<S>) => Promise<unknown>
-  /** Names the kind in refusals: 转换, 重命名, 元数据刷新. */
+  /** Names the kind in refusals: 转换, 重命名, 识别. */
   label: string
   /** The saved copy moved on the server: reload it. Edits stay. */
   onConflict?: () => void

@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import type { Operation } from '@/lib/api/types'
 import { SlidersHorizontal } from '@lucide/vue'
+import { computed } from 'vue'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 
 /**
  * Compact operation context: workspace identity and the generate / execute
- * actions. Planning state, counts and notices live in OperationCabin. A
- * planned revision is directly executable — there is no separate
- * confirmation step.
+ * actions, shared by the conversion, rename and 识别 pages. Planning state and
+ * counts live in the page's detail column and list toolbar. A planned
+ * revision is directly executable — there is no separate confirmation step.
+ * The conversion's carriers (全局设置, 执行结果) are its own; a Task page
+ * turns them off and adds its buttons through the default slot.
  */
-defineProps<{
+const props = withDefaults(defineProps<{
   title: string
   libraryName: string | null
   operation: Operation | null
@@ -25,7 +28,18 @@ defineProps<{
   busy: boolean
   /** Whether the conversion global settings drawer/panel is open. */
   settingsOpen?: boolean
-}>()
+  /** Why generating is unavailable, shown on the disabled button. */
+  generateBlocked?: string | null
+  /** Live progress of the running generation; defaults to the operation's polled one. */
+  progress?: { done: number, total: number } | null
+  /** Show the conversion's 全局设置 and 执行结果 buttons. */
+  carriers?: boolean
+}>(), {
+  settingsOpen: false,
+  generateBlocked: null,
+  progress: null,
+  carriers: true,
+})
 
 const emit = defineEmits<{
   'generate': []
@@ -36,6 +50,13 @@ const emit = defineEmits<{
   'cancel-execution': []
   'restore-current': []
 }>()
+
+const generationProgress = computed(() => {
+  const active = props.operation?.active_generation
+  return props.progress ?? (active
+    ? { done: active.completed_roots, total: active.total_roots }
+    : null)
+})
 </script>
 
 <template>
@@ -50,6 +71,7 @@ const emit = defineEmits<{
           <p v-if="libraryName && libraryName !== title" class="truncate text-xs text-[var(--text-secondary)]">{{ libraryName }}</p>
         </div>
         <Button
+          v-if="carriers"
           variant="ghost"
           size="xs"
           :aria-pressed="settingsOpen"
@@ -64,10 +86,22 @@ const emit = defineEmits<{
       <Badge v-if="revisionLabel" tone="neutral">{{ revisionLabel }}</Badge>
 
       <div class="ml-auto flex flex-wrap items-center gap-1.5">
-        <Button v-if="operation?.active_generation" variant="destructive" size="xs" :disabled="busy" @click="emit('cancel')">
-          取消生成
-        </Button>
-        <Button v-else size="xs" :disabled="!canGenerate || busy" data-testid="start-generation" @click="emit('generate')">
+        <template v-if="operation?.active_generation">
+          <span v-if="generationProgress" class="font-mono text-xs tabular-nums text-[var(--text-secondary)]" data-testid="generation-progress">
+            生成中 {{ generationProgress.done }}/{{ generationProgress.total }}
+          </span>
+          <Button variant="destructive" size="xs" :disabled="busy" data-testid="cancel-generation" @click="emit('cancel')">
+            取消生成
+          </Button>
+        </template>
+        <Button
+          v-else
+          size="xs"
+          :disabled="!canGenerate || busy"
+          :title="generateBlocked ?? undefined"
+          data-testid="start-generation"
+          @click="emit('generate')"
+        >
           生成计划
         </Button>
         <Button
@@ -94,6 +128,7 @@ const emit = defineEmits<{
         <!-- The status page (plan facts and the session report) is always
              reachable, also below the wide tier where it has no column. -->
         <Button
+          v-if="carriers"
           variant="ghost"
           size="xs"
           data-testid="open-execution"
@@ -102,6 +137,7 @@ const emit = defineEmits<{
           执行结果
         </Button>
         <Button v-if="revisionLabel" variant="ghost" size="xs" @click="emit('restore-current')">回到当前草稿</Button>
+        <slot />
       </div>
     </div>
   </header>

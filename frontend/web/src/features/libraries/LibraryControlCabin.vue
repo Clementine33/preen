@@ -5,7 +5,7 @@ import { ChevronRight, Square } from '@lucide/vue'
 import { computed } from 'vue'
 import { canEnableIntake, intakeLockedTitle } from '@/composables/use-intake-toggle'
 import ScanProgressBar from '@/features/libraries/ScanProgressBar.vue'
-import SwitchRow from '@/features/libraries/SwitchRow.vue'
+import SwitchRow from '@/features/settings/SwitchRow.vue'
 import { intakeProgressText } from '@/lib/intake-text'
 import { scanStateText } from '@/lib/scan-text'
 

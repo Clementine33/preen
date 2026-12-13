@@ -58,7 +58,7 @@ test('select one batch and reuse its members and independent plans across tasks'
     await page.goto(overview)
     await page.getByTestId('nav-metadata-refresh').click()
     await expect(page.getByTestId('task-page-metadata_refresh')).toContainText('2 个文件夹')
-    await page.getByTestId('generate').click()
+    await page.getByTestId('start-generation').click()
     await expect(page.getByTestId('metadata-plan-count')).toContainText('将刷新 2 个')
     const metadataPlanId = await readPlanId('metadata_refresh')
 

@@ -3,6 +3,9 @@
     "libraryPatchRequest": {
       "additionalProperties": false,
       "properties": {
+        "auto_scan": {
+          "type": "boolean"
+        },
         "intake_metadata_refresh": {
           "anyOf": [
             {
@@ -32,6 +35,9 @@
               "type": "null"
             }
           ]
+        },
+        "remote": {
+          "type": "boolean"
         },
         "storage_class": {
           "enum": [

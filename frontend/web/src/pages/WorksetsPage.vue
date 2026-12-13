@@ -70,24 +70,33 @@ function openEdit(libraryId: string) {
 }
 
 async function saveLibrary(
-  { storage_class, is_default, ...input }: CreateLibraryInput & {
+  { storage_class, remote, auto_scan, is_default, ...input }: CreateLibraryInput & {
     storage_class: StorageClass
+    remote: boolean
+    auto_scan: boolean
     is_default?: boolean
   },
 ) {
   saving.value = true
   try {
     if (editing.value && editingLibrary.value) {
-      await edit.save(editingLibrary.value.id, { name: input.name, storage_class, is_default })
+      await edit.save(editingLibrary.value.id, {
+        name: input.name,
+        storage_class,
+        remote,
+        auto_scan,
+        is_default,
+      })
     }
     else {
       const created = await createMutation.mutateAsync(input)
       ui.setActiveLibrary(created.id)
-      // Create takes no storage class; a new library starts on HDD. Once it
-      // exists, a failed follow-up reopens it as an edit rather than a re-create.
+      // Create takes no settings; a new library starts on HDD, local, with
+      // automatic scans. Once it exists, a failed follow-up reopens it as an
+      // edit rather than a re-create.
       editing.value = true
-      if (storage_class !== 'hdd') {
-        await edit.save(created.id, { storage_class })
+      if (storage_class !== 'hdd' || remote || !auto_scan) {
+        await edit.save(created.id, { storage_class, remote, auto_scan })
       }
     }
     managerOpen.value = false

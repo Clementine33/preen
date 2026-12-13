@@ -186,7 +186,9 @@ CREATE TABLE libraries (
     storage_class TEXT NOT NULL DEFAULT 'hdd' CHECK (storage_class IN ('hdd', 'ssd')),
     intake_metadata_refresh INTEGER NOT NULL DEFAULT 0 CHECK (intake_metadata_refresh IN (0, 1)),
     intake_rename INTEGER NOT NULL DEFAULT 0 CHECK (intake_rename IN (0, 1)),
-    intake_enabled_at TEXT
+    intake_enabled_at TEXT,
+    remote INTEGER NOT NULL DEFAULT 0 CHECK (remote IN (0, 1)),
+    auto_scan INTEGER NOT NULL DEFAULT 1 CHECK (auto_scan IN (0, 1))
 );
 
 CREATE UNIQUE INDEX idx_libraries_root_path ON libraries(root_path);

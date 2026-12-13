@@ -32,6 +32,8 @@ function library(id: string, name: string, root: string): Library {
     intake_rename: false,
     intake_enabled_at: null,
     storage_class: 'hdd',
+    remote: false,
+    auto_scan: true,
   }
 }
 

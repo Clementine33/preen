@@ -25,6 +25,8 @@ const library: Library = {
   intake_rename: false,
   intake_enabled_at: '2026-01-01T00:00:00Z',
   storage_class: 'hdd',
+  remote: false,
+  auto_scan: true,
 }
 
 function run(over: Partial<IntakeRun>): IntakeRun {

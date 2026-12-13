@@ -18,6 +18,9 @@
     "libraryResponse": {
       "additionalProperties": false,
       "properties": {
+        "auto_scan": {
+          "type": "boolean"
+        },
         "created_at": {
           "format": "date-time",
           "type": "string"
@@ -62,6 +65,9 @@
         "name": {
           "type": "string"
         },
+        "remote": {
+          "type": "boolean"
+        },
         "root_path": {
           "type": "string"
         },
@@ -82,6 +88,8 @@
         "name",
         "root_path",
         "storage_class",
+        "remote",
+        "auto_scan",
         "created_at",
         "updated_at",
         "last_scan_at",

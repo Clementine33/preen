@@ -240,8 +240,43 @@ func TestFailedInitialMigrationCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if version := migrationVersion(t, repo.DB()); version != 11 {
+	if version := migrationVersion(t, repo.DB()); version != 12 {
 		t.Fatalf("initial retry version = %d", version)
+	}
+}
+
+// TestFrozenInitialUpgradeKeepsLibrariesWithSettingDefaults opens a database
+// at the frozen 00008 release with a library row, then upgrades it with the
+// current migrations: the row survives and takes remote=false, auto_scan=true.
+func TestFrozenInitialUpgradeKeepsLibrariesWithSettingDefaults(t *testing.T) {
+	initial, err := os.ReadFile(filepath.Join("migrations", "00008_initial.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "cache.db")
+	old, err := sqlite.OpenReleaseWithMigrations(path, fstest.MapFS{"00008_initial.sql": {Data: initial}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, execErr := old.DB().Exec(
+		"INSERT INTO libraries (id, name, root_path, root_path_key, storage_class) VALUES ('lib', 'Music', '/music', '/music', 'ssd')",
+	); execErr != nil {
+		t.Fatal(execErr)
+	}
+	if closeErr := old.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	repo, err := sqlite.NewRepository(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	if version := migrationVersion(t, repo.DB()); version != 12 {
+		t.Fatalf("upgraded version = %d", version)
+	}
+	lib, err := repo.GetLibrary("lib")
+	if err != nil || lib.Name != "Music" || lib.StorageClass != "ssd" || lib.Remote || !lib.AutoScan {
+		t.Fatalf("upgraded library = %+v, err = %v", lib, err)
 	}
 }
 

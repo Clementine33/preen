@@ -440,14 +440,22 @@ function openManager() {
   managerOpen.value = true
 }
 
-async function saveLibrary({ storage_class, is_default, name }: CreateLibraryInput & {
+async function saveLibrary({ storage_class, remote, auto_scan, is_default, name }: CreateLibraryInput & {
   storage_class: StorageClass
+  remote: boolean
+  auto_scan: boolean
   is_default?: boolean
 }) {
   if (!activeLibrary.value)
     return
   try {
-    await libraryEdit.save(activeLibrary.value.id, { name, storage_class, is_default })
+    await libraryEdit.save(activeLibrary.value.id, {
+      name,
+      storage_class,
+      remote,
+      auto_scan,
+      is_default,
+    })
     managerOpen.value = false
   }
   catch {

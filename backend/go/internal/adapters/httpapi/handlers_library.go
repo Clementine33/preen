@@ -86,8 +86,9 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toLibraryResponse(lib))
 }
 
-// patchLibrary edits one library's name, storage class and intake switches in one
-// transaction (library.Patch), so a refusal changes nothing. Only the fields the
+// patchLibrary edits one library's name, storage class, remote mark,
+// automatic-scan switch and intake switches in one transaction (library.Patch),
+// so a refusal changes nothing. Only the fields the
 // request carries change; the root is fixed at creation, so a root_path field
 // is an unknown field.
 func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
@@ -111,8 +112,16 @@ func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 		storageClass = &value
 	}
+	remote, ok := optionalBool(w, "remote", req.Remote)
+	if !ok {
+		return
+	}
+	autoScan, ok := optionalBool(w, "auto_scan", req.AutoScan)
+	if !ok {
+		return
+	}
 	updated, err := s.deps.Library.Patch(r.PathValue("id"), library.PatchRequest{
-		Name: req.Name, StorageClass: storageClass,
+		Name: req.Name, StorageClass: storageClass, Remote: remote, AutoScan: autoScan,
 		MetadataRefresh: req.IntakeMetadataRefresh, Rename: req.IntakeRename,
 	})
 	if err != nil {
@@ -129,6 +138,20 @@ func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, toLibraryResponse(updated))
+}
+
+// optionalBool decodes an omittable JSON boolean field; null, being neither
+// omitted nor a boolean, is refused like any other non-boolean value.
+func optionalBool(w http.ResponseWriter, field string, raw json.RawMessage) (*bool, bool) {
+	if raw == nil {
+		return nil, true
+	}
+	var value bool
+	if string(raw) == "null" || json.Unmarshal(raw, &value) != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", field+" must be a boolean")
+		return nil, false
+	}
+	return &value, true
 }
 
 // deleteLibrary removes a library entry together with its record; the media and

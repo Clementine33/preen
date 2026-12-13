@@ -128,6 +128,8 @@ type libraryResponse struct {
 	Name           string     `json:"name"`
 	RootPath       string     `json:"root_path"`
 	StorageClass   string     `json:"storage_class"    jsonschema:"enum=hdd,enum=ssd"`
+	Remote         bool       `json:"remote"`
+	AutoScan       bool       `json:"auto_scan"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
 	LastScanAt     *time.Time `json:"last_scan_at"`
@@ -147,6 +149,8 @@ func toLibraryResponse(l *library.Library) libraryResponse {
 		Name:           l.Name,
 		RootPath:       l.RootPath,
 		StorageClass:   string(l.StorageClass),
+		Remote:         l.Remote,
+		AutoScan:       l.AutoScan,
 		CreatedAt:      l.CreatedAt,
 		UpdatedAt:      l.UpdatedAt,
 		LastScanAt:     l.LastScanAt,
@@ -170,6 +174,8 @@ type libraryCreateRequest struct {
 type libraryPatchRequest struct {
 	Name         *string         `json:"name"`
 	StorageClass json.RawMessage `json:"storage_class"`
+	Remote       json.RawMessage `json:"remote"`
+	AutoScan     json.RawMessage `json:"auto_scan"`
 	// Omitted switches keep their value; turning one on needs a successful last scan.
 	IntakeMetadataRefresh *bool `json:"intake_metadata_refresh"`
 	IntakeRename          *bool `json:"intake_rename"`

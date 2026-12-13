@@ -91,6 +91,41 @@ func TestCreateAndGetLibrary(t *testing.T) {
 	}
 }
 
+// TestLibrarySettingsEditOnlyTheirOwnField covers the remote and auto-scan
+// settings: a new library takes the defaults, an explicit false applies, and an
+// edit of one field leaves another field's earlier edit in place.
+func TestLibrarySettingsEditOnlyTheirOwnField(t *testing.T) {
+	repo := newTestRepository(t)
+	lib, err := repo.CreateLibrary("Music", "/music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib.Remote || !lib.AutoScan {
+		t.Fatalf("defaults: remote=%v auto_scan=%v", lib.Remote, lib.AutoScan)
+	}
+	if _, err = repo.UpdateLibrary(lib.ID, func(l *library.Library) error { l.Remote = true; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	disable := func(l *library.Library) error { l.AutoScan = false; return nil }
+	if _, err = repo.UpdateLibrary(lib.ID, disable); err != nil {
+		t.Fatal(err)
+	}
+	got, err := repo.GetLibrary(lib.ID)
+	if err != nil || !got.Remote || got.AutoScan || got.StorageClass != library.StorageHDD {
+		t.Fatalf("after separate edits: %+v, err = %v", got, err)
+	}
+	if _, err = repo.UpdateLibrary(
+		lib.ID,
+		func(l *library.Library) error { l.Remote = false; return nil },
+	); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := repo.ListLibraries()
+	if err != nil || len(listed) != 1 || listed[0].Remote || listed[0].AutoScan {
+		t.Fatalf("listed after explicit false: %+v, err = %v", listed, err)
+	}
+}
+
 func TestCreateLibraryDuplicateRootPath(t *testing.T) {
 	repo := newTestRepository(t)
 

@@ -65,7 +65,7 @@ func (r *Repository) CreateLibrary(name, rootPath string) (*library.Library, err
 func (r *Repository) ListLibraries() ([]*library.Library, error) {
 	rows, err := r.db.Query(`
 		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class,
-		       intake_metadata_refresh, intake_rename, intake_enabled_at
+		       intake_metadata_refresh, intake_rename, intake_enabled_at, remote, auto_scan
 		FROM libraries ORDER BY created_at DESC
 	`)
 	if err != nil {
@@ -89,7 +89,7 @@ func (r *Repository) ListLibraries() ([]*library.Library, error) {
 
 // selectLibrary is the column list scanLibrary decodes.
 const selectLibrary = `SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error,
-	storage_class, intake_metadata_refresh, intake_rename, intake_enabled_at FROM libraries`
+	storage_class, intake_metadata_refresh, intake_rename, intake_enabled_at, remote, auto_scan FROM libraries`
 
 // GetLibrary retrieves a library by id.
 func (r *Repository) GetLibrary(id string) (*library.Library, error) {
@@ -105,7 +105,8 @@ func (r *Repository) GetLibrary(id string) (*library.Library, error) {
 }
 
 // UpdateLibrary reads the library row inside a write transaction, lets edit
-// change it and writes the name, storage class and intake switches back, so
+// change it and writes the name, storage class, remote mark, automatic-scan
+// switch and intake switches back, so
 // the edit's rules judge the row that is written. The root is fixed at
 // creation: paths stored under it (member paths, the inventory, copy bindings)
 // are relative to it, so there is no rebinding. enabled_at is written in
@@ -132,9 +133,9 @@ func (r *Repository) UpdateLibrary(id string, edit func(*library.Library) error)
 		at = formatWorksTimestamp(*lib.Intake.EnabledAt)
 	}
 	if _, err = tx.Exec(
-		`UPDATE libraries SET name = ?, storage_class = ?, updated_at = ?,
+		`UPDATE libraries SET name = ?, storage_class = ?, remote = ?, auto_scan = ?, updated_at = ?,
 		 intake_metadata_refresh = ?, intake_rename = ?, intake_enabled_at = ? WHERE id = ?`,
-		lib.Name, lib.StorageClass, time.Now().Format(timeFormat),
+		lib.Name, lib.StorageClass, lib.Remote, lib.AutoScan, time.Now().Format(timeFormat),
 		lib.Intake.MetadataRefresh, lib.Intake.Rename, at, id,
 	); err != nil {
 		return nil, err
@@ -267,6 +268,8 @@ func scanLibrary(row interface{ Scan(...any) error }) (*library.Library, error) 
 		&l.Intake.MetadataRefresh,
 		&l.Intake.Rename,
 		&intakeAt,
+		&l.Remote,
+		&l.AutoScan,
 	); err != nil {
 		return nil, err
 	}

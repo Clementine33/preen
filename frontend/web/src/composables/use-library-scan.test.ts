@@ -18,6 +18,8 @@ const library: Library = {
   intake_rename: false,
   intake_enabled_at: null,
   storage_class: 'hdd',
+  remote: false,
+  auto_scan: true,
 }
 
 const dirs: LibraryDir[] = [

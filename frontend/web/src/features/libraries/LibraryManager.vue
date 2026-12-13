@@ -21,6 +21,8 @@ const emit = defineEmits<{
   // names one that exists, so a new library is set default by editing it.
   save: [value: CreateLibraryInput & {
     storage_class: StorageClass
+    remote: boolean
+    auto_scan: boolean
     is_default?: boolean
   }]
   remove: [id: string]
@@ -30,6 +32,8 @@ const adapter = useDesktopAdapter()
 const name = ref('')
 const rootPath = ref('')
 const ssd = ref(false)
+const remote = ref(false)
+const autoScan = ref(true)
 const makeDefault = ref(false)
 
 watch(
@@ -40,6 +44,8 @@ watch(
     name.value = props.library?.name ?? ''
     rootPath.value = props.library?.root_path ?? ''
     ssd.value = props.library?.storage_class === 'ssd'
+    remote.value = props.library?.remote ?? false
+    autoScan.value = props.library?.auto_scan ?? true
     makeDefault.value = props.isDefault ?? false
   },
   { immediate: true },
@@ -58,6 +64,8 @@ function submit() {
     name: name.value,
     root_path: rootPath.value,
     storage_class: ssd.value ? 'ssd' : 'hdd',
+    remote: remote.value,
+    auto_scan: autoScan.value,
     ...(props.library
       ? {
           is_default: makeDefault.value,
@@ -122,6 +130,23 @@ function submit() {
           <span class="mt-0.5 block text-xs text-muted-foreground">
             决定读取媒体信息和转换时的并行宽度。
           </span>
+        </span>
+      </label>
+
+      <label class="mt-4 flex min-h-11 cursor-pointer items-start gap-3 rail:min-h-0">
+        <input v-model="remote" type="checkbox" class="mt-0.5 size-4 shrink-0" data-testid="library-remote">
+        <span>
+          <span class="block text-sm font-medium">远程盘</span>
+          <span class="mt-0.5 block text-xs text-muted-foreground">
+            媒体经网络挂载时勾选；漏标会让库存静默落后于磁盘。
+          </span>
+        </span>
+      </label>
+
+      <label class="mt-4 flex min-h-11 cursor-pointer items-start gap-3 rail:min-h-0">
+        <input v-model="autoScan" type="checkbox" class="mt-0.5 size-4 shrink-0" data-testid="library-auto-scan">
+        <span>
+          <span class="block text-sm font-medium">自动扫描</span>
         </span>
       </label>
 

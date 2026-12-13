@@ -19,6 +19,8 @@ function library(id: string, name: string, over: Partial<Library> = {}): Library
     name,
     root_path: `/${id}`,
     storage_class: 'hdd',
+    remote: false,
+    auto_scan: true,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     last_scan_at: null,

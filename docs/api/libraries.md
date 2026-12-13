@@ -26,14 +26,24 @@ Schema: [libraryResponse](schema/libraryResponse.json). `POST /api/v1/libraries`
 requires `root_path` to exist as a directory on the machine the backend runs on,
 otherwise 400 `LIBRARY_ROOT_INVALID`. Overlap and duplicate checks below stay
 lexical. The web client shows the root read-only once the library exists.
-New libraries default to `storage_class: "hdd"`. `PATCH` applies only the fields
-present (`name`, `storage_class`, the intake switches in [libraryPatchRequest](schema/libraryPatchRequest.json));
-any other `storage_class` value (including `""` and `null`) returns
-400 `INVALID_STORAGE_CLASS`. An omitted value preserves the current setting,
+New libraries default to `storage_class: "hdd"`, `remote: false` and
+`auto_scan: true`; the creation body carries none of them. `PATCH` applies only
+the fields present (`name`, `storage_class`, `remote`, `auto_scan`, the intake
+switches in [libraryPatchRequest](schema/libraryPatchRequest.json)); any other
+`storage_class` value (including `""` and `null`) returns
+400 `INVALID_STORAGE_CLASS`, and a `remote` or `auto_scan` that is not a JSON
+boolean (including `null`, numbers and strings) returns 400 `INVALID_ARGUMENT`.
+An explicit `false` applies. An omitted value preserves the current setting,
 including when edits to different fields overlap: one `PATCH` reads the row and
 writes its changes in a single transaction, so concurrent requests never undo each
-other's fields. Renaming a library
-preserves its storage class; deleting it deletes that setting with the library.
+other's fields. Renaming a library preserves its settings; deleting it deletes
+them with the library.
+
+`remote` marks a Remote Library: one reached over the network, which Preen
+never listens to for changes. An unmarked network mount lets the inventory
+silently fall behind the disk. `auto_scan` enables Automatic Scans of the
+library (ADR 0022). Both are stored and returned by every library response
+(list, single, create, `PATCH`); they do not yet change scan behaviour.
 Storage-class edits need no idle admission slot: started execution sessions and
 media-facts batches keep their captured concurrency, and later work reads the
 new value. Queued execution sessions capture it when the worker starts processing

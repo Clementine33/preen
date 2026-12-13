@@ -3,7 +3,6 @@ package httpapi_test
 import (
 	"bytes"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
@@ -20,23 +19,27 @@ type storageAPIResponse struct {
 	Name         string               `json:"name"`
 	RootPath     string               `json:"root_path"`
 	StorageClass string               `json:"storage_class"`
+	Remote       *bool                `json:"remote"`
+	AutoScan     *bool                `json:"auto_scan"`
 	Libraries    []storageAPIResponse `json:"libraries"`
 }
 
-func TestLibraryStorageClassPersistsThroughAPI(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "library.db")
-	open := func() (*sqlite.Repository, http.Handler) {
-		repo, err := sqlite.NewRepository(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return repo, wirecheck.Handler(
-			t,
-			httpapi.NewServer(httpapi.Dependencies{Library: library.NewService(repo, nil, repo, nil)}),
-		)
+// libraryAPI serves the library routes over a release database at path and
+// returns a request helper that checks the status and decodes the body.
+func libraryAPI(t *testing.T, path string) (
+	*sqlite.Repository,
+	func(method, route, body string, status int) storageAPIResponse,
+) {
+	t.Helper()
+	repo, err := sqlite.NewRepository(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	repo, handler := open()
-	request := func(method, route, body string, status int) storageAPIResponse {
+	handler := wirecheck.Handler(
+		t,
+		httpapi.NewServer(httpapi.Dependencies{Library: library.NewService(repo, nil, repo, nil)}),
+	)
+	return repo, func(method, route, body string, status int) storageAPIResponse {
 		t.Helper()
 		w := httptest.NewRecorder()
 		req := httptest.NewRequest(method, "/api/v1"+route, bytes.NewBufferString(body))
@@ -51,6 +54,11 @@ func TestLibraryStorageClassPersistsThroughAPI(t *testing.T) {
 		}
 		return out
 	}
+}
+
+func TestLibraryStorageClassPersistsThroughAPI(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "library.db")
+	repo, request := libraryAPI(t, path)
 	created := request("POST", "/libraries", `{"name":"music","root_path":"/music"}`, 201)
 	if created.StorageClass != "hdd" {
 		t.Fatalf("new library storage class = %v, want hdd", created.StorageClass)
@@ -63,7 +71,7 @@ func TestLibraryStorageClassPersistsThroughAPI(t *testing.T) {
 	if err := repo.Close(); err != nil {
 		t.Fatal(err)
 	}
-	repo, handler = open()
+	repo, request = libraryAPI(t, path)
 	defer repo.Close()
 	renamed := request("PATCH", route, `{"name":"renamed"}`, 200)
 	if renamed.Name != "renamed" || renamed.StorageClass != "ssd" {
@@ -87,5 +95,46 @@ func TestLibraryStorageClassPersistsThroughAPI(t *testing.T) {
 	reverted := request("PATCH", route, `{"storage_class":"hdd"}`, 200)
 	if reverted.StorageClass != "hdd" {
 		t.Fatalf("reverted library = %v", reverted)
+	}
+}
+
+func TestLibraryRemoteAndAutoScanPatch(t *testing.T) {
+	repo, request := libraryAPI(t, filepath.Join(t.TempDir(), "library.db"))
+	defer repo.Close()
+	settings := func(lib storageAPIResponse) [2]bool {
+		t.Helper()
+		if lib.Remote == nil || lib.AutoScan == nil {
+			t.Fatalf("response lacks remote or auto_scan: %+v", lib)
+		}
+		return [2]bool{*lib.Remote, *lib.AutoScan}
+	}
+	created := request("POST", "/libraries", `{"name":"music","root_path":"/music"}`, 201)
+	if got := settings(created); got != [2]bool{false, true} {
+		t.Fatalf("new library remote, auto_scan = %v", got)
+	}
+	route := "/libraries/" + created.ID
+	for _, step := range []struct {
+		body string
+		want [2]bool
+	}{
+		{`{"remote":true}`, [2]bool{true, true}},
+		{`{"auto_scan":false}`, [2]bool{true, false}},
+		{`{"name":"renamed"}`, [2]bool{true, false}},
+		{`{"remote":false,"auto_scan":true}`, [2]bool{false, true}},
+	} {
+		if got := settings(request("PATCH", route, step.body, 200)); got != step.want {
+			t.Fatalf("PATCH %s: remote, auto_scan = %v, want %v", step.body, got, step.want)
+		}
+	}
+	for _, field := range []string{"remote", "auto_scan"} {
+		for _, invalid := range []string{`null`, `1`, `0`, `"true"`} {
+			request("PATCH", route, `{"`+field+`":`+invalid+`}`, 400)
+		}
+	}
+	request("PATCH", route, `{"remote":true}`, 200)
+	single := settings(request("GET", route, "", 200))
+	listed := settings(request("GET", "/libraries", "", 200).Libraries[0])
+	if single != [2]bool{true, true} || listed != single {
+		t.Fatalf("single = %v, listed = %v", single, listed)
 	}
 }

@@ -17,6 +17,8 @@ const library: Library = {
   intake_rename: false,
   intake_enabled_at: null,
   storage_class: 'ssd',
+  remote: false,
+  auto_scan: true,
 }
 
 const hostAdapter = {
@@ -64,6 +66,8 @@ describe('libraryManager storage class', () => {
           name: '库',
           root_path: '/m/a',
           storage_class: 'hdd',
+          remote: false,
+          auto_scan: true,
           is_default: false,
         },
       ],
@@ -103,6 +107,33 @@ describe('libraryManager storage class', () => {
   })
 })
 
+describe('libraryManager remote and automatic scan', () => {
+  const remoteInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!
+  const autoScanInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!
+
+  it('starts from the library and saves both toggled settings with the rest', async () => {
+    const wrapper = await attach({
+      open: true,
+      library: { ...library, remote: true, auto_scan: false },
+    })
+    expect(remoteInput().checked).toBe(true)
+    expect(autoScanInput().checked).toBe(false)
+    expect(document.body.textContent).toContain('漏标会让库存静默落后')
+
+    remoteInput().click()
+    autoScanInput().click()
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ remote: false, auto_scan: true })
+  })
+
+  it('defaults a new library to local with automatic scans', async () => {
+    await attach({ open: true })
+    expect(remoteInput().checked).toBe(false)
+    expect(autoScanInput().checked).toBe(true)
+  })
+})
+
 describe('libraryManager default library', () => {
   const defaultInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-default"]')
 
@@ -119,6 +150,8 @@ describe('libraryManager default library', () => {
           name: '库',
           root_path: '/m/a',
           storage_class: 'ssd',
+          remote: false,
+          auto_scan: true,
           is_default: false,
         },
       ],

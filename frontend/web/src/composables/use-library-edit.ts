@@ -1,4 +1,4 @@
-import type { StorageClass } from '@/lib/api/types'
+import type { UpdateLibraryInput } from '@/lib/api/types'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { useApiClient } from '@/lib/api/client'
@@ -34,7 +34,7 @@ export function useLibraryEdit() {
   })
 
   /** Throws on failure. Only the fields given are written. */
-  async function save(id: string, input: { name?: string, storage_class?: StorageClass, is_default?: boolean }) {
+  async function save(id: string, input: UpdateLibraryInput & { is_default?: boolean }) {
     const { is_default, ...fields } = input
     if (Object.keys(fields).length > 0)
       await updateMutation.mutateAsync({ id, input: fields })

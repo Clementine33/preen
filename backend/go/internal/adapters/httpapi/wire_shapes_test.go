@@ -10,6 +10,8 @@ func overrideWireShape(name string, def map[string]any) {
 	switch name {
 	case "libraryPatchRequest":
 		props["storage_class"] = map[string]any{"type": "string", "enum": []any{"hdd", "ssd"}}
+		props["remote"] = map[string]any{"type": "boolean"}
+		props["auto_scan"] = map[string]any{"type": "boolean"}
 	case "scanRequest":
 		props["mode"] = map[string]any{"type": "string", "enum": []any{"full"}}
 	case "collectionWorkMoveRequest":

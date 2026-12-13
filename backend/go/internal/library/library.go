@@ -24,6 +24,8 @@ type Library struct {
 	Name           string
 	RootPath       string
 	StorageClass   StorageClass
+	Remote         bool
+	AutoScan       bool
 	CreatedAt      time.Time
 	UpdatedAt      time.Time
 	LastScanAt     *time.Time

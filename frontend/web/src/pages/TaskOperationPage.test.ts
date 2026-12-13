@@ -125,7 +125,7 @@ function categoryOf(task: RenameComponent | MetadataComponent): string {
   if ('target' in task)
     return task.action
   return task.action === 'noop'
-    ? (task.observed_name ? 'noop' : 'unchanged')
+    ? 'unchanged'
     : task.action
 }
 
@@ -473,7 +473,7 @@ describe('task operation page', () => {
     expect(wrapper.get('[data-testid="tab-blocked"]').attributes('aria-selected')).toBe('true')
     expect(wrapper.get('[data-testid="task-plan-table"]').findAll('li')).toHaveLength(1)
     expect(wrapper.get('[data-testid="task-plan-table"]').text()).toContain('目标名称已存在')
-    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名1跳过1已手动改名0')
+    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名1跳过1')
     expect(wrapper.get('[data-testid="plan-unchanged"]').text()).toBe('1 个名称不变（未显示）')
   })
 
@@ -496,7 +496,7 @@ describe('task operation page', () => {
     // Opens on the skipped folders, all of them, in one read of that category.
     expect(api.getRevision).toHaveBeenCalledWith('ws-1', 'rename', 'p-1', expect.anything(), { category: 'blocked', limit: 10_000 })
     expect(api.getRevision).not.toHaveBeenCalledWith('ws-1', 'rename', 'p-1', expect.anything(), undefined)
-    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名205跳过3已手动改名0')
+    expect(wrapper.get('[data-testid="result-tabs"]').text()).toBe('重命名205跳过3')
     expect(wrapper.get('[data-testid="task-plan-table"]').findAll('li')).toHaveLength(3)
     expect(wrapper.find('[data-testid="plan-more"]').exists()).toBe(false)
 

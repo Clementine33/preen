@@ -29,7 +29,7 @@ var planBlockVerdicts = map[string]workset.Verdict{
 // the frozen plan; the next intake re-plans it.
 const reasonInputChanged = "INPUT_CHANGED"
 
-// PlanVerdict passes rename and noop (including observed_name follow) and
+// PlanVerdict passes rename and noop and
 // judges a blocked component by its reason code.
 func (*Task) PlanVerdict(planned json.RawMessage) (workset.MemberVerdict, error) {
 	var o Outcome

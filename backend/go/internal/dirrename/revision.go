@@ -112,34 +112,7 @@ func (t *Task) EvaluateRevision(ctx context.Context, in workset.RevisionFacts) (
 		}
 		outcomes[c.RootIndex] = o
 	}
-	// A blocked folder is skipped by the run, never a reason to refuse it. A
-	// followed hand rename reads the work bound to the folder's new location
-	// when it already has one.
-	var lookups []string
-	for _, r := range in.Detail.Roots {
-		if o := outcomes[r.RootIndex]; o.ObservedName != "" && slices.Contains(paths, r.RootPath) {
-			lookups = append(
-				lookups,
-				filepath.ToSlash(filepath.Join(filepath.Dir(filepath.FromSlash(r.RootPath)), o.ObservedName)),
-			)
-		}
-	}
-	if len(lookups) > 0 {
-		found, err := t.catalog.RenameWorks(ctx, in.Detail.Plan.RootPath, lookups)
-		if err != nil {
-			return health, err
-		}
-		for _, r := range in.Detail.Roots {
-			o := outcomes[r.RootIndex]
-			if o.ObservedName == "" {
-				continue
-			}
-			observed := filepath.ToSlash(filepath.Join(filepath.Dir(filepath.FromSlash(r.RootPath)), o.ObservedName))
-			if w, ok := found[observed]; ok {
-				works[r.RootPath] = w
-			}
-		}
-	}
+	// A blocked folder is skipped by the run, never a reason to refuse it.
 	for _, r := range in.Detail.Roots {
 		if !slices.Contains(paths, r.RootPath) {
 			continue
@@ -149,7 +122,7 @@ func (t *Task) EvaluateRevision(ctx context.Context, in workset.RevisionFacts) (
 		o := outcomes[r.RootIndex]
 		live := planName(common, &workset.WorksetMember{
 			MemberID: o.MemberID, FolderPath: r.RootPath,
-		}, works[r.RootPath], directory, occupants[parent], parent, o.ObservedName)
+		}, works[r.RootPath], directory, occupants[parent], parent)
 		// Batch collisions are frozen globally; a per-root read cannot recreate
 		// that reason. Comparing proposals also supports older mtime fingerprints.
 		if o.ReasonCode == "TARGET_COLLISION" && live.ReasonCode == "" {
@@ -172,8 +145,8 @@ func (*Task) MemberConclusion(components []json.RawMessage) (json.RawMessage, er
 	return components[0], nil
 }
 
-// MemberCategory files a member by its sole component: rename, blocked, noop
-// (renamed by hand: the folder's observed name is set) or unchanged.
+// MemberCategory files a member by its sole component: rename, blocked or
+// unchanged (a noop: the folder already has its target name).
 func (*Task) MemberCategory(components []json.RawMessage) string {
 	if len(components) == 0 {
 		return ""
@@ -183,9 +156,6 @@ func (*Task) MemberCategory(components []json.RawMessage) string {
 		return ""
 	}
 	if o.Action == "noop" {
-		if o.ObservedName != "" {
-			return "noop"
-		}
 		return "unchanged"
 	}
 	return o.Action

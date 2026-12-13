@@ -22,16 +22,14 @@ type Outcome struct {
 	TargetName string `json:"target_name"`
 	Action     string `json:"action"                jsonschema:"enum=rename,enum=noop,enum=blocked"`
 	ReasonCode string `json:"reason_code,omitempty"`
-	// ObservedName is what a hand-renamed folder is called on disk now; the
-	// execution first moves the stored paths to it, then renames it.
-	ObservedName string `json:"observed_name,omitempty"`
 }
 
 const planSchemaVersion = 1
 
 // decodeOutcome reads a frozen outcome strictly. Plans made before per-folder
-// names were removed may carry custom_name/rebind_to; running one without its
-// rebind would leave the copy bound to the wrong work, so it is refused.
+// names and hand-rename following were removed may carry custom_name/rebind_to
+// or observed_name; running one without them would rename the wrong folder or
+// bind the copy to the wrong work, so it is refused.
 func decodeOutcome(raw []byte) (Outcome, error) {
 	var o Outcome
 	dec := json.NewDecoder(bytes.NewReader(raw))
@@ -40,7 +38,7 @@ func decodeOutcome(raw []byte) (Outcome, error) {
 		return o, workset.NewError(
 			workset.ErrKindInvalidArgument,
 			"UNSUPPORTED_SCHEMA_VERSION",
-			"this rename plan uses a removed per-folder name; plan again",
+			"this rename plan uses a removed per-folder name or hand-rename follow; plan again",
 			err,
 		)
 	}
@@ -69,10 +67,6 @@ func (t *Task) PlanSession(ctx context.Context, in workset.PlanSessionInput) (*w
 			return nil, readErr
 		}
 	}
-	observed, err := t.followHandRenames(ctx, root, in.Members, excluded, directories, works)
-	if err != nil {
-		return nil, err
-	}
 	snapshot := &workset.PlanSnapshot{
 		RootPath:             root,
 		PayloadSchemaVersion: planSchemaVersion,
@@ -82,7 +76,7 @@ func (t *Task) PlanSession(ctx context.Context, in workset.PlanSessionInput) (*w
 	snapshot.Payload, _ = json.Marshal(d.Common)
 	snapshot.PayloadHash = workset.CanonicalJSONHash(snapshot.Payload)
 	summary := workset.PlanSummary{SummaryReason: "ok"}
-	outcomes, targets := planNames(d, in.Members, excluded, works, directories, occupants, observed)
+	outcomes, targets := planNames(d, in.Members, excluded, works, directories, occupants)
 	for _, m := range in.Members {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -147,7 +141,6 @@ func planNames(
 	works map[string]Work,
 	directories map[string]Directory,
 	occupants map[string]map[string][]string,
-	observed map[string]string,
 ) (map[string]Outcome, map[string]int) {
 	outcomes := map[string]Outcome{}
 	targets := map[string]int{}
@@ -156,8 +149,7 @@ func planNames(
 			continue
 		}
 		parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(m.FolderPath)))
-		o := planName(d.Common, m, works[m.FolderPath], directories[parent], occupants[parent], parent,
-			observed[m.MemberID])
+		o := planName(d.Common, m, works[m.FolderPath], directories[parent], occupants[parent], parent)
 		outcomes[m.MemberID] = o
 		if o.ReasonCode == "" {
 			targets[librarypath.RootPathKey(filepath.ToSlash(filepath.Join(parent, o.TargetName)))]++
@@ -176,11 +168,7 @@ func fingerprint(
 			values[key] = work.field(key, common)
 		}
 	}
-	disk := o.SourceName
-	if o.ObservedName != "" {
-		disk = o.ObservedName
-	}
-	source, exists := entries[disk]
+	source, exists := entries[o.SourceName]
 	source.Modified = 0 // Directory mtime describes child changes, not a rename input.
 	occupied := len(occupants[librarypath.RootPathKey(filepath.ToSlash(filepath.Join(root, o.TargetName)))]) > 0
 	// Include only the target's occupancy, not unrelated library entries.
@@ -190,8 +178,7 @@ func fingerprint(
 		Source   Entry
 		Exists   bool
 		Occupied bool
-		Observed string
-	}{work.Code, values, source, exists, occupied, o.ObservedName})
+	}{work.Code, values, source, exists, occupied})
 	return workset.CanonicalJSONHash(b)
 }
 
@@ -274,59 +261,4 @@ func (t *Task) readParentDirectories(
 		occupants[parent] = keys
 	}
 	return directories, occupants, readErrors
-}
-
-// followHandRenames finds, for each participating member whose recorded folder
-// is gone, the directory a hand rename left in the same parent. It reads no
-// disk beyond the parent listings planning already holds; the work metadata of
-// a followed folder falls back to the one still bound to the recorded path, so
-// it also works before any rescan. works is completed in place.
-func (t *Task) followHandRenames(
-	ctx context.Context,
-	root string,
-	members []*workset.WorksetMember,
-	excluded map[string]bool,
-	directories map[string]Directory,
-	works map[string]Work,
-) (map[string]string, error) {
-	taken := map[string]map[string]bool{}
-	for _, m := range members {
-		parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(m.FolderPath)))
-		if taken[parent] == nil {
-			taken[parent] = map[string]bool{}
-		}
-		taken[parent][filepath.Base(filepath.FromSlash(m.FolderPath))] = true
-	}
-	observed := map[string]string{}
-	var lookups []string
-	for _, m := range members {
-		if excluded[m.MemberID] {
-			continue
-		}
-		parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(m.FolderPath)))
-		name := followed(filepath.Base(filepath.FromSlash(m.FolderPath)), directories[parent], taken[parent])
-		if name == "" {
-			continue
-		}
-		observed[m.MemberID] = name
-		lookups = append(lookups, librarypath.JoinRel(parent, name))
-	}
-	if len(lookups) == 0 {
-		return observed, nil
-	}
-	found, err := t.catalog.RenameWorks(ctx, root, lookups)
-	if err != nil {
-		return nil, err
-	}
-	for _, m := range members {
-		name := observed[m.MemberID]
-		if name == "" {
-			continue
-		}
-		parent := filepath.ToSlash(filepath.Dir(filepath.FromSlash(m.FolderPath)))
-		if w, ok := found[librarypath.JoinRel(parent, name)]; ok {
-			works[m.FolderPath] = w
-		}
-	}
-	return observed, nil
 }

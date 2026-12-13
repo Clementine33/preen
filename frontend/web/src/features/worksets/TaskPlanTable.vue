@@ -9,8 +9,8 @@ import RowList from '@/features/worksets/RowList.vue'
  * above, the new name below, both wrapped whole rather than cut, so the eye
  * zigzags old → new down the list. A whole-library plan is mostly folders whose
  * name does not change, so those are never drawn; the page's tabs choose
- * among renames, skipped (blocked) folders and followed hand renames, own the
- * counts, and read only the chosen category from the server (`hidden` says how many it left out).
+ * between renames and skipped (blocked) folders, own the counts, and read only
+ * the chosen category from the server (`hidden` says how many it left out).
  * Both lines carry the parent folder in grey: a rename only changes the last
  * segment, and the shared prefix shows it stays in place.
  * Review always shows the frozen payload (ADR 0012).
@@ -39,17 +39,14 @@ const REASONS: Record<string, string> = {
   TARGET_COLLISION: '多个文件夹提议同一名称',
   CASE_ONLY_RENAME: '仅大小写不同（Windows 不支持）',
 }
-const ACTIONS: Record<string, { label: string, tone: 'success' | 'neutral' | 'warning' }> = {
+const ACTIONS: Record<string, { label: string, tone: 'success' | 'warning' }> = {
   rename: { label: '重命名', tone: 'success' },
-  noop: { label: '已手动改名', tone: 'neutral' },
   blocked: { label: '跳过', tone: 'warning' },
 }
 
 /** The tab each proposal is listed under; names that stay as they are belong to none. */
-export type PlanTab = 'rename' | 'blocked' | 'noop'
-const shown = computed(() =>
-  props.components.filter(c => c.action === props.tab && (c.action !== 'noop' || c.observed_name)),
-)
+export type PlanTab = 'rename' | 'blocked'
+const shown = computed(() => props.components.filter(c => c.action === props.tab))
 
 // The parent folder tells apart two folders that share a name; one lookup per
 // member, built once, rather than a scan per row.
@@ -66,8 +63,6 @@ const parents = computed(() => {
 function secondLine(component: RenameComponent): string {
   if (component.action === 'blocked')
     return REASONS[component.reason_code ?? ''] ?? component.reason_code ?? ''
-  if (component.action === 'noop')
-    return '名称已是目标名称，仅更新记录'
   return component.target_name
 }
 </script>
@@ -91,9 +86,6 @@ function secondLine(component: RenameComponent): string {
         <span class="flex min-w-0 flex-col break-words">
           <span data-testid="plan-source">
             <span v-if="parents.get(item.member_id)" class="text-[var(--text-muted)]">{{ parents.get(item.member_id) }}</span>{{ item.source_name }}
-            <span v-if="item.observed_name" class="font-sans text-xs text-[var(--text-secondary)]">
-              已手动改名为 {{ item.observed_name }}
-            </span>
           </span>
           <span class="text-[var(--text-secondary)]" data-testid="plan-target">
             ↘ <span v-if="item.action !== 'blocked' && parents.get(item.member_id)" class="text-[var(--text-muted)]">{{ parents.get(item.member_id) }}</span>{{ secondLine(item) }}

@@ -144,7 +144,7 @@ func (t *Task) prepareRename(ctx context.Context, in workset.UnitRunInput) (*pre
 	}
 	if o.Action == "blocked" {
 		return &preparedRename{
-			task: t, root: in.WorksetRoot, action: o.Action, recorded: in.Unit.RootPath,
+			task: t, root: in.WorksetRoot, action: o.Action,
 			result: Result{SourcePath: in.Unit.RootPath, Skipped: o.ReasonCode},
 		}, nil
 	}
@@ -152,33 +152,23 @@ func (t *Task) prepareRename(ctx context.Context, in workset.UnitRunInput) (*pre
 		return nil, fmt.Errorf("invalid frozen rename action %q", o.Action)
 	}
 	if filepath.Base(filepath.FromSlash(in.Unit.RootPath)) != o.SourceName ||
-		o.TargetName == "" || filepath.Base(o.TargetName) != o.TargetName || strings.ContainsAny(o.TargetName, `/\`) || librarypath.IsReservedName(o.TargetName) ||
-		(o.ObservedName != "" && (filepath.Base(o.ObservedName) != o.ObservedName || strings.ContainsAny(o.ObservedName, `/\`) || librarypath.IsReservedName(o.ObservedName))) {
+		o.TargetName == "" || filepath.Base(o.TargetName) != o.TargetName || strings.ContainsAny(o.TargetName, `/\`) || librarypath.IsReservedName(o.TargetName) {
 		return nil, fmt.Errorf("invalid frozen rename names")
 	}
 	dir := filepath.Dir(filepath.FromSlash(in.Unit.RootPath))
-	source := in.Unit.RootPath
-	if o.ObservedName != "" {
-		source = filepath.ToSlash(filepath.Join(dir, o.ObservedName))
-	}
 	target := filepath.ToSlash(filepath.Join(dir, o.TargetName))
 	return &preparedRename{
-		task:     t,
-		root:     in.WorksetRoot,
-		action:   o.Action,
-		recorded: in.Unit.RootPath,
-		result:   Result{SourcePath: source, TargetPath: target},
+		task:   t,
+		root:   in.WorksetRoot,
+		action: o.Action,
+		result: Result{SourcePath: in.Unit.RootPath, TargetPath: target},
 	}, nil
 }
 
 type preparedRename struct {
 	task         *Task
 	root, action string
-	// recorded is where the stored paths still point; it differs from the
-	// result's source only for a folder that was renamed by hand, and equals the
-	// target when such a folder is renamed back.
-	recorded string
-	result   Result
+	result       Result
 }
 
 func (*preparedRename) EncodeTasks() int { return 0 }
@@ -205,15 +195,7 @@ func (p *preparedRename) Commit(ctx context.Context) (workset.UnitResult, error)
 		return p.failure("INPUT_CHANGED", err), nil
 	}
 	if p.action == "noop" {
-		// A hand-renamed folder that already has its target name: only the
-		// records move to where it is, even if cancellation arrives during reconciliation.
-		if p.recorded != p.result.SourcePath {
-			if err := p.task.io.Relocate(
-				context.WithoutCancel(ctx), p.root, p.recorded, p.result.SourcePath,
-			); err != nil {
-				return p.failure("RENAME_STATE_SYNC_FAILED", err), nil
-			}
-		}
+		// The folder already has its target name: nothing moves.
 		return p.observed(), nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -236,7 +218,7 @@ func (p *preparedRename) Commit(ctx context.Context) (workset.UnitResult, error)
 	if err := p.task.io.Relocate(
 		context.WithoutCancel(ctx),
 		p.root,
-		p.recorded,
+		p.result.SourcePath,
 		p.result.TargetPath,
 	); err != nil {
 		rollback := p.task.io.Rename(filepath.FromSlash(p.result.TargetPath), source)

@@ -2155,7 +2155,6 @@ export interface Dirrename_DraftRequest_Dirrename_Member {
 export interface Dirrename_Outcome {
   action: 'rename' | 'noop' | 'blocked'
   member_id: string
-  observed_name?: string
   raw_name: string
   reason_code?: string
   source_name: string

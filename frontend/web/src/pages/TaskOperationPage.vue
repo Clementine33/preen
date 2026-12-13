@@ -259,7 +259,6 @@ const renameComponents = computed(() => (isMetadata.value
 const planCounts = computed(() => ({
   rename: counts.value?.rename ?? 0,
   blocked: counts.value?.blocked ?? 0,
-  noop: counts.value?.noop ?? 0,
   unchanged: counts.value?.unchanged ?? 0,
 }))
 // Opens on the skipped folders; a plan with none opens on the renames instead
@@ -278,7 +277,6 @@ const planCountTotal = computed(() => Object.values(planCounts.value).reduce((su
 const planTabs = computed(() => [
   { key: 'rename', label: '重命名', count: planCounts.value.rename },
   { key: 'blocked', label: '跳过', count: planCounts.value.blocked },
-  { key: 'noop', label: '已手动改名', count: planCounts.value.noop },
 ])
 
 const executeError = ref<string | null>(null)

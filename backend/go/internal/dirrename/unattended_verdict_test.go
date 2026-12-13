@@ -23,7 +23,6 @@ func TestUnattendedVerdict(t *testing.T) {
 	}{
 		{"rename", `{"action":"rename"}`, "", "", pass, ""},
 		{"noop", `{"action":"noop"}`, "", "", pass, ""},
-		{"noop observed_name follow", `{"action":"noop","observed_name":"hand"}`, "", "", pass, ""},
 		{"WORK_UNBOUND", blocked("WORK_UNBOUND"), "", "", deferred, "WORK_UNBOUND"},
 		{"SOURCE_MISSING", blocked("SOURCE_MISSING"), "", "", deferred, "SOURCE_MISSING"},
 		{"SOURCE_NOT_DIRECTORY", blocked("SOURCE_NOT_DIRECTORY"), "", "", deferred, "SOURCE_NOT_DIRECTORY"},

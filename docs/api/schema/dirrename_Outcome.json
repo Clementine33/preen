@@ -14,9 +14,6 @@
         "member_id": {
           "type": "string"
         },
-        "observed_name": {
-          "type": "string"
-        },
         "raw_name": {
           "type": "string"
         },

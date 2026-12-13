@@ -53,22 +53,16 @@ describe('taskPlanTable', () => {
       reason_code: 'TARGET_EXISTS',
     }
     const quiet: RenameComponent = { ...component, member_id: 'm-3', action: 'noop' }
-    const followed: RenameComponent = {
-      ...component,
-      member_id: 'm-4',
-      action: 'noop',
-      observed_name: 'x',
-    }
-    const all = [component, blocked, quiet, followed]
-    const ids = (tab: 'rename' | 'blocked' | 'noop') =>
+    const all = [component, blocked, quiet]
+    const ids = (tab: 'rename' | 'blocked') =>
       mount(TaskPlanTable, {
         props: { components: all, tab },
       }).findAll('li').length
+    // A name that stays as it is belongs to no tab.
     expect([
       ids('rename'),
       ids('blocked'),
-      ids('noop'),
-    ]).toEqual([1, 1, 1])
+    ]).toEqual([1, 1])
   })
 
   it('says so when the tab is empty', () => {

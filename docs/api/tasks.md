@@ -74,8 +74,8 @@ bindings. In [revisionResponse](schema/rename_v1_revisionResponse.json), the
 classifier has empty tags and each `members[].task` is that member's single
 frozen component, unchanged; excluded members and members without planning input
 omit `task`. Each conclusion also carries a frozen `category`: `rename`,
-`blocked`, `noop` (a `noop` with `observed_name`: renamed by hand) or
-`unchanged` (a `noop` without it). The rename plan page takes its tab counts
+`blocked` or `unchanged` (a `noop`: the folder already has its target name).
+The rename plan page takes its tab counts
 from `category_counts` and lists one category at a time through
 `?category=…&limit=…` (all skipped folders, the first 200 of the others). Used metadata must be nonempty.
 Illegal filename characters become `_`; outer whitespace and trailing dots/spaces
@@ -84,17 +84,12 @@ longer than 255 is blocked as `NAME_TOO_LONG`, without truncation or automatic
 suffixes; the unit is UTF-8 bytes on Linux, UTF-16 code units on a Windows drive,
 and both limits apply on a UNC path.
 
-A folder that was renamed by hand is followed from the parent listing planning
-already reads: when the recorded name is gone and the same parent holds exactly
-one other directory with the same single work code that no other member
-records, the component carries it as `observed_name` and is planned from it
-(`noop` when it already has the target name). Execution renames from
-`observed_name`, then in the same transaction moves the records from the
-recorded path to the final name; a folder renamed by hand and then back to its
-recorded name moves nothing. If that sync fails
-the disk is renamed back to `observed_name` and the records stay at the
-recorded path. A `noop` follow only moves the records to `observed_name`. None
-or several candidates leave the folder `SOURCE_MISSING`.
+Batch rename does not follow a folder renamed by hand: a recorded folder that
+is gone from its parent is `SOURCE_MISSING`. Renaming one folder by hand is the
+file tree's [folder rename](libraries.md#renaming-the-member-folder), which moves
+the folder's records itself. A plan frozen before this rule whose outcome still
+carries `observed_name` is refused at execution with `UNSUPPORTED_SCHEMA_VERSION`;
+plan again.
 
 Block reasons: `METADATA_MISSING`, `WORK_UNBOUND`, `SOURCE_MISSING`,
 `SOURCE_NOT_DIRECTORY`, `NAME_TOO_LONG`, `NAME_RESERVED`, `WORK_CODE_AMBIGUOUS`,

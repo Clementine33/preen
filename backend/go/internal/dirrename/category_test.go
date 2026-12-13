@@ -11,7 +11,6 @@ func TestMemberCategory(t *testing.T) {
 	for _, tc := range []struct{ outcome, want string }{
 		{`{"action":"rename"}`, "rename"},
 		{`{"action":"blocked","reason_code":"X"}`, "blocked"},
-		{`{"action":"noop","observed_name":"hand"}`, "noop"},
 		{`{"action":"noop"}`, "unchanged"},
 	} {
 		if got := (&dirrename.Task{}).MemberCategory([]json.RawMessage{json.RawMessage(tc.outcome)}); got != tc.want {

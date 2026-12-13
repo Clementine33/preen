@@ -3,6 +3,7 @@ package dirrename_test
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -74,7 +75,8 @@ func TestLegacyMemberNameIsDropped(t *testing.T) {
 }
 
 // A plan frozen with a custom name may need a rebind it can no longer carry,
-// so it is refused rather than run without it.
+// and one frozen with a followed hand rename names a folder planning no longer
+// reads, so either is refused rather than run without it.
 func TestPlanWithLegacyCustomNameIsRefused(t *testing.T) {
 	_, task, m := fixture(t, "title")
 	_, d := planWith(t, task, m, "[{rj}] {title}")
@@ -82,11 +84,14 @@ func TestPlanWithLegacyCustomNameIsRefused(t *testing.T) {
 	if err := json.Unmarshal([]byte(d.Components[0].OutcomeJSON), &o); err != nil {
 		t.Fatal(err)
 	}
-	o["custom_name"], o["rebind_to"] = "[RJ00000002] other", "RJ00000002"
-	raw, _ := json.Marshal(o)
-	d.Components[0].OutcomeJSON = string(raw)
-	if _, _, err := task.FreezeExecution(t.Context(), workset.RevisionFacts{Detail: d}); err == nil {
-		t.Fatal("legacy custom-name plan frozen for execution")
+	for field, value := range map[string]string{"custom_name": "[RJ00000002] other", "observed_name": "RJ000001 by hand"} {
+		legacy := maps.Clone(o)
+		legacy[field] = value
+		raw, _ := json.Marshal(legacy)
+		d.Components[0].OutcomeJSON = string(raw)
+		if _, _, err := task.FreezeExecution(t.Context(), workset.RevisionFacts{Detail: d}); err == nil {
+			t.Fatalf("legacy %s plan frozen for execution", field)
+		}
 	}
 }
 
@@ -105,63 +110,17 @@ func TestBlockedFolderIsSkippedAndTheRunGoesOn(t *testing.T) {
 	}
 }
 
-func TestHandRenamedFolderIsFollowedWithoutRescan(t *testing.T) {
-	repo, task, m := fixture(t, "title")
-	root := detailRoot(m)
-	hand := filepath.Join(root, "RJ000001 by hand")
-	if err := os.Rename(m.FolderPath, hand); err != nil {
-		t.Fatal(err)
-	}
-	o, d := planWith(t, task, m, "[{rj}] {title}")
-	if o.ObservedName != "RJ000001 by hand" || o.Action != "rename" || o.TargetName != "[RJ00000001] title" {
-		t.Fatalf("follow: %+v", o)
-	}
-	facts := runUnit(t, task, m, d)
-	if !facts.Renamed {
-		t.Fatalf("result: %+v", facts)
-	}
-	if _, err := os.Stat(filepath.FromSlash(facts.TargetPath)); err != nil {
-		t.Fatal(err)
-	}
-	works, err := repo.RenameWorks(t.Context(), root, []string{facts.TargetPath})
-	if err != nil || works[facts.TargetPath].Code != "RJ00000001" {
-		t.Fatalf("copy did not follow: %+v %v", works, err)
-	}
-}
-
-func TestHandRenameToTheTargetNameOnlyRewritesRecords(t *testing.T) {
-	repo, task, m := fixture(t, "title")
-	root := detailRoot(m)
-	target := filepath.Join(root, "[RJ00000001] title")
-	if err := os.Rename(m.FolderPath, target); err != nil {
-		t.Fatal(err)
-	}
-	o, d := planWith(t, task, m, "[{rj}] {title}")
-	if o.Action != "noop" || o.ObservedName != "[RJ00000001] title" {
-		t.Fatalf("follow noop: %+v", o)
-	}
-	facts := runUnit(t, task, m, d)
-	if facts.Renamed {
-		t.Fatalf("a record-only follow must not report a disk rename: %+v", facts)
-	}
-	works, err := repo.RenameWorks(t.Context(), root, []string{filepath.ToSlash(target)})
-	if err != nil || works[filepath.ToSlash(target)].Code != "RJ00000001" {
-		t.Fatalf("records not rewritten: %+v %v", works, err)
-	}
-}
-
-func TestAmbiguousHandRenameStaysMissing(t *testing.T) {
+// Batch rename never follows a hand rename: renaming one folder by hand is the
+// file tree's job, which moves its records itself. A recorded folder that is gone
+// from disk is simply missing.
+func TestHandRenamedFolderIsNotFollowed(t *testing.T) {
 	_, task, m := fixture(t, "title")
-	root := detailRoot(m)
-	if err := os.Rename(m.FolderPath, filepath.Join(root, "RJ000001 first")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Mkdir(filepath.Join(root, "RJ000001 second"), 0o755); err != nil {
+	if err := os.Rename(m.FolderPath, filepath.Join(detailRoot(m), "RJ000001 by hand")); err != nil {
 		t.Fatal(err)
 	}
 	o, _ := planWith(t, task, m, "[{rj}] {title}")
-	if o.ObservedName != "" || o.ReasonCode != "SOURCE_MISSING" {
-		t.Fatalf("ambiguous follow: %+v", o)
+	if o.Action != "blocked" || o.ReasonCode != "SOURCE_MISSING" {
+		t.Fatalf("plan: %+v", o)
 	}
 }
 
@@ -204,48 +163,5 @@ func TestVoiceActorSeparatorJoinsActorsAndIsValidated(t *testing.T) {
 		if err := task.ValidateDraft(raw, []*workset.WorksetMember{m}); err == nil {
 			t.Errorf("accepted separator %q", bad)
 		}
-	}
-}
-
-// A crash after the disk rename of a followed folder leaves the records at the
-// recorded path; repair has to move them from there.
-func TestStartupRepairMovesRecordsOfAFollowedFolderFromTheirRecordedPath(t *testing.T) {
-	f := newRenameRun(t)
-	ex := f.start(t)
-	var req struct {
-		Units []workset.ExecutionUnit `json:"units"`
-	}
-	if err := json.Unmarshal([]byte(ex.RequestJSON), &req); err != nil {
-		t.Fatal(err)
-	}
-	var o dirrename.Outcome
-	if err := json.Unmarshal(req.Units[0].Payload, &o); err != nil {
-		t.Fatal(err)
-	}
-	o.ObservedName = "RJ000001 by hand"
-	req.Units[0].Payload, _ = json.Marshal(o)
-	raw, _ := json.Marshal(req)
-	if _, err := f.repo.DB().
-		Exec(`UPDATE plan_execution_requests SET request_json=? WHERE execution_id=?`, string(raw), ex.ExecutionID); err != nil {
-		t.Fatal(err)
-	}
-	// The disk got as far as the final name; the records never left the old path.
-	target := filepath.Join(detailRoot(f.member), o.TargetName)
-	if err := filesystem.RenameNoReplace(f.member.FolderPath, target); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.repo.InterruptStaleExecutions(); err != nil {
-		t.Fatal(err)
-	}
-	if errs := f.task.RecoverInterrupted(t.Context(), f.repo); len(errs) > 0 {
-		t.Fatal(errs)
-	}
-	rows, err := f.repo.ListExecutionComponentResults(ex.ExecutionID, 0, 0)
-	if err != nil || len(rows) != 1 || rows[0].Status != workset.ExecComponentSucceeded {
-		t.Fatalf("repair result: %+v %v", rows, err)
-	}
-	works, err := f.repo.RenameWorks(t.Context(), detailRoot(f.member), []string{filepath.ToSlash(target)})
-	if err != nil || works[filepath.ToSlash(target)].Code != "RJ00000001" {
-		t.Fatalf("records did not follow the folder: %+v %v", works, err)
 	}
 }

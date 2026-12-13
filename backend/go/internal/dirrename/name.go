@@ -14,48 +14,18 @@ var bracketedTitle = regexp.MustCompile(`(?s)【.*?】`)
 var tildeTitle = regexp.MustCompile(`(?s)~.*?~|～.*?～`)
 var bookTitle = regexp.MustCompile(`(?s)《.*?》`)
 
-// followed finds the directory a hand rename left behind: the single directory
-// in the same parent that carries the recorded folder's work code and is not
-// another member's. None or several leave the member missing.
-func followed(recorded string, entries Directory, taken map[string]bool) string {
-	if _, exists := entries[recorded]; exists {
-		return ""
-	}
-	want := works.CodesInDirName(recorded)
-	if want.Kind != works.DirCodeSingle {
-		return ""
-	}
-	found := ""
-	for name, entry := range entries {
-		if !entry.Directory || entry.Symlink || taken[name] {
-			continue
-		}
-		if got := works.CodesInDirName(name); got.Kind == works.DirCodeSingle && got.Code == want.Code {
-			if found != "" {
-				return ""
-			}
-			found = name
-		}
-	}
-	return found
-}
-
 func planName(
 	common Common, m *workset.WorksetMember, work Work,
-	entries Directory, occupants map[string][]string, root string, observed string,
+	entries Directory, occupants map[string][]string, root string,
 ) Outcome {
 	template := common.Template
 	o := Outcome{
-		MemberID:     m.MemberID,
-		SourceName:   filepath.Base(filepath.FromSlash(m.FolderPath)),
-		WorkCode:     work.Code,
-		Action:       "blocked",
-		ObservedName: observed,
+		MemberID:   m.MemberID,
+		SourceName: filepath.Base(filepath.FromSlash(m.FolderPath)),
+		WorkCode:   work.Code,
+		Action:     "blocked",
 	}
 	disk := o.SourceName
-	if observed != "" {
-		disk = observed
-	}
 	entry, exists := entries[disk]
 	if !exists {
 		o.ReasonCode = "SOURCE_MISSING"

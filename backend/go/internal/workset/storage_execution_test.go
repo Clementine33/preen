@@ -85,3 +85,24 @@ func TestExecutionFreezesLibraryStorageBeforeSessionPreparation(t *testing.T) {
 		}
 	}
 }
+
+type refusedSession struct{ *poolTask }
+
+func (*refusedSession) NewExecutionSession(
+	context.Context,
+	workset.ExecutionSessionInput,
+) (workset.UnitPreparer, error) {
+	return nil, fmt.Errorf("session preparation failed")
+}
+
+func TestPreparationFailureDoesNotWakeLibrary(t *testing.T) {
+	task := &refusedSession{newPoolTask(newPoolObservations(), poolUnit(0))}
+	f := newExecFixtureWithTask(t, nil, 1, []workset.Task{task})
+	f.seedRevision("prepare", poolComponent("u0", "albumA"))
+	f.expectExecutionWakes(0)
+	f.runDispatcher()
+	run := f.mustStart("prepare", "prepare")
+	if done := f.waitTerminal(run.ExecutionID); done.Status != workset.ExecStatusFailed {
+		t.Fatalf("session = %+v", done)
+	}
+}

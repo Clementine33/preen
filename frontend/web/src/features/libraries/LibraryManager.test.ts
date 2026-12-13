@@ -19,6 +19,7 @@ const library: Library = {
   storage_class: 'ssd',
   remote: false,
   auto_scan: true,
+  catch_up_pending: false,
 }
 
 const hostAdapter = {

@@ -20,8 +20,11 @@ export async function syncMediaFacts(api: ApiClientContract, client: QueryClient
   let firstPendingAt = 0
   const reloadWorks = () => {
     timer = null
-    if (!signal.aborted)
+    if (!signal.aborted) {
       void sweepWorkCaches(client)
+      // The list also supplies the active library's detail view.
+      void refreshOrRemoveQueries(client, queryKeys.libraries.list())
+    }
   }
   const scheduleWorks = () => {
     const now = Date.now()

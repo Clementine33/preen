@@ -21,6 +21,9 @@
         "auto_scan": {
           "type": "boolean"
         },
+        "catch_up_pending": {
+          "type": "boolean"
+        },
         "created_at": {
           "format": "date-time",
           "type": "string"
@@ -89,6 +92,7 @@
         "root_path",
         "storage_class",
         "remote",
+        "catch_up_pending",
         "auto_scan",
         "created_at",
         "updated_at",

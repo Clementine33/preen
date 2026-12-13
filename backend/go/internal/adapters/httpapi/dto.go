@@ -122,13 +122,14 @@ type healthResponse struct {
 	WorksetMaxMembers int    `json:"workset_max_members"`
 }
 
-// libraryResponse mirrors the repo Library type with snake_case JSON.
+// libraryResponse combines the library row with its current catch-up state.
 type libraryResponse struct {
 	ID             string     `json:"id"`
 	Name           string     `json:"name"`
 	RootPath       string     `json:"root_path"`
 	StorageClass   string     `json:"storage_class"    jsonschema:"enum=hdd,enum=ssd"`
 	Remote         bool       `json:"remote"`
+	CatchUpPending bool       `json:"catch_up_pending"`
 	AutoScan       bool       `json:"auto_scan"`
 	CreatedAt      time.Time  `json:"created_at"`
 	UpdatedAt      time.Time  `json:"updated_at"`
@@ -143,7 +144,7 @@ type libraryResponse struct {
 	IntakeEnabledAt       *time.Time `json:"intake_enabled_at"`
 }
 
-func toLibraryResponse(l *library.Library) libraryResponse {
+func (s *Server) toLibraryResponse(l *library.Library) libraryResponse {
 	return libraryResponse{
 		ID:             l.ID,
 		Name:           l.Name,
@@ -151,6 +152,7 @@ func toLibraryResponse(l *library.Library) libraryResponse {
 		StorageClass:   string(l.StorageClass),
 		Remote:         l.Remote,
 		AutoScan:       l.AutoScan,
+		CatchUpPending: l.AutoScan && s.deps.AutoScan != nil && s.deps.AutoScan.Pending(l.ID),
 		CreatedAt:      l.CreatedAt,
 		UpdatedAt:      l.UpdatedAt,
 		LastScanAt:     l.LastScanAt,

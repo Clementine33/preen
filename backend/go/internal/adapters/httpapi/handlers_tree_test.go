@@ -401,11 +401,13 @@ func (f *fakeScanService) RefreshMember(_ context.Context, folderPath, _ string)
 // and the refreshed tree is what the caller gets back, so a directory that
 // appeared on disk can be shown without leaving the page.
 func TestRefreshMemberTree(t *testing.T) {
+	wakes := &wakeRecorder{}
 	var repo *sqlite.Repository
 	scan := &fakeScanService{}
 	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
 		repo = fixture
 		d.Inventory = scan
+		d.AutoScan = wakes
 	})
 
 	libID, root := treeLibrary(t, engine, repo, "Music")
@@ -422,6 +424,9 @@ func TestRefreshMemberTree(t *testing.T) {
 		fmt.Sprintf("/api/v1/libraries/%s/tree/refresh?dir=%s", libID, albumID), nil, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	}
+	if len(wakes.ids) != 1 || wakes.ids[0] != libID {
+		t.Fatalf("wakes: %v", wakes.ids)
 	}
 	if len(scan.refreshed) != 1 {
 		t.Fatalf("refresh calls = %v, want one", scan.refreshed)

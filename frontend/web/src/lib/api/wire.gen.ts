@@ -3167,6 +3167,7 @@ export interface LibraryListResponse {
 }
 export interface LibraryListResponse_LibraryResponse {
   auto_scan: boolean
+  catch_up_pending: boolean
   created_at: string
   id: string
   intake_enabled_at: string | null
@@ -3196,6 +3197,7 @@ export interface LibraryRefResponse {
 }
 export interface LibraryResponse {
   auto_scan: boolean
+  catch_up_pending: boolean
   created_at: string
   id: string
   intake_enabled_at: string | null

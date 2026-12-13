@@ -1,8 +1,8 @@
-// Package library owns media libraries: the entries a user creates, the rules
+// Package library owns media libraries: the entries a user creates, the rules for
 // disjoint roots, the rules a deletion must satisfy, and the derivation of directory
 // identity. The observed inventory a library browses belongs to package
-// inventory; this package owns the library row itself (ADR 0001;
-// ADR 0003).
+// inventory. This package owns the library row and publishes committed edits
+// to the automatic scan scheduler (ADR 0001, ADR 0003).
 //
 // It also owns the per-library intake switches and the Intake Ledger's read
 // and ignore use cases (ADR 0021); the scan merge writes the ledger rows.
@@ -36,6 +36,8 @@ type Library struct {
 
 // Service applies the library use cases.
 type Service struct {
+	// OnChange reloads committed configuration after creation, edits or deletion.
+	OnChange      func(string)
 	store         Store
 	gate          *admission.Gate
 	inventory     InventoryReader

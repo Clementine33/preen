@@ -311,9 +311,12 @@ on every connection, registered together with the subscription so no commit
 between a reader's list and its connection is lost, and one follows each commit
 that can change what the works pages show (metadata import, scan and inventory
 merges, observed inventory such as a published cover, directory relocation, and
-library removal or re-rooting). The root application refreshes work lists,
-details, facets and manifests on it, debounced by 1 second with a 5 second
-ceiling.
+library removal or re-rooting). An Automatic Scan also signals after recording
+its outcome and updating catch-up state, even on failure or cancellation.
+A merge can signal earlier. Signals may coalesce or repeat, so clients cannot
+count scans from them. The root application refreshes the library list (which
+also supplies library detail), work lists, details, facets and manifests on
+this signal, debounced by 1 second with a 5 second ceiling.
 
 The root application maintains one connection, reconnecting after 1, 2, 4
 seconds up to 30 seconds; 401 stops retries, and unmount cancels both the stream

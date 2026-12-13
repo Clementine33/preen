@@ -31,7 +31,12 @@ type Dependencies struct {
 	// Library is the media-library business entry: creation, edits and
 	// deletions go through it, so a deletion takes the admission slot without
 	// the HTTP layer knowing about it.
-	Library *library.Service
+	Library  *library.Service
+	AutoScan interface {
+		Wake(string)
+		Pending(string) bool
+		ManualSuccess(string) func()
+	}
 	// RootCheck optionally verifies at creation that a library root exists as
 	// a directory; nil skips it.
 	RootCheck   func(root string) error

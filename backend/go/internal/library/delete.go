@@ -14,5 +14,9 @@ func (s *Service) Delete(id string) error {
 	}
 	defer release()
 
-	return s.store.DeleteLibrary(id)
+	err = s.store.DeleteLibrary(id)
+	if err == nil && s.OnChange != nil {
+		s.OnChange(id)
+	}
+	return err
 }

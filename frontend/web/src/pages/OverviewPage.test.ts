@@ -47,6 +47,7 @@ const library: Library = {
   storage_class: 'hdd',
   remote: false,
   auto_scan: true,
+  catch_up_pending: false,
 }
 
 const dirs: LibraryDir[] = [
@@ -1017,7 +1018,12 @@ describe('intake lenses, attention table and control cabin', () => {
     name.dispatchEvent(new Event('input'))
     ;(name.closest('form') as HTMLFormElement).dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
-    expect(updateLibrary).toHaveBeenCalledWith('lib-1', { name: 'Renamed', storage_class: 'hdd', remote: false, auto_scan: true })
+    expect(updateLibrary).toHaveBeenCalledWith('lib-1', {
+      name: 'Renamed',
+      storage_class: 'hdd',
+      remote: false,
+      auto_scan: true,
+    })
 
     await wrapper.get('[data-testid="open-cabin"]').trigger('click')
     await flushPromises()

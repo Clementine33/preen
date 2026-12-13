@@ -21,6 +21,7 @@ function library(id: string, name: string, over: Partial<Library> = {}): Library
     storage_class: 'hdd',
     remote: false,
     auto_scan: true,
+    catch_up_pending: false,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     last_scan_at: null,
@@ -90,9 +91,12 @@ describe('worksets page: Default Library and entry cards', () => {
     await flushPromises()
   }
 
-  it('tags the Default Library and shows scan status and intake counts on cards', async () => {
+  it('tags the Default Library, shows scan status and intake counts, and marks pending catch-up per card', async () => {
     const wrapper = await mountPage(apiStub({
-      listLibraries: vi.fn().mockResolvedValue(libraries),
+      listLibraries: vi.fn().mockResolvedValue([
+        { ...libraries[0], catch_up_pending: true },
+        libraries[1],
+      ]),
       getPreferences: vi.fn().mockResolvedValue({ track_formats: [], default_library_id: 'lib-a' }),
       getIntakeLedger: vi.fn().mockImplementation(async (id: string) => ({
         pending: id === 'lib-a'
@@ -112,6 +116,8 @@ describe('worksets page: Default Library and entry cards', () => {
     expect(wrapper.get('[data-testid="scan-status-lib-b"]').text()).toBe('未扫描')
     expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('需注意 3')
     expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('待处理 1')
+    expect(wrapper.get('[data-testid="library-card-lib-a"]').text()).toContain('待补扫')
+    expect(wrapper.get('[data-testid="library-card-lib-b"]').text()).not.toContain('待补扫')
   })
 
   it('moves the Default Library from the edit dialog', async () => {

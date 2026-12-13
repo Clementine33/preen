@@ -38,6 +38,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/library/autoscan"
 	"github.com/Clementine33/preen/backend/internal/notify"
 	"github.com/Clementine33/preen/backend/internal/works/coverdelivery"
 	"github.com/Clementine33/preen/backend/internal/works/refresh"
@@ -396,6 +397,16 @@ func startUpdateCheck(ctx context.Context, service *updatecheck.Service) <-chan 
 	return done
 }
 
+func startAutomaticScans(ctx context.Context, svc services) *autoscan.Scheduler {
+	auto, err := autoscan.Start(ctx, svc.library, svc.scan, svc.worksChanged.Notify)
+	if err != nil {
+		fatal("load automatic scan configuration", err)
+	}
+	svc.library.OnChange = auto.Reload
+	svc.workset.SetExecutionWake(auto.Wake)
+	return auto
+}
+
 // runServer starts the HTTP listener and blocks until the process is killed.
 // Startup failures are fatal so CI/dev surfaces them.
 func runServer(
@@ -425,7 +436,6 @@ func runServer(
 	for _, err := range services.rename.RecoverInterrupted(ctx, repo) {
 		slog.Error("rename startup repair failed", "err", err)
 	}
-	services.workset.DispatcherHandle().Start()
 
 	// Maintenance excludes scans, sessions and file management through their gate.
 	// Personal-data edits can still write concurrently. The loop ends with ctx.
@@ -440,23 +450,16 @@ func runServer(
 	// anything: nothing else is alive yet, so it is the cheapest pass the
 	// process will ever run, and no client can be refused by it.
 	maintenanceLoop.Pass(ctx)
+	auto := startAutomaticScans(ctx, services)
+	services.workset.DispatcherHandle().Start()
 	coversDone := startCoverWorkers(ctx, services.covers)
-	maintenanceDone := make(chan struct{})
-	go func() {
-		defer close(maintenanceDone)
-		maintenanceLoop.Run(ctx)
-	}()
+	maintenanceDone := startMaintenance(ctx, maintenanceLoop)
 	updatesDone := startUpdateCheck(ctx, services.updates)
-	// The startup kick picks up whatever an earlier process left unmeasured.
-	services.mediaFacts.Kick()
-	mediaFactsDone := make(chan struct{})
-	go func() {
-		defer close(mediaFactsDone)
-		services.mediaFacts.Run(ctx)
-	}()
+	mediaFactsDone := startMediaFacts(ctx, services.mediaFacts)
 
 	handlers := newActiveHandlers(httpapi.NewServer(httpapi.Dependencies{
 		Library:        services.library,
+		AutoScan:       auto,
 		RootCheck:      filesystem.CheckLibraryRoot,
 		Catalog:        services.catalog,
 		Token:          server.Token,
@@ -508,8 +511,14 @@ func runServer(
 	<-ctx.Done()
 	slog.Info("shutting down")
 	shutdownBackend(httpSrv, handlers, services.workset.DispatcherHandle(), map[string]<-chan struct{}{
-		"cleanup": cleanupDone, "maintenance": maintenanceDone, "media facts": mediaFactsDone, "covers": coversDone,
-		"retired plans": retiredDone, "update check": updatesDone, "intake": intakeDone,
+		"automatic scans": auto.Done(),
+		"cleanup":         cleanupDone,
+		"maintenance":     maintenanceDone,
+		"media facts":     mediaFactsDone,
+		"covers":          coversDone,
+		"retired plans":   retiredDone,
+		"update check":    updatesDone,
+		"intake":          intakeDone,
 	}, repo.Close, os.Exit)
 }
 
@@ -629,4 +638,25 @@ func conversionIO(scanPipeline *inventory.Pipeline) conversion.ExecutionIO {
 			return err
 		},
 	}
+}
+
+func startMediaFacts(ctx context.Context, mediaFacts *inventory.MediaEnricher) <-chan struct{} {
+	// The startup kick picks up whatever an earlier process left unmeasured.
+	mediaFacts.Kick()
+	mediaFactsDone := make(chan struct{})
+	go func() {
+		defer close(mediaFactsDone)
+		mediaFacts.Run(ctx)
+	}()
+
+	return mediaFactsDone
+}
+
+func startMaintenance(ctx context.Context, loop *Loop) <-chan struct{} {
+	maintenanceDone := make(chan struct{})
+	go func() {
+		defer close(maintenanceDone)
+		loop.Run(ctx)
+	}()
+	return maintenanceDone
 }

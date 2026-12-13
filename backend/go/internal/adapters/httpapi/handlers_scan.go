@@ -145,6 +145,10 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	var success func()
+	if s.deps.AutoScan != nil {
+		success = s.deps.AutoScan.ManualSuccess(lib.ID)
+	}
 	result, err := s.deps.Inventory.Scan(
 		r.Context(),
 		inventory.Request{LibraryID: lib.ID, RootPath: rootPath, Full: req.Mode != nil},
@@ -161,16 +165,11 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 		},
 	)
 	if err != nil {
-		if errors.Is(err, context.Canceled) {
-			_ = sw.Send("cancelled", scanEventData{Stage: "scan", Message: "scan canceled"})
-			return
-		}
-		code, message := "INTERNAL", err.Error()
-		if scanErr, ok := inventory.AsError(err); ok {
-			code, message = scanErr.Code, scanErr.Message
-		}
-		_ = sw.Send("error", scanEventData{Stage: "scan", Code: code, Message: message})
+		sendScanError(sw, err)
 		return
+	}
+	if success != nil {
+		success()
 	}
 
 	scanCompleted = true
@@ -188,4 +187,16 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 		ExamplesTruncated:       result.ExamplesTruncated,
 		UnaddressableNames:      result.Unaddressable,
 	})
+}
+
+func sendScanError(sw *SSEWriter, err error) {
+	if errors.Is(err, context.Canceled) {
+		_ = sw.Send("cancelled", scanEventData{Stage: "scan", Message: "scan canceled"})
+		return
+	}
+	code, message := "INTERNAL", err.Error()
+	if scanErr, ok := inventory.AsError(err); ok {
+		code, message = scanErr.Code, scanErr.Message
+	}
+	_ = sw.Send("error", scanEventData{Stage: "scan", Code: code, Message: message})
 }

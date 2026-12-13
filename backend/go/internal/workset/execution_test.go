@@ -643,8 +643,21 @@ func TestStartExecutionSnapshotGates(t *testing.T) {
 	})
 }
 
+func (f *execFixture) expectExecutionWakes(count int) {
+	f.t.Helper()
+	var wakes []string
+	f.svc.SetExecutionWake(func(id string) { wakes = append(wakes, id) })
+	// Register before runDispatcher so the dispatcher joins before this check.
+	f.t.Cleanup(func() {
+		if len(wakes) != count || (count == 1 && wakes[0] != f.libraryID) {
+			f.t.Errorf("execution wakes: %v, want %d for %s", wakes, count, f.libraryID)
+		}
+	})
+}
+
 func TestExecutionSoftDeleteMovesAndSyncsInventory(t *testing.T) {
 	f := newExecFixture(t)
+	f.expectExecutionWakes(1)
 	f.runDispatcher()
 	source, size, mtime := f.writeAudio("albumA", "00.mp3", []byte("obsolete-audio"))
 	f.seedRevision("plan-soft", seedComponent{

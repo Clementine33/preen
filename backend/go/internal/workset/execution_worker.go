@@ -63,8 +63,11 @@ func (d *dispatcher) runExecutionLoop() {
 		if !d.beginSession("execution", ex.ExecutionID) {
 			return
 		}
-		d.executeRun(ex)
+		wakeID := d.executeRun(ex)
 		d.endSession("execution", ex.ExecutionID)
+		if wakeID != "" && d.svc.executionWake != nil {
+			d.svc.executionWake(wakeID)
+		}
 	}
 }
 
@@ -73,6 +76,7 @@ func (d *dispatcher) runExecutionLoop() {
 type executionRun struct {
 	req          *executionRequest
 	report       []ExecutionComponentView
+	libraryID    string
 	rootPath     string
 	encodeWindow int
 	outcomes     map[int]json.RawMessage
@@ -148,6 +152,7 @@ func (d *dispatcher) prepareExecution(ex *PlanExecution) (*executionRun, bool) {
 	return &executionRun{
 		req:          req,
 		report:       report,
+		libraryID:    w.LibraryID,
 		rootPath:     w.RootPath,
 		outcomes:     outcomes,
 		plan:         plan,
@@ -160,17 +165,18 @@ func (d *dispatcher) prepareExecution(ex *PlanExecution) (*executionRun, bool) {
 // member folder, and a single coordinator commits them strictly in frozen
 // order. The first failure stops admission, and every unit boundary persists
 // its facts. The business work of one unit belongs to the operation's task.
-func (d *dispatcher) executeRun(ex *PlanExecution) {
+// The returned library ID signals a wake opportunity after session cleanup.
+func (d *dispatcher) executeRun(ex *PlanExecution) string {
 	ctx, cancel := context.WithCancel(d.ctx)
 	defer cancel()
 	if ctx.Err() != nil {
 		status, code, message := cancellationOutcome(ctx)
 		d.finishExecution(ex, status, code, message, nil)
-		return
+		return ""
 	}
 	run, ok := d.prepareExecution(ex)
 	if !ok {
-		return
+		return ""
 	}
 	task, taskErr := d.svc.requireTask(ex.OperationType)
 	if taskErr != nil {
@@ -181,7 +187,7 @@ func (d *dispatcher) executeRun(ex *PlanExecution) {
 			"operation task is not registered",
 			taskErr,
 		)
-		return
+		return ""
 	}
 	req, report := run.req, run.report
 
@@ -190,7 +196,7 @@ func (d *dispatcher) executeRun(ex *PlanExecution) {
 	// closed before anything is written.
 	if code, message, ready := worklistReady(req, run); !ready {
 		d.finishExecution(ex, ExecStatusFailed, code, message, nil)
-		return
+		return ""
 	}
 
 	stopWatch := d.observeCancel(ctx, cancel, ex.ExecutionID)
@@ -199,12 +205,12 @@ func (d *dispatcher) executeRun(ex *PlanExecution) {
 	preparer, prepareErr := d.executionPreparer(ctx, ex, run, task)
 	if prepareErr != nil {
 		d.finishPreparationFailure(ctx, ex, prepareErr)
-		return
+		return ""
 	}
 
 	if execute := d.svc.batchExecutors[ex.OperationType]; execute != nil {
 		d.executeBatch(ctx, ex, run, execute)
-		return
+		return run.libraryID
 	}
 	session := &sessionRun{
 		d:      d,
@@ -219,10 +225,15 @@ func (d *dispatcher) executeRun(ex *PlanExecution) {
 	// starts and no frozen unit is indexed.
 	if len(req.Units) == 0 {
 		d.finishExecution(ex, ExecStatusSucceeded, "", "", nil)
-		return
+		return ""
 	}
 	session.pool = newEncodePool(ctx, cancel, ex, session.window)
+	session.executeUnits()
+	return run.libraryID
+}
 
+func (session *sessionRun) executeUnits() {
+	d, ex, req, report := session.d, session.ex, session.run.req, session.report
 	for i := range req.Units { // one commit per frozen unit, in frozen order
 		if stop := session.stopNow(); stop != nil {
 			session.stopSession(*stop)

@@ -24,7 +24,7 @@ func (s *Service) Patch(id string, req PatchRequest) (*Library, error) {
 	if sc := req.StorageClass; sc != nil && *sc != StorageHDD && *sc != StorageSSD {
 		return nil, ErrInvalidStorageClass
 	}
-	return s.store.UpdateLibrary(id, func(lib *Library) error {
+	lib, err := s.store.UpdateLibrary(id, func(lib *Library) error {
 		before := lib.Intake
 		if req.Name != nil {
 			lib.Name = *req.Name
@@ -58,4 +58,8 @@ func (s *Service) Patch(id string, req PatchRequest) (*Library, error) {
 		}
 		return nil
 	})
+	if err == nil && s.OnChange != nil {
+		s.OnChange(id)
+	}
+	return lib, err
 }

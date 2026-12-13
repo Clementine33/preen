@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"time"
 
@@ -105,7 +106,7 @@ type Store interface {
 // crosses as a one-method seam the library module implements.
 type RecordScanState func(libraryID, status, message string, at time.Time) error
 
-// Service is the scanning entry the HTTP layer calls. Admission is a separate,
+// Service is the shared entry for manual and automatic scans. Admission is a separate,
 // explicit step: it must happen before the response is committed, so a refusal
 // is still a JSON envelope rather than an error inside a stream that already
 // started (ADR 0002).
@@ -335,5 +336,7 @@ func (s *service) recordOutcome(req Request, status, message string) {
 	if s.record == nil || req.LibraryID == "" {
 		return
 	}
-	_ = s.record(req.LibraryID, status, message, time.Now())
+	if err := s.record(req.LibraryID, status, message, time.Now()); err != nil {
+		slog.Error("scan outcome recording failed", "library_id", req.LibraryID, "err", err)
+	}
 }

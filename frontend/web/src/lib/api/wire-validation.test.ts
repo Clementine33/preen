@@ -51,6 +51,7 @@ it('rejects a value outside a schema enum, so a new backend value cannot pass un
     storage_class: 'ssd',
     remote: false,
     auto_scan: true,
+    catch_up_pending: false,
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
     last_scan_at: null,

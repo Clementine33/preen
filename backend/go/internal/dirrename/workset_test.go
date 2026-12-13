@@ -49,10 +49,16 @@ func TestWorksetAcceptsNoAudioRenameAndExecutesFrozenProposal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var wakes []string
+	svc.SetExecutionWake(func(id string) { wakes = append(wakes, id) })
 	svc.DispatcherHandle().Start()
 	t.Cleanup(func() {
 		if stopErr := svc.DispatcherHandle().Stop(context.Background()); stopErr != nil {
 			t.Error(stopErr)
+			return
+		}
+		if len(wakes) != 1 || wakes[0] != libs[0].ID {
+			t.Errorf("rename wakes: %v", wakes)
 		}
 	})
 	var finished *workset.GenerationView

@@ -95,6 +95,7 @@ function switchTitle(on: boolean, label: string): string | undefined {
         <div class="strip">
           <span class="strip-name lbl">LIBRARY</span>
           <span v-if="scanStatusCode" class="lbl lbl-xs">{{ scanStatusCode }}</span>
+          <span v-if="library.catch_up_pending" class="lbl lbl-xs" data-testid="catch-up-pending">待补扫</span>
         </div>
 
         <div class="grid grid-cols-[2fr_1fr] gap-px bg-[var(--wire-fine)]">

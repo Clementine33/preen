@@ -77,6 +77,13 @@ function switchTitle(currentlyOn: boolean, label: string): string {
             SSD
           </span>
           <span
+            v-if="library.catch_up_pending"
+            class="px-1.5 py-0.5 text-xs text-[var(--text-secondary)]"
+            :data-testid="`catch-up-${library.id}`"
+          >
+            待补扫
+          </span>
+          <span
             v-if="isDefault"
             class="border border-[var(--wire-mid)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]"
             :data-testid="`default-${library.id}`"

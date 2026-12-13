@@ -1,6 +1,7 @@
 package workset
 
 type serviceImpl struct {
+	executionWake  func(string)
 	repo           Store
 	dispatcher     *dispatcher
 	tasks          []Task
@@ -71,3 +72,6 @@ func (s *serviceImpl) enqueue(fn func() error) error {
 func (s *serviceImpl) DispatcherHandle() Dispatcher {
 	return s.dispatcher
 }
+
+// SetExecutionWake wires the library callback before workers start.
+func (s *serviceImpl) SetExecutionWake(wake func(string)) { s.executionWake = wake }

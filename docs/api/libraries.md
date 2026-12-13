@@ -42,8 +42,9 @@ them with the library.
 `remote` marks a Remote Library: one reached over the network, which Preen
 never listens to for changes. An unmarked network mount lets the inventory
 silently fall behind the disk. `auto_scan` enables Automatic Scans of the
-library (ADR 0022). Both are stored and returned by every library response
-(list, single, create, `PATCH`); they do not yet change scan behaviour.
+library (ADR 0022). Every library object (list, detail, create and `PATCH`)
+includes both settings and the required boolean `catch_up_pending` described
+below.
 Storage-class edits need no idle admission slot: started execution sessions and
 media-facts batches keep their captured concurrency, and later work reads the
 new value. Queued execution sessions capture it when the worker starts processing
@@ -105,6 +106,34 @@ and all `Delete/` recovery directories on
 disk are never touched. Deletion is blocked by active operation generation
 (`GENERATION_IN_PROGRESS`) and by an active execution session
 (`EXECUTION_IN_PROGRESS`).
+
+## Automatic catch-up
+
+`catch_up_pending` means the inventory may need a catch-up scan. This flag
+lives in memory independently of `last_scan_*`. Enabled libraries start pending
+on every process start, creation or re-enablement. Loading the configuration
+does no media checks or traversal. Turning off `auto_scan` or successfully
+deleting the library cancels its automatic work and discards the flag.
+Disabling automatic scanning leaves manual scans alone.
+
+An explicit Member Files refresh (including opening that view), a file
+operation returning item results, or the end of actual workset execution
+(including rename and batch execution) provides one Wake Opportunity for its
+library. A cached tree read, admission refusal or preparation failure provides
+none. If still pending, Preen attempts one ordinary whole-library scan after
+the operation releases its resources. Directory reuse and the in-place rewrite
+limits below apply. Automatic scans never request Full Rescan or open a scan
+stream. Busy admission, active execution or planning, and `SCAN_IN_PROGRESS`
+at admission or session creation skip the opportunity without queuing work,
+changing `last_scan_*` or clearing the flag.
+
+A successful Library Scan, including a manual Full Rescan, clears the flag.
+Failure and cancellation leave it pending. For a Remote Library of either
+storage class, the flag becomes true again one hour after the most recent
+success in this process. Reads and Wake Opportunities compute it on demand,
+with no timer, disk access or notification at expiry. Automatic scans record
+their terminal status and then signal [works_changed](works.md), including
+on failure and cancellation.
 
 ## Scan: POST + SSE
 

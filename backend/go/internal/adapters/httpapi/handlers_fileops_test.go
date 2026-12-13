@@ -24,6 +24,7 @@ import (
 // blockingScan is a scan double that holds the scanning slot until released,
 // so a test can observe what the API does while a scan is running.
 type blockingScan struct {
+	wakes   wakeRecorder
 	started chan struct{}
 	release chan struct{}
 	once    sync.Once
@@ -81,6 +82,7 @@ func fileOpsServer(t *testing.T) (http.Handler, string, *blockingScan) {
 		gate = admission.NewGate(fixture.HasActiveSession)
 		scan.gate = gate
 		d.Inventory = scan
+		d.AutoScan = &scan.wakes
 		testGate(d, fixture, gate)
 		d.FileOps = fileops.NewService(
 			gate,
@@ -139,6 +141,9 @@ func TestFileOperationRefusedWhileAScanRuns(t *testing.T) {
 		t.Fatalf("a refused request must not have moved the file: %v", err)
 	}
 
+	if len(scan.wakes.ids) != 0 {
+		t.Fatal("refused operation woke library")
+	}
 	close(scan.release)
 	if code := <-scanDone; code != http.StatusOK {
 		t.Fatalf("scan status = %d, want 200", code)
@@ -152,6 +157,9 @@ func TestFileOperationRefusedWhileAScanRuns(t *testing.T) {
 	}, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("file operation after the scan = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	}
+	if len(scan.wakes.ids) != 1 || scan.wakes.ids[0] != libID {
+		t.Fatalf("wakes: %v", scan.wakes.ids)
 	}
 	var result fileops.Result
 	if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {

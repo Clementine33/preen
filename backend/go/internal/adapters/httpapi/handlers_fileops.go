@@ -140,6 +140,9 @@ func (s *Server) applyFileOperation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "REQUEST_REFUSED", err.Error())
 		return
 	}
+	if s.deps.AutoScan != nil {
+		s.deps.AutoScan.Wake(lib.ID)
+	}
 	writeJSON(w, http.StatusOK, toFileOperationResponse(result))
 }
 

@@ -18,6 +18,7 @@ const libA: Library = {
   storage_class: 'hdd',
   remote: false,
   auto_scan: true,
+  catch_up_pending: false,
 }
 
 const libB: Library = {

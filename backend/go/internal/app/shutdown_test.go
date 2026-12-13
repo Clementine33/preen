@@ -32,11 +32,18 @@ func TestShutdownJoinsHandlersAndLoopsBeforeClosing(t *testing.T) {
 		}))
 		go h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/active", nil))
 		<-entered
+		autoDone := make(chan struct{})
 		loopDone, workerDone, shutdownDone := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		d := shutdownDispatcher{stop: func(context.Context) error { <-workerDone; return nil }}
 		go func() {
-			shutdownBackend(&http.Server{}, h, d, map[string]<-chan struct{}{"covers": loopDone},
-				func() error { closes.Add(1); return nil }, func(int) { exits.Add(1) })
+			shutdownBackend(
+				&http.Server{},
+				h,
+				d,
+				map[string]<-chan struct{}{"covers": loopDone, "automatic scans": autoDone},
+				func() error { closes.Add(1); return nil },
+				func(int) { exits.Add(1) },
+			)
 			close(shutdownDone)
 		}()
 		synctest.Wait()
@@ -52,6 +59,11 @@ func TestShutdownJoinsHandlersAndLoopsBeforeClosing(t *testing.T) {
 			t.Fatal("database closed while handler was running")
 		}
 		close(release)
+		synctest.Wait()
+		if closes.Load() != 0 {
+			t.Fatal("database closed before automatic scans drained")
+		}
+		close(autoDone)
 		<-shutdownDone
 		time.Sleep(6 * time.Second)
 		if closes.Load() != 1 || exits.Load() != 0 {

@@ -48,7 +48,7 @@ func (s *Server) listLibraries(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := make([]libraryResponse, 0, len(libs))
 	for _, l := range libs {
-		out = append(out, toLibraryResponse(l))
+		out = append(out, s.toLibraryResponse(l))
 	}
 	writeJSON(w, http.StatusOK, libraryListResponse{Libraries: out})
 }
@@ -75,7 +75,7 @@ func (s *Server) createLibrary(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, err, "failed to create library")
 		return
 	}
-	writeJSON(w, http.StatusCreated, toLibraryResponse(lib))
+	writeJSON(w, http.StatusCreated, s.toLibraryResponse(lib))
 }
 
 func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
@@ -83,7 +83,7 @@ func (s *Server) getLibrary(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, toLibraryResponse(lib))
+	writeJSON(w, http.StatusOK, s.toLibraryResponse(lib))
 }
 
 // patchLibrary edits one library's name, storage class, remote mark,
@@ -137,7 +137,7 @@ func (s *Server) patchLibrary(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, toLibraryResponse(updated))
+	writeJSON(w, http.StatusOK, s.toLibraryResponse(updated))
 }
 
 // optionalBool decodes an omittable JSON boolean field; null, being neither

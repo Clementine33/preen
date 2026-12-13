@@ -234,8 +234,24 @@ A directory organizing paths above Work Roots, with no work binding of its own. 
 _Avoid_: Selecting a category as one processing member.
 
 **Library Scan**:
-Observing one whole Library root and reconciling its inventory with what is on disk. When a directory's entries have provably not been added, removed or renamed since it was last listed, the files directly inside it are carried over rather than observed again. A file rewritten in place inside such a directory is therefore not noticed until a Full Rescan or a Member Files refresh, and a change made moments before the scan, while the client still reports the directory's earlier state, may be noticed by a later scan rather than this one.
+Observing one whole Library root and reconciling its inventory with what is on disk. When a directory's entries have provably not been added, removed or renamed since it was last listed, and no change has been signalled inside it since, the files directly inside it are carried over rather than observed again. A file rewritten in place inside such a directory is therefore noticed only by an Automatic Scan of a watched Library, a Full Rescan or a Member Files refresh, and a change made moments before the scan, while the client still reports the directory's earlier state, may be noticed by a later scan rather than this one.
 _Avoid_: "Incremental scan" — the scan still accounts for every directory, it only re-observes fewer files.
+
+**Automatic Scan**:
+A Library Scan, or a scan of selected Work Roots, that Preen starts on its own rather than at the user's request. It never wakes sleeping storage: it runs only at a Wake Opportunity, after a change was signalled, or on a timer for a local Library whose storage class is ssd. It is never a Full Rescan.
+_Avoid_: "Watch scan", "monitoring" — the change signal only marks what to look at, it observes nothing itself.
+
+**Catch-up Pending**:
+The state of a Library whose inventory may lag what is on disk and that needs an Automatic Scan at its next Wake Opportunity: after a restart, after a lost change signal, and again an hour after each scan of a Remote Library.
+_Avoid_: Treating it as a failed scan.
+
+**Wake Opportunity**:
+A moment Preen knows a Library's storage is already awake: its Member Files were just opened or refreshed, an execution, rename or file management on it just ended, or a change was signalled in it.
+_Avoid_: Probing the disk's power state.
+
+**Remote Library**:
+A Library the user marks as reached over the network. Preen never listens for changes in it, so its inventory follows the disk only through Automatic Scans at Wake Opportunities and manual scans.
+_Avoid_: Detecting remote mounts automatically.
 
 **Full Rescan**:
 A Library Scan that observes every file, carrying nothing over. It is the way to pick up files that external tools rewrote in place.

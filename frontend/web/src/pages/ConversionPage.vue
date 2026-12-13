@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet } from '@/components/ui/modal'
 import { useOperationContext } from '@/composables/use-operation-context'
 import { useToast } from '@/composables/use-toast'
+import MemberFileSidebar from '@/features/folders/MemberFileSidebar.vue'
 import { EXECUTION_STATUS } from '@/features/worksets/execution-labels'
 import MemberList from '@/features/worksets/MemberList.vue'
 import OperationHeader from '@/features/worksets/OperationHeader.vue'
@@ -24,6 +25,7 @@ import { useApiClient } from '@/lib/api/client'
 import { shorterIdSelection } from '@/lib/api/id-selection'
 import { newIdempotencyKey } from '@/lib/utils'
 import ExecutionDetailPage from '@/pages/ExecutionDetailPage.vue'
+import { useLibraryList } from '@/queries/libraries'
 import { currentRecordQueryOptions } from '@/queries/worksets'
 import { useWorksetEditorStore } from '@/stores/workset-editor'
 import { useWorksetUiStore } from '@/stores/workset-ui'
@@ -100,6 +102,17 @@ const carrierTitle = computed(() => (route.meta.title as string | undefined) ?? 
 const settingsOpen = computed(() => route.name === 'conversion-settings')
 /** A member's file page takes the main area, not a carrier. */
 const filesOpen = computed(() => route.name === 'conversion-member-files')
+/** The open member's folder, for the dossier beside its files. */
+const filesDirId = computed(() => (filesOpen.value
+  ? (members.value.find(item => item.member_id === route.params.memberId)?.dir_id ?? null)
+  : null))
+const { librariesData } = useLibraryList()
+const rootPath = computed(() => librariesData.value.find(library => library.id === libraryId.value)?.root_path ?? null)
+/** Below the wide tier the dossier is a drawer, closed again by any jump. */
+const fileDrawerOpen = ref(false)
+watch(filesDirId, () => {
+  fileDrawerOpen.value = false
+})
 
 watch(
   () => worksetId.value,
@@ -437,7 +450,6 @@ const parentLink = computed(() => {
 
 <template>
   <WorkbenchShell
-    :detail-column="!filesOpen"
     :context-title="record?.title ?? '…'"
     :context-page="currentPage"
     :context-back-to="parentLink.to"
@@ -647,14 +659,29 @@ const parentLink = computed(() => {
 
         <!-- A member's file page: the shared module, drawn over the list. It is
            the only RouterView for this route, so the page mounts exactly once. -->
-        <div v-if="record && filesOpen" class="absolute inset-0 z-10 flex min-h-0 flex-col bg-background">
-          <RouterView />
+        <div v-if="record && filesOpen" class="absolute inset-0 z-10 flex min-h-0 flex-col substrate">
+          <RouterView v-slot="{ Component }">
+            <component
+              :is="Component"
+              v-if="Component"
+              :tier="tier"
+              @open-sidebar="fileDrawerOpen = true"
+            />
+          </RouterView>
         </div>
       </div>
     </template>
 
-    <!-- With no folder open, the detail column shows the status page. -->
+    <!-- With no folder open, the detail column shows the status page; with
+         one open, the same folder dossier the overview's files view shows. -->
     <template #detail>
+      <MemberFileSidebar
+        v-if="filesOpen && filesDirId"
+        :library-id="libraryId"
+        :dir-id="filesDirId"
+        :root-path="rootPath"
+        :folder-actions="false"
+      />
       <RouterView v-if="!filesOpen" />
       <ExecutionDetailPage v-if="!detailOpen && !filesOpen && record" />
     </template>
@@ -665,4 +692,19 @@ const parentLink = computed(() => {
       </Sheet>
     </template>
   </WorkbenchShell>
+
+  <Sheet
+    v-if="filesOpen && filesDirId"
+    :open="fileDrawerOpen"
+    title="文件夹档案"
+    @close="fileDrawerOpen = false"
+  >
+    <MemberFileSidebar
+      :library-id="libraryId"
+      :dir-id="filesDirId"
+      :root-path="rootPath"
+      :in-drawer="true"
+      :folder-actions="false"
+    />
+  </Sheet>
 </template>

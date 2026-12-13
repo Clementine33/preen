@@ -455,4 +455,24 @@ describe('plan review tree: nested directories', () => {
     expect(treeText(wrapper)).toContain('nested.mp3')
     expect(wrapper.find('button[aria-label="折叠 sub"]').exists()).toBe(true)
   })
+
+  it('exposes expand/collapse for the page header, and has none to offer without directories', async () => {
+    const wrapper = await mountTree({
+      revision: nestedRevision(),
+    })
+    const tree = wrapper.vm as unknown as { hasDirs: boolean, expandAll: () => void, collapseAll: () => void }
+    expect(tree.hasDirs).toBe(true)
+
+    tree.collapseAll()
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('button[aria-label="展开 sub"]').exists()).toBe(true)
+    expect(treeText(wrapper)).not.toContain('nested.mp3')
+
+    tree.expandAll()
+    await wrapper.vm.$nextTick()
+    expect(treeText(wrapper)).toContain('track1.wav')
+
+    const flat = await mountTree()
+    expect((flat.vm as unknown as { hasDirs: boolean }).hasDirs).toBe(false)
+  })
 })

@@ -291,3 +291,90 @@ describe('participation limit', () => {
     wrapper.unmount()
   })
 })
+
+describe('member files', () => {
+  it('puts the folder dossier beside the files, without folder actions, and opens it as a drawer below wide', async () => {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/worksets/:libraryId/conversion',
+          name: 'conversion',
+          component: ConversionPage,
+          children: [
+            {
+              path: ':memberId/files',
+              name: 'conversion-member-files',
+              component: {
+                emits: ['openSidebar'],
+                template: '<button data-testid="files" @click="$emit(\'openSidebar\')" />',
+              },
+            },
+          ],
+        },
+        {
+          path: '/overview',
+          name: 'workbench-overview',
+          component: { template: '<div />' },
+        },
+      ],
+    })
+    await router.push('/worksets/lib/conversion/b/files')
+    const api = apiStub({
+      getCurrentRecord: vi.fn().mockResolvedValue({ workset }),
+      getWorkset: vi.fn().mockResolvedValue(workset),
+      getOperation: vi.fn().mockResolvedValue(operation),
+      getRevision: vi.fn().mockResolvedValue(revision()),
+      getOperationDraft: vi.fn().mockResolvedValue({
+        version: 1,
+        document: {
+          schema_version: 1,
+          no_effect_tags: [],
+          matched: {},
+          unmatched: {},
+          members: [],
+        },
+      }),
+    })
+    // Through a root view, as the app mounts it: the page's own view is the child's.
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [
+          createPinia(),
+          router,
+          [
+            VueQueryPlugin,
+            {
+              queryClient: createTestQueryClient(),
+            },
+          ],
+        ],
+        provide: { [apiClientKey as symbol]: api },
+        stubs: {
+          WorkbenchShell: { template: '<div><slot name="main" tier="mid" /><aside data-testid="detail"><slot name="detail" /></aside></div>' },
+          WorkbenchNav: true,
+          MemberList: true,
+          OperationHeader: true,
+          ExecutionDetailPage: true,
+          MemberFileSidebar: {
+            props: ['dirId', 'folderActions', 'inDrawer'],
+            template: '<i data-testid="dossier" :data-dir="dirId" :data-actions="String(folderActions)" :data-drawer="String(!!inDrawer)" />',
+          },
+          Sheet: {
+            props: ['open'],
+            template: '<div v-if="open" data-testid="drawer"><slot /></div>',
+          },
+        },
+      },
+    })
+    await flushPromises()
+
+    const inline = wrapper.get('[data-testid="detail"] [data-testid="dossier"]')
+    expect(inline.attributes('data-dir')).toBe('b')
+    expect(inline.attributes('data-actions')).toBe('false')
+    expect(wrapper.find('[data-testid="drawer"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="files"]').trigger('click')
+    expect(wrapper.get('[data-testid="drawer"] [data-testid="dossier"]').attributes('data-drawer')).toBe('true')
+  })
+})

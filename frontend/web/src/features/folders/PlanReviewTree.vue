@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ChevronDown, ChevronRight, ChevronsDownUp, ChevronsUpDown, FileAudio, FilePlus2, FileText, Folder } from '@lucide/vue'
+import { ChevronDown, ChevronRight, FileAudio, FilePlus2, FileText, Folder } from '@lucide/vue'
 import { computed, ref } from 'vue'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { useMemberReview } from '@/composables/use-member-review'
 import { decisionGroups, keepReasonText, memberConclusion, resolutionText } from '@/features/worksets/plan-readers'
 
@@ -223,6 +222,13 @@ function setAllCollapsed(fold: boolean) {
     : [])
 }
 
+// The page header carries the expand/collapse buttons, in the same place as the file tree's.
+defineExpose({
+  hasDirs: computed(() => dirKeys.value.length > 0),
+  expandAll: () => setAllCollapsed(false),
+  collapseAll: () => setAllCollapsed(true),
+})
+
 /**
  * The tree as the list it is drawn as: depth first, a directory's own files
  * before its children, and a collapsed directory contributing nothing but its
@@ -284,14 +290,6 @@ const RESOLUTION_TONES: Record<string, 'neutral' | 'success' | 'danger' | 'warni
           保留 {{ tally.counts.keep }} · 删除 {{ tally.counts.delete }} · 生成 {{ tally.counts.encode }}
           <template v-if="tally.counts.pending">（其中 {{ tally.counts.pending }} 项待生成）</template>
         </p>
-        <span v-if="dirKeys.length" class="ml-auto flex shrink-0 items-center gap-1">
-          <Button size="xs" variant="ghost" data-testid="plan-expand-all" @click="setAllCollapsed(false)">
-            <ChevronsUpDown class="size-3.5" />全部展开
-          </Button>
-          <Button size="xs" variant="ghost" data-testid="plan-collapse-all" @click="setAllCollapsed(true)">
-            <ChevronsDownUp class="size-3.5" />全部折叠
-          </Button>
-        </span>
       </div>
     </div>
 

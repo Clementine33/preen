@@ -10,9 +10,7 @@ import Modal from '@/components/ui/modal/Modal.vue'
 import { useToast } from '@/composables/use-toast'
 import { itemStatusText, refreshText, requestRefusalText } from '@/features/folders/file-ops'
 import MemberTree from '@/features/folders/MemberTree.vue'
-import MemberWorkCard from '@/features/folders/MemberWorkCard.vue'
 import PlanReviewTree from '@/features/folders/PlanReviewTree.vue'
-import { joinCopyPath } from '@/features/folders/tree-stats'
 import { ApiError, useApiClient } from '@/lib/api/client'
 import { errorDetails } from '@/lib/api/error'
 import { CONVERSION, MEMBER_ROOT_TARGET } from '@/lib/api/types'
@@ -20,7 +18,6 @@ import {
   fileOperationMutationOptions,
   memberTreeQueryOptions,
   refreshMemberTreeMutationOptions,
-  useLibraryList,
 } from '@/queries/libraries'
 import { currentRecordQueryOptions, operationQueryOptions } from '@/queries/worksets'
 
@@ -36,18 +33,11 @@ import { currentRecordQueryOptions, operationQueryOptions } from '@/queries/work
  * The plan review is a *view of this same page* on the conversion entry only:
  * it renders the frozen plan, is read-only, and switching back to 当前文件 is
  * what enables modification.
+ *
+ * Both entries host it beside the folder dossier (`MemberFileSidebar`): inline
+ * on the wide tier, otherwise in a drawer the header's 档案 button asks for.
  */
-withDefaults(
-  defineProps<{
-    /** Hosted inside OverviewPage's 380px right dossier / drawer layout. */
-    hostedSidebar?: boolean
-    tier?: ContainerTier
-  }>(),
-  {
-    hostedSidebar: false,
-    tier: 'wide',
-  },
-)
+withDefaults(defineProps<{ tier?: ContainerTier }>(), { tier: 'wide' })
 
 const emit = defineEmits<{
   openSidebar: []
@@ -87,24 +77,10 @@ const recordChanged = computed(
   () => Boolean(memberId.value) && recordQuery.isSuccess.value && member.value === null,
 )
 
-const { librariesData } = useLibraryList()
-
 const treeQuery = useQuery(() =>
   memberTreeQueryOptions(api, libraryId.value, dirId.value),
 )
 const tree = computed<TreeNode | null>(() => treeQuery.data.value?.tree ?? null)
-/** The work the directory is bound to; unbound directories have no card. */
-const workRj = computed(() => treeQuery.data.value?.rj ?? null)
-/** The copy's total bytes: every file under the member root. */
-const totalSize = computed(() => {
-  const sum = (node: TreeNode): number =>
-    node.type === 'file'
-      ? (node.size ?? 0)
-      : (node.children ?? []).reduce((acc, child) => acc + sum(child), 0)
-  return tree.value
-    ? sum(tree.value)
-    : null
-})
 const treePending = computed(() => treeQuery.isPending.value)
 const treeError = computed(() => {
   const error = treeQuery.error.value
@@ -114,13 +90,6 @@ const treeError = computed(() => {
 })
 /** What the tree's path is: the record's member path, or the one the tree answers with. */
 const memberPath = computed(() => member.value?.rel_path ?? treeQuery.data.value?.member_path ?? null)
-/** The copy's absolute path: the library root and the member path, in the root's own separator. */
-const copyPath = computed(() =>
-  joinCopyPath(
-    librariesData.value.find(library => library.id === libraryId.value)?.root_path,
-    memberPath.value,
-  ),
-)
 
 /**
  * Why the tree is not there, in the user's terms. A directory that disappeared,
@@ -162,6 +131,10 @@ const mode = computed<'current' | 'plan'>(() => {
   return hasPlan.value ? 'plan' : 'current'
 })
 const canReview = computed(() => Boolean(worksetId.value))
+const VIEW_TABS = [
+  { value: 'current', label: '当前文件' },
+  { value: 'plan', label: '计划审阅' },
+] as const
 
 function setMode(next: 'current' | 'plan') {
   // Only this page's own parameter is written: an internal jump never forwards
@@ -200,6 +173,14 @@ async function refresh() {
  *  plan never scans the disk for a view nobody opened. */
 const viewSettled = computed(() => !canReview.value || operationQuery.isFetched.value)
 
+/** The folder this visit already read from disk: switching back from the plan
+ *  review shows that tree again instead of re-reading it. */
+let refreshedFor: string | null = null
+// A failed refresh speaks for its own folder only; across view switches it still holds.
+watch(dirId, () => {
+  refreshError.value = null
+})
+
 watch(
   () => [
     libraryId.value,
@@ -207,11 +188,15 @@ watch(
     mode.value,
     viewSettled.value,
   ] as const,
-  ([, identity, nextMode, settled]) => {
-    refreshError.value = null
+  ([library, identity, nextMode, settled]) => {
     // The plan review is a frozen snapshot: it needs no disk read at all.
-    if (identity && nextMode === 'current' && settled)
-      void refresh()
+    if (!identity || nextMode !== 'current' || !settled)
+      return
+    const key = `${library}/${identity}`
+    if (key === refreshedFor)
+      return
+    refreshedFor = key
+    void refresh()
   },
   { immediate: true },
 )
@@ -221,6 +206,11 @@ watch(
 const selection = ref<string[]>([])
 const treeSearch = ref('')
 const treeRef = ref<InstanceType<typeof MemberTree> | null>(null)
+const planRef = ref<InstanceType<typeof PlanReviewTree> | null>(null)
+/** The tree on screen, which the header's expand/collapse buttons act on. */
+const foldTarget = computed(() => (mode.value === 'plan'
+  ? planRef.value
+  : treeRef.value))
 // The selection belongs to the tree on screen: another member or the other
 // view mounts a fresh tree, so the page's copy starts over with it.
 // The result report belongs to the page it was made on, like the selection.
@@ -368,11 +358,30 @@ function submitDelete() {
 <template>
   <section class="flex min-h-0 flex-1 flex-col" data-testid="member-files">
     <header
-      v-if="hostedSidebar"
-      class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-2"
+      class="flex min-h-10 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-1"
       data-testid="hosted-files-header"
     >
+      <!-- View tabs: the current one is marked by a thin bottom line, not a fill
+           (the overview's lens tabs), sitting on the header's own edge. -->
+      <div v-if="canReview" class="-my-1 flex shrink-0 self-stretch" role="tablist" aria-label="视图">
+        <button
+          v-for="item in VIEW_TABS"
+          :key="item.value"
+          type="button"
+          role="tab"
+          :aria-selected="mode === item.value"
+          :data-testid="`view-${item.value}`"
+          class="flex items-center border-b-2 px-3 text-xs transition-colors"
+          :class="mode === item.value
+            ? 'border-[var(--invert-bg)] font-medium text-foreground'
+            : 'border-transparent text-[var(--text-secondary)] hover:bg-muted/60'"
+          @click="setMode(item.value)"
+        >
+          {{ item.label }}
+        </button>
+      </div>
       <input
+        v-if="mode === 'current'"
         v-model="treeSearch"
         type="search"
         placeholder="筛选文件名"
@@ -381,11 +390,11 @@ function submitDelete() {
         class="field-input min-w-0 flex-1 text-[length:var(--input-font)]! rail:max-w-72 rail:text-xs!"
       >
       <div class="ml-auto flex shrink-0 items-center gap-1.5">
-        <template v-if="treeRef?.hasDirs && !treeSearch.trim()">
-          <Button size="xs" variant="ghost" data-testid="expand-all" @click="treeRef.expandAll()">
+        <template v-if="foldTarget?.hasDirs && !treeSearch.trim()">
+          <Button size="xs" variant="ghost" data-testid="expand-all" @click="foldTarget.expandAll()">
             <ChevronsUpDown class="size-3.5" />全部展开
           </Button>
-          <Button size="xs" variant="ghost" data-testid="collapse-all" @click="treeRef.collapseAll()">
+          <Button size="xs" variant="ghost" data-testid="collapse-all" @click="foldTarget.collapseAll()">
             <ChevronsDownUp class="size-3.5" />全部折叠
           </Button>
         </template>
@@ -415,48 +424,6 @@ function submitDelete() {
       </div>
     </header>
 
-    <header v-else class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3">
-      <div v-if="canReview" class="flex items-center gap-1" role="tablist" aria-label="视图">
-        <Button
-          size="xs"
-          :variant="mode === 'current' ? 'default' : 'ghost'"
-          role="tab"
-          :aria-selected="mode === 'current'"
-          data-testid="view-current"
-          @click="setMode('current')"
-        >
-          当前文件
-        </Button>
-        <Button
-          size="xs"
-          :variant="mode === 'plan' ? 'default' : 'ghost'"
-          role="tab"
-          :aria-selected="mode === 'plan'"
-          data-testid="view-plan"
-          @click="setMode('plan')"
-        >
-          计划审阅
-        </Button>
-      </div>
-      <span v-else class="text-xs font-medium">当前文件</span>
-
-      <span class="ml-auto flex items-center gap-2">
-        <span v-if="refreshing" class="text-xs text-[var(--text-muted)]" data-testid="refreshing">
-          正在刷新…
-        </span>
-        <Button
-          v-else-if="mode === 'current'"
-          size="xs"
-          variant="outline"
-          data-testid="refresh-tree"
-          @click="refresh"
-        >
-          <RefreshCw class="size-3.5" />
-          刷新
-        </Button>
-      </span>
-    </header>
-
     <p
       v-if="refreshError"
       class="border-b border-border bg-[var(--warning-weak,var(--muted))] px-3 py-1.5 text-xs"
@@ -475,20 +442,12 @@ function submitDelete() {
       <span>{{ treeErrorText }}</span>
     </p>
     <p
-      v-if="hostedSidebar && mode === 'current' && tree && modifyDisabled && selection.length === 0"
+      v-if="mode === 'current' && tree && modifyDisabled && selection.length === 0"
       class="border-b border-[var(--wire-fine)] bg-muted/30 px-4 py-1 text-xs text-[var(--warning-ink,var(--text-secondary))]"
       data-testid="modify-disabled-notice"
     >
       {{ modifyDisabledReason }}
     </p>
-
-    <MemberWorkCard
-      v-if="!hostedSidebar && workRj && !recordChanged"
-      :rj="workRj"
-      :size="totalSize"
-      :path="copyPath"
-      class="border-b border-border"
-    />
 
     <!-- A member link that no longer resolves against the current record: the
          record was replaced by another page, and the only honest thing to
@@ -519,6 +478,7 @@ function submitDelete() {
          does not take the plan off the screen. -->
     <PlanReviewTree
       v-else-if="mode === 'plan' && canReview"
+      ref="planRef"
       class="min-h-0 flex-1"
       :workset-id="worksetId ?? ''"
       :member-id="memberId ?? ''"
@@ -539,8 +499,9 @@ function submitDelete() {
       :root="tree"
       :frozen="modifyDisabled"
       :stale="Boolean(refreshError)"
-      :filter-query="hostedSidebar ? treeSearch : ''"
-      :show-expand-controls="!hostedSidebar"
+      :filter-query="treeSearch"
+      :show-expand-controls="false"
+      :align-header="true"
       @selection-change="selection = $event"
       @clear-filter="treeSearch = ''"
     />
@@ -553,9 +514,9 @@ function submitDelete() {
       这个文件夹不存在或已被删除，未自动创建同名目录。
     </div>
 
-    <!-- Hosted sidebar mode: conditional bottom bar (matches BatchPlanBar). -->
+    <!-- The file bar appears with a selection (matches BatchPlanBar). -->
     <div
-      v-if="hostedSidebar && mode === 'current' && tree && selection.length > 0"
+      v-if="mode === 'current' && tree && selection.length > 0"
       class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 edge-top substrate-panel px-4 py-1.5 rail:px-5"
       data-testid="file-toolbar"
     >
@@ -615,55 +576,6 @@ function submitDelete() {
           移入回收目录（{{ selection.length }}）
         </Button>
       </div>
-    </div>
-
-    <!-- Conversion / standalone mode: persistent bottom toolbar. -->
-    <div
-      v-else-if="!hostedSidebar && mode === 'current' && tree"
-      class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-t border-border substrate-panel px-3 py-1.5"
-      data-testid="file-toolbar"
-    >
-      <span class="text-xs text-[var(--text-muted)]">
-        {{ selection.length ? `${selection.length} 项已选择` : '勾选文件或文件夹后在此操作' }}
-      </span>
-      <span v-if="modifyDisabled" class="text-xs text-[var(--warning-ink,var(--text-secondary))]">
-        {{ modifyDisabledReason }}
-      </span>
-      <span class="ml-auto flex flex-wrap items-center gap-1">
-        <Button
-          v-if="single"
-          size="sm"
-          variant="outline"
-          :disabled="modifyDisabled"
-          data-testid="rename-selection"
-          @click="openRename"
-        >
-          <Pencil class="size-3.5" />
-          重命名
-        </Button>
-        <Button
-          v-if="single"
-          size="sm"
-          variant="outline"
-          :disabled="modifyDisabled"
-          data-testid="move-selection"
-          @click="openMove"
-        >
-          <FolderInput class="size-3.5" />
-          移动
-        </Button>
-        <Button
-          v-if="selection.length"
-          size="sm"
-          variant="outline"
-          :disabled="modifyDisabled"
-          data-testid="delete-selection"
-          @click="openDelete"
-        >
-          <Trash2 class="size-3.5" />
-          移入回收目录（{{ selection.length }}）
-        </Button>
-      </span>
     </div>
 
     <div

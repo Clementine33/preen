@@ -33,12 +33,15 @@ const props = withDefaults(
     filterQuery?: string
     /** Whether to render the tree's own expand/collapse toolbar. */
     showExpandControls?: boolean
+    /** Aligns the column header with the 48px WorkbenchNav overview band at @[641px]:. */
+    alignHeader?: boolean
   }>(),
   {
     frozen: false,
     stale: false,
     filterQuery: '',
     showExpandControls: true,
+    alignHeader: false,
   },
 )
 
@@ -195,7 +198,9 @@ function formatBytes(size: number | null): string {
 
     <div
       v-if="rows.length > 0"
+      data-testid="member-tree-header"
       class="grid h-9 shrink-0 grid-cols-[minmax(0,1fr)_76px] items-center gap-2 border-b border-[var(--wire-strong)] bg-muted/35 px-2 text-xs font-medium text-muted-foreground @[641px]:grid-cols-[minmax(0,1fr)_128px_84px] @[641px]:px-4"
+      :class="alignHeader && '@[641px]:h-12'"
     >
       <span class="truncate">名称</span>
       <span class="hidden text-right @[641px]:block">格式 / 码率</span>

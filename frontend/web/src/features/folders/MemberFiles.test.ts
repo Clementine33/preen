@@ -605,7 +605,15 @@ describe('shared member files', () => {
     await wrapper.get('[data-testid="view-current"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.fullPath).toBe('/worksets/lib-1/conversion/m-1/files?view=current')
-    expect(api.refreshMemberTree).toHaveBeenCalledWith('lib-1', DIR_ID)
+    expect(api.refreshMemberTree).toHaveBeenCalledExactlyOnceWith('lib-1', DIR_ID)
+    expect(wrapper.find('[data-testid="member-tree"]').exists()).toBe(true)
+
+    // Back and forth again: this visit already read the folder, so it is not re-read.
+    await wrapper.get('[data-testid="view-plan"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="view-current"]').trigger('click')
+    await flushPromises()
+    expect(api.refreshMemberTree).toHaveBeenCalledOnce()
     expect(wrapper.find('[data-testid="member-tree"]').exists()).toBe(true)
   })
 
@@ -615,6 +623,9 @@ describe('shared member files', () => {
 
     const conversion = await mountFiles('/worksets/lib-1/conversion/m-1/files')
     expect(conversion.wrapper.get('[data-testid="view-current"]').attributes('aria-selected')).toBe('true')
+    // Both entries share the overview-files layout: aligned header, no inline work card.
+    expect(conversion.wrapper.get('[data-testid="member-tree-header"]').classes()).toContain('@[641px]:h-12')
+    expect(conversion.wrapper.find('[data-testid="member-work-card"]').exists()).toBe(false)
 
     await conversion.wrapper.get('[data-testid="view-plan"]').trigger('click')
     await flushPromises()
@@ -624,7 +635,7 @@ describe('shared member files', () => {
     expect(conversion.wrapper.find('[data-testid="file-toolbar"]').exists()).toBe(false)
   })
 
-  it('in hostedSidebar mode: omits inline WorkCard, hides file-toolbar until selected, filters safely, and emits openSidebar on non-wide tiers', async () => {
+  it('omits the inline WorkCard, hides file-toolbar until selected, filters safely, and emits openSidebar on non-wide tiers', async () => {
     const nested: TreeNode = {
       ...memberTree,
       children: [
@@ -670,10 +681,16 @@ describe('shared member files', () => {
           source_tags: [],
         }),
       },
-      { hostedSidebar: true, tier: 'mid' },
+      { tier: 'mid' },
     )
 
-    // Inline WorkCard is omitted (rendered in the hosted right sidebar instead).
+    // The files view aligns its header and tree column band to the 40px / 48px nav grid.
+    const headerClasses = wrapper.get('[data-testid="hosted-files-header"]').classes()
+    expect(headerClasses).toContain('min-h-10')
+    expect(headerClasses).not.toContain('min-h-12')
+    expect(wrapper.get('[data-testid="member-tree-header"]').classes()).toContain('@[641px]:h-12')
+
+    // Inline WorkCard is omitted (the dossier sidebar renders it instead).
     expect(wrapper.find('[data-testid="member-work-card"]').exists()).toBe(false)
     // Action bar stays hidden while nothing is selected; refresh lock notice still shows.
     expect(wrapper.find('[data-testid="file-toolbar"]').exists()).toBe(false)
@@ -769,7 +786,6 @@ describe('shared member files', () => {
         getMemberTree: vi.fn().mockResolvedValue(resp),
         refreshMemberTree: vi.fn().mockResolvedValue({ ...resp, refreshed: true }),
       },
-      { hostedSidebar: true },
     )
 
     expect(wrapper.get('[data-testid="tree-row-01.mp3"] [data-file-kind]').attributes('data-file-kind')).toBe('audio')

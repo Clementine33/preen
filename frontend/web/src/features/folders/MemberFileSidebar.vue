@@ -21,6 +21,8 @@ import { useWorkDetail } from '@/queries/works'
  * renaming it (records move, nothing is rescanned) and taking it into the
  * library's workset. The workset writes belong to the page, which owns the
  * record and its replace confirmation; this plate only asks for them.
+ * The conversion entry shows the same dossier without the ACTIONS plate: its
+ * folder is already a member of the record.
  */
 const props = withDefaults(
   defineProps<{
@@ -28,6 +30,8 @@ const props = withDefaults(
     dirId: string | null
     rootPath?: string | null
     inDrawer?: boolean
+    /** Offer the ACTIONS plate (rename, workset entry). */
+    folderActions?: boolean
     /** The library has a current workset to add to. */
     hasWorkset?: boolean
     /** This folder is already one of its members. */
@@ -38,6 +42,7 @@ const props = withDefaults(
   {
     rootPath: null,
     inDrawer: false,
+    folderActions: true,
     hasWorkset: false,
     inWorkset: false,
     worksetPending: false,
@@ -219,7 +224,7 @@ async function openFolder() {
     </section>
 
     <!-- Band 3: Actions on the folder itself -->
-    <section v-if="tree">
+    <section v-if="tree && folderActions">
       <div class="plate" data-testid="folder-actions-plate">
         <div class="strip">
           <span class="strip-name lbl">ACTIONS</span>

@@ -51,12 +51,13 @@ func answerPrivateDNS(server net.PacketConn) {
 			end += int(raw[end]) + 1
 		}
 		end += 5
-		if end > len(raw) || n < 12 {
+		if end < 17 || end > len(raw) {
 			continue
 		}
-		response := append([]byte{raw[0], raw[1], 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0}, raw[12:end]...)
+		question := raw[12:end]
+		response := append([]byte{raw[0], raw[1], 0x81, 0x80, 0, 1, 0, 1, 0, 0, 0, 0}, question...)
 		answer := []byte{0xc0, 0x0c, 0, 1, 0, 1, 0, 0, 0, 1, 0, 4, 127, 0, 0, 1}
-		if raw[end-3] == 28 {
+		if len(question) >= 5 && question[len(question)-3] == 28 {
 			answer = []byte{0xc0, 0x0c, 0, 28, 0, 1, 0, 0, 0, 1, 0, 16}
 			answer = append(answer, make([]byte, 16)...)
 			answer[len(answer)-1] = 1

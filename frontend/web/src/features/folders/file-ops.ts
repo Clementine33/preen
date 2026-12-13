@@ -16,7 +16,7 @@ const ITEM_CODE_TEXT: Record<string, string> = {
   SOURCE_MISSING: '源文件已不存在',
   TARGET_EXISTS: '目标已存在，不会覆盖',
   MOVE_INTO_SELF: '不能把目录移动到自己或其子目录里',
-  INVALID_NAME: '新名称不合法：只能是一个名称，不能包含路径分隔符',
+  INVALID_NAME: '新名称不合法：不能为空、首尾不能有空格，不能包含 / 或 \\，也不能是 . 或 ..',
   NAME_TOO_LONG: '名字过长',
   INVALID_TARGET_DIR: '目标目录不存在或不是目录',
   PERMISSION_DENIED: '权限不足',

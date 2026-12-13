@@ -98,13 +98,16 @@ async function startRename() {
 async function submitRename() {
   if (!props.dirId || renameMutation.isPending.value)
     return
-  if (draftName.value === folderName.value) {
+  // A name is never padded: outer spaces (typed, pasted or kept from an old
+  // name) would be refused as INVALID_NAME, so they are dropped here.
+  const name = draftName.value.trim()
+  if (!name || name === folderName.value) {
     editing.value = false
     return
   }
   renameError.value = null
   try {
-    const result = await renameMutation.mutateAsync({ dirId: props.dirId, name: draftName.value })
+    const result = await renameMutation.mutateAsync({ dirId: props.dirId, name })
     editing.value = false
     emit('renamed', result.dir_id)
   }

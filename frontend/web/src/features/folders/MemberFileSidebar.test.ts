@@ -226,7 +226,8 @@ describe('memberFileSidebar', () => {
     const { wrapper } = await mountSidebar({ work: null, renameMemberFolder })
 
     await wrapper.get('[data-testid="folder-rename"]').trigger('click')
-    await wrapper.get('[data-testid="folder-rename-input"]').setValue('RJ01000001 renamed')
+    // Outer spaces are dropped rather than refused as INVALID_NAME.
+    await wrapper.get('[data-testid="folder-rename-input"]').setValue('  RJ01000001 renamed ')
     await wrapper.get('[data-testid="folder-rename-save"]').trigger('submit')
     await flushPromises()
 

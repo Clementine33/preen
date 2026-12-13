@@ -44,7 +44,7 @@ func TestMediaCandidateBatchCapturesOwningLibraryLimit(t *testing.T) {
 		)
 	}
 	store := sqlite.NewScanStaging(repo)
-	batch, err := store.EntriesMissingMediaFacts("", 64)
+	batch, err := store.EntriesMissingMediaFacts("", "", 64)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestMediaCandidateBatchCapturesOwningLibraryLimit(t *testing.T) {
 			t.Fatalf("candidate %+v: want captured width %d", c, want)
 		}
 	}
-	next, err := store.EntriesMissingMediaFacts("", 64)
+	next, err := store.EntriesMissingMediaFacts("", "", 64)
 	if err != nil {
 		t.Fatal(err)
 	}

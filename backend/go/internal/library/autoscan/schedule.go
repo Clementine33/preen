@@ -239,7 +239,7 @@ func (s *Scheduler) attempt(ctx context.Context, id string, st *state, timed boo
 	if !current || ctx.Err() != nil {
 		return false, nil
 	}
-	_, err = s.scanner.Scan(ctx, inventory.Request{LibraryID: id, RootPath: st.root}, nil)
+	_, err = s.scanner.Scan(ctx, inventory.Request{LibraryID: id, RootPath: st.root, Automatic: true}, nil)
 	return !busy(err), err
 }
 

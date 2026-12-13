@@ -19,7 +19,7 @@ func TestExactSyncMakesNewCoverAMediaFactsCandidateWithoutAScan(t *testing.T) {
 	if entry.Format != "image/jpeg" || entry.ContentRev != 1 {
 		t.Fatalf("new cover facts = %+v", entry)
 	}
-	candidates, err := sqlite.NewScanStaging(repo).EntriesMissingMediaFacts("", 10)
+	candidates, err := sqlite.NewScanStaging(repo).EntriesMissingMediaFacts("", "", 10)
 	if err != nil || len(candidates) != 1 || candidates[0].Path != cover || candidates[0].Format != "image/jpeg" {
 		t.Fatalf("media candidates = %+v, err = %v", candidates, err)
 	}
@@ -71,7 +71,7 @@ func TestExactSyncInvalidatesOnlyChangedMediaFacts(t *testing.T) {
 				entry.DurationSec == nil || *entry.DurationSec != 12.5 || entry.Bitrate == nil || *entry.Bitrate != 320000 {
 				t.Fatalf("unchanged file lost measured facts = %+v", entry)
 			}
-			candidates, err := store.EntriesMissingMediaFacts("", 10)
+			candidates, err := store.EntriesMissingMediaFacts("", "", 10)
 			if err != nil || (tc.changed && (len(candidates) != 1 || candidates[0].Path != path)) ||
 				(!tc.changed && len(candidates) != 0) {
 				t.Fatalf("media candidates = %+v, err = %v", candidates, err)

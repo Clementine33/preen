@@ -75,6 +75,22 @@ type scanOptions struct {
 	libraryID string
 	full      bool
 	dirty     []string
+	automatic bool
+}
+
+// WithAutomatic marks an Automatic Scan, whose merge asks for media facts only
+// under its own root, so it never reads another library's disk (ADR 0022).
+func WithAutomatic() ScanOption {
+	return func(o *scanOptions) { o.automatic = true }
+}
+
+// scope is the root the merge's media-fact backfill stays in: the scanned root
+// for an automatic scan, "" (every root) otherwise.
+func (o scanOptions) scope(root string) string {
+	if o.automatic {
+		return root
+	}
+	return ""
 }
 
 // WithFullScan reads all files even when directory observations are unchanged.
@@ -263,19 +279,21 @@ func DetectFormatFromPath(path string, isDir bool) string {
 // merges the staged rows into the inventory. The traversal is a port so this
 // pipeline never reads the filesystem itself. merged is told after every
 // successful merge, which is how the media enricher learns there may be facts
-// to measure (enrich.go); nil when unwired.
+// to measure (enrich.go), with the root an automatic scan keeps them to;
+// nil when unwired.
 type Pipeline struct {
 	repo            StagingStore
 	walkRoot        WalkRoot
 	walkMember      WalkMember
-	merged          func()
+	merged          func(root string)
 	rootConcurrency int
 }
 
 // NewPipeline creates a scan pipeline. walkRoot is the full-root traversal and
 // walkMember the single-directory one; both are wired from the filesystem
-// adapter. merged (may be nil) is called after every successful merge.
-func NewPipeline(repo StagingStore, walkRoot WalkRoot, walkMember WalkMember, merged func()) *Pipeline {
+// adapter. merged (may be nil) is called after every successful merge with the
+// root its media facts stay in, "" for every root.
+func NewPipeline(repo StagingStore, walkRoot WalkRoot, walkMember WalkMember, merged func(root string)) *Pipeline {
 	return &Pipeline{
 		repo:            repo,
 		walkRoot:        walkRoot,
@@ -464,7 +482,7 @@ func (s *Pipeline) ScanRootCtx(ctx context.Context, rootPath string, opts ...Sca
 
 		// The merged entries' unknown media facts are measured in the
 		// background, after this scan releases the slot (ADR 0013).
-		s.notifyMerged()
+		s.notifyMerged(o.scope(normalizedRootPath))
 
 		// The classifications are only known once the bindings have been
 		// reconciled, so they travel in a report of their own rather than in the
@@ -643,7 +661,7 @@ func (s *Pipeline) ScanFolderCtx(
 			_ = s.repo.UpdateScanSessionStatus(sessionID, "failed", "MERGE_FAILED", err.Error())
 			return "", err
 		}
-		s.notifyMerged()
+		s.notifyMerged("")
 
 		if err := s.repo.UpdateScanSessionStatus(sessionID, "completed", "", ""); err != nil {
 			return "", err
@@ -653,10 +671,11 @@ func (s *Pipeline) ScanFolderCtx(
 	return sessionID, nil
 }
 
-// notifyMerged tells the wired listener that the inventory changed.
-func (s *Pipeline) notifyMerged() {
+// notifyMerged tells the wired listener that the inventory changed under root
+// ("" when the change may concern every root).
+func (s *Pipeline) notifyMerged(root string) {
 	if s.merged != nil {
-		s.merged()
+		s.merged(root)
 	}
 }
 

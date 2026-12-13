@@ -101,7 +101,7 @@ func TestGenerationRecordClosesTheLoop(t *testing.T) {
 	if err != nil || !found || (entry.Format != "audio/opus" && entry.Format != "audio/ogg") {
 		t.Fatalf("committed output facts = %+v, found = %v, err = %v", entry, found, err)
 	}
-	candidates, err := sqlite.NewScanStaging(repo).EntriesMissingMediaFacts("", 10)
+	candidates, err := sqlite.NewScanStaging(repo).EntriesMissingMediaFacts("", "", 10)
 	if err != nil || len(candidates) != 1 || candidates[0].Path != filepath.ToSlash(target) {
 		t.Fatalf("output media candidates = %+v, err = %v", candidates, err)
 	}

@@ -131,7 +131,7 @@ func TestEntriesMissingMediaFactsAndWriteBack(t *testing.T) {
 	mergeFactsFixture(t, repo, "/other", "/other/other.wav", "audio/wav", 40, now, "scan-other")
 
 	adapter := sqlite.NewScanStaging(repo)
-	candidates, err := adapter.EntriesMissingMediaFacts("", 10)
+	candidates, err := adapter.EntriesMissingMediaFacts("", "", 10)
 	if err != nil {
 		t.Fatalf("select candidates: %v", err)
 	}
@@ -139,12 +139,27 @@ func TestEntriesMissingMediaFactsAndWriteBack(t *testing.T) {
 		t.Fatalf("expected every unmeasured media file in path order, got %q", got)
 	}
 	// The cursor pages: after a path, at most limit rows.
-	page, err := adapter.EntriesMissingMediaFacts("/music/cover.png", 1)
+	page, err := adapter.EntriesMissingMediaFacts("", "/music/cover.png", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := candidatePaths(page); got != "/music/track.mp3" {
 		t.Errorf("expected the next candidate only, got %q", got)
+	}
+	// A root keeps an Automatic Scan's pass inside its library, cursor and all.
+	scoped, err := adapter.EntriesMissingMediaFacts("/other", "", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidatePaths(scoped); got != "/other/other.wav" {
+		t.Errorf("expected only the other root's candidate, got %q", got)
+	}
+	scoped, err = adapter.EntriesMissingMediaFacts("/music", "/music/cover.png", 10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := candidatePaths(scoped); got != "/music/track.mp3" {
+		t.Errorf("expected the root's next candidate only, got %q", got)
 	}
 
 	// The image is measured; the audio probe fails, which the pass records by
@@ -155,7 +170,7 @@ func TestEntriesMissingMediaFactsAndWriteBack(t *testing.T) {
 		t.Fatalf("update media facts: %v", updateErr)
 	}
 
-	remaining, err := adapter.EntriesMissingMediaFacts("", 10)
+	remaining, err := adapter.EntriesMissingMediaFacts("", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +229,7 @@ func TestEncodedAudioWaitsForItsBitrateAndKeepsKnownFacts(t *testing.T) {
 	}
 
 	// The MP3 still lacks the bitrate the planner compares; a WAV carries none.
-	candidates, err := adapter.EntriesMissingMediaFacts("", 10)
+	candidates, err := adapter.EntriesMissingMediaFacts("", "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,7 +259,7 @@ func TestEncodedAudioWaitsForItsBitrateAndKeepsKnownFacts(t *testing.T) {
 	if duration.Float64 != 60 || bitrate.Int64 != 320000 {
 		t.Errorf("facts = %v s, %v bps; want 60 s, 320000 bps", duration.Float64, bitrate.Int64)
 	}
-	if candidates, _ := adapter.EntriesMissingMediaFacts("", 10); len(candidates) != 0 {
+	if candidates, _ := adapter.EntriesMissingMediaFacts("", "", 10); len(candidates) != 0 {
 		t.Errorf("nothing should remain, got %q", candidatePaths(candidates))
 	}
 }
@@ -280,20 +295,32 @@ func TestMediaFactsCountsSplitAtTheCursorPerLibrary(t *testing.T) {
 	}
 
 	adapter := sqlite.NewScanStaging(repo)
-	got, err := adapter.MediaFactsCounts("/music/a.png")
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]inventory.LibraryMediaCounts{
-		music.ID: {LibraryID: music.ID, Pending: 2, Unmeasurable: 1},
-		old.ID:   {LibraryID: old.ID, Pending: 1},
-	}
-	if len(got) != len(want) {
-		t.Fatalf("counts = %+v, want %+v (libraries with nothing missing are omitted)", got, want)
-	}
-	for _, c := range got {
-		if c != want[c.LibraryID] {
-			t.Errorf("library %s counts = %+v, want %+v", c.LibraryID, c, want[c.LibraryID])
+	for _, tc := range []struct {
+		root string
+		want map[string]inventory.LibraryMediaCounts
+	}{
+		{"", map[string]inventory.LibraryMediaCounts{
+			music.ID: {LibraryID: music.ID, Pending: 2, Unmeasurable: 1},
+			old.ID:   {LibraryID: old.ID, Pending: 1},
+		}},
+		// A root-scoped pass will not visit the other library: none of it is pending.
+		{"/music", map[string]inventory.LibraryMediaCounts{
+			music.ID: {LibraryID: music.ID, Pending: 2, Unmeasurable: 1},
+			old.ID:   {LibraryID: old.ID, Unmeasurable: 1},
+		}},
+	} {
+		got, err := adapter.MediaFactsCounts(tc.root, "/music/a.png")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != len(tc.want) {
+			t.Fatalf("root %q: counts = %+v, want %+v (libraries with nothing missing are omitted)",
+				tc.root, got, tc.want)
+		}
+		for _, c := range got {
+			if c != tc.want[c.LibraryID] {
+				t.Errorf("root %q: library %s counts = %+v, want %+v", tc.root, c.LibraryID, c, tc.want[c.LibraryID])
+			}
 		}
 	}
 }
@@ -317,7 +344,7 @@ func TestMediaFactsTupleCursor(t *testing.T) {
 	adapter := sqlite.NewScanStaging(repo)
 	after := ""
 	for _, want := range []string{"/a/z.png", "/a b/a.png", "/a b/b.png"} {
-		page, err := adapter.EntriesMissingMediaFacts(after, 1)
+		page, err := adapter.EntriesMissingMediaFacts("", after, 1)
 		if err != nil || len(page) != 1 || page[0].Path != want {
 			t.Fatalf("after %q: %+v, %v; want %s", after, page, err, want)
 		}
@@ -327,7 +354,7 @@ func TestMediaFactsTupleCursor(t *testing.T) {
 		cursor           string
 		pending, unknown int
 	}{{"", 3, 0}, {"/a/z.png", 2, 1}, {"\U0010FFFF", 0, 3}} {
-		counts, err := adapter.MediaFactsCounts(tc.cursor)
+		counts, err := adapter.MediaFactsCounts("", tc.cursor)
 		if err != nil || len(counts) != 1 || counts[0].LibraryID != lib.ID || counts[0].Pending != tc.pending ||
 			counts[0].Unmeasurable != tc.unknown {
 			t.Fatalf("cursor %q: %+v, %v", tc.cursor, counts, err)

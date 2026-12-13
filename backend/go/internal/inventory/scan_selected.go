@@ -66,7 +66,7 @@ func (s *Pipeline) ScanFoldersCtx(
 		return "", err
 	}
 	_, mergeErr := store.MergeSelectedStaging(ctx, id, root, scopes)
-	s.notifyMerged()
+	s.notifyMerged(options.scope(root))
 	if mergeErr != nil {
 		status, code := "failed", "MERGE_FAILED"
 		if ctx.Err() != nil {

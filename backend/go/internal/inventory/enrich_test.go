@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -35,12 +36,12 @@ func newFactsStore(n int) *factsStore {
 	return s
 }
 
-func (s *factsStore) EntriesMissingMediaFacts(after string, limit int) ([]inventory.MediaCandidate, error) {
+func (s *factsStore) EntriesMissingMediaFacts(root, after string, limit int) ([]inventory.MediaCandidate, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []inventory.MediaCandidate
 	for path, format := range s.missing {
-		if path > after {
+		if path > after && (root == "" || strings.HasPrefix(path, root+"/")) {
 			out = append(out, inventory.MediaCandidate{Path: path, Format: format})
 		}
 	}
@@ -61,23 +62,32 @@ func (s *factsStore) UpdateEntryMediaFacts(updates []inventory.MediaFactsUpdate)
 	return nil
 }
 
-// MediaFactsCounts files every path under one library.
-func (s *factsStore) MediaFactsCounts(after string) ([]inventory.LibraryMediaCounts, error) {
+// MediaFactsCounts files each path under the library its first segment names
+// ("/lib/..." is "lib"); outside a non-empty root nothing is pending.
+func (s *factsStore) MediaFactsCounts(root, after string) ([]inventory.LibraryMediaCounts, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.counted = append(s.counted, after)
-	c := inventory.LibraryMediaCounts{LibraryID: "lib"}
+	byLib := map[string]*inventory.LibraryMediaCounts{}
 	for path := range s.missing {
-		if path > after {
+		id, _, _ := strings.Cut(path[1:], "/")
+		c := byLib[id]
+		if c == nil {
+			c = &inventory.LibraryMediaCounts{LibraryID: id}
+			byLib[id] = c
+		}
+		if path > after && (root == "" || strings.HasPrefix(path, root+"/")) {
 			c.Pending++
 		} else {
 			c.Unmeasurable++
 		}
 	}
-	if c.Pending+c.Unmeasurable == 0 {
-		return nil, nil
+	var out []inventory.LibraryMediaCounts
+	for _, c := range byLib {
+		out = append(out, *c)
 	}
-	return []inventory.LibraryMediaCounts{c}, nil
+	sort.Slice(out, func(i, j int) bool { return out[i].LibraryID < out[j].LibraryID })
+	return out, nil
 }
 
 func TestMediaFactsNotifyOnlyCommittedBatchesAndCoalesce(t *testing.T) {
@@ -439,6 +449,62 @@ func TestMediaFactsWithoutAKickTheCursorIsKept(t *testing.T) {
 		}
 		if asked := prober.askedCount(); asked != 200 {
 			t.Errorf("probes = %d, want 200: no file measured twice", asked)
+		}
+	})
+}
+
+// TestMediaFactsRootKickStaysInItsRoot: an Automatic Scan's kick probes only its
+// library, keeps that scope across a preemption, and kicks for different roots
+// are each served without becoming a global pass; a plain kick still spans
+// every library.
+func TestMediaFactsRootKickStaysInItsRoot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		gate := admission.NewGate(nil)
+		store := &factsStore{missing: map[string]string{}, written: map[string]inventory.MediaFactsUpdate{}}
+		for _, lib := range []string{"/a", "/b", "/c"} {
+			for i := range 100 {
+				store.missing[fmt.Sprintf("%s/rj1/%04d", lib, i)] = "audio/mpeg"
+			}
+		}
+		e := inventory.NewMediaEnricher(store, &slowProber{}, gate.BeginBackground)
+		e.Workers = 4
+		runEnricher(t, e)
+		written := func(lib string) int {
+			store.mu.Lock()
+			defer store.mu.Unlock()
+			n := 0
+			for path := range store.written {
+				if strings.HasPrefix(path, lib+"/") {
+					n++
+				}
+			}
+			return n
+		}
+
+		e.KickRoot("/b")
+		time.Sleep(25 * time.Millisecond) // mid-way through /b's first batch
+		releaseScan, err := gate.BeginScan()
+		if err != nil {
+			t.Fatal(err)
+		}
+		synctest.Wait()
+		// Only /b is pending: the paused pass will not visit the other libraries.
+		for _, c := range e.Status().Libraries {
+			if (c.LibraryID == "b") != (c.Pending > 0) {
+				t.Errorf("status while /b's pass is paused: %+v", e.Status().Libraries)
+			}
+		}
+		e.KickRoot("/a") // queued behind /b, not merged into it
+		releaseScan()
+		time.Sleep(time.Minute)
+		if a, b, c := written("/a"), written("/b"), written("/c"); a != 100 || b != 100 || c != 0 {
+			t.Fatalf("written a=%d b=%d c=%d, want both kicked roots done and /c untouched", a, b, c)
+		}
+
+		e.Kick()
+		time.Sleep(time.Minute)
+		if c := written("/c"); c != 100 {
+			t.Errorf("a plain kick wrote %d of /c, want every library measured", c)
 		}
 	})
 }

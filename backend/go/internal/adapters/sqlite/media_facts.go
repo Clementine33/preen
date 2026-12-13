@@ -22,11 +22,12 @@ const missingMediaFacts = `format IS NOT NULL
 // EntriesMissingMediaFacts pages, in (directory path, filename) order after the cursor, through
 // the inventory's files whose image dimensions, audio duration or encoded
 // bitrate are still unknown (ADR 0013). The bitrate formats are the
-// containers the planner's gate compares against a target. It spans every root: the background pass resumes
-// whatever an earlier pass, or an earlier process, left unmeasured. The format
+// containers the planner's gate compares against a target. An empty root spans every root: the background pass resumes
+// whatever an earlier pass, or an earlier process, left unmeasured; a root keeps
+// an Automatic Scan's pass to files scanned under it (ADR 0022). The format
 // filter keeps it to the two kinds a prober can measure; directory and file keys make
 // the cursor an index walk while the port retains complete paths.
-func (a *ScanStaging) EntriesMissingMediaFacts(after string, limit int) ([]inventory.MediaCandidate, error) {
+func (a *ScanStaging) EntriesMissingMediaFacts(root, after string, limit int) ([]inventory.MediaCandidate, error) {
 	libraries, err := a.repo.ListLibraries()
 	if err != nil {
 		return nil, fmt.Errorf("load media storage classes: %w", err)
@@ -37,7 +38,7 @@ func (a *ScanStaging) EntriesMissingMediaFacts(after string, limit int) ([]inven
 		classes[librarypath.RootPathKey(lib.RootPath)] = lib.StorageClass
 	}
 	dir, name := mediaFactsCursor(after)
-	rows, err := a.repo.DB().Query(mediaFactsCandidatesSQL, dir, name, limit)
+	rows, err := a.repo.DB().Query(mediaFactsCandidatesSQL, dir, name, limit, root)
 	if err != nil {
 		return nil, fmt.Errorf("select media-fact candidates: %w", err)
 	}
@@ -59,12 +60,13 @@ func (a *ScanStaging) EntriesMissingMediaFacts(after string, limit int) ([]inven
 // MediaFactsCounts counts, per library, the files still missing media facts,
 // split at the pass cursor in (directory path, filename) order: those after it
 // are pending, those up to it were
-// visited and stay unknown. Entries belong to a library by the root they were
+// visited and stay unknown. A non-empty root is the running pass's scope: other
+// libraries' files are not pending, as they read when the pass is idle. Entries belong to a library by the root they were
 // scanned under, so no path pattern is involved. Libraries with nothing
 // missing are absent.
-func (a *ScanStaging) MediaFactsCounts(after string) ([]inventory.LibraryMediaCounts, error) {
+func (a *ScanStaging) MediaFactsCounts(root, after string) ([]inventory.LibraryMediaCounts, error) {
 	dir, name := mediaFactsCursor(after)
-	rows, err := a.repo.DB().Query(mediaFactsCountsSQL, dir, name)
+	rows, err := a.repo.DB().Query(mediaFactsCountsSQL, dir, name, root)
 	if err != nil {
 		return nil, fmt.Errorf("count media-fact candidates: %w", err)
 	}
@@ -139,9 +141,14 @@ func mediaFactsCursor(cursor string) (string, string) {
 var mediaFactsCandidatesSQL = `SELECT ` + joinInventoryPathSQL("d.path", "f.name") + `, f.format, d.root_path
  FROM inventory_dirs d CROSS JOIN inventory_files f
  WHERE d.path >= ?1 AND f.dir_ref = d.id AND (d.path, f.name) > (?1, ?2)
+ AND (?4 = '' OR d.root_path = ?4)
  AND ` + missingMediaFacts + ` ORDER BY d.path, f.name LIMIT ?3`
 
+// mediaFactsPendingSQL: a file the running pass (root ?3, "" for every root)
+// will still visit after the cursor (?1, ?2).
+const mediaFactsPendingSQL = `((?3 = '' OR d.root_path = ?3) AND (d.path, f.name) > (?1, ?2))`
+
 const mediaFactsCountsSQL = `SELECT l.id,
- SUM((d.path, f.name) > (?1, ?2)), SUM((d.path, f.name) <= (?1, ?2))
+ SUM(` + mediaFactsPendingSQL + `), SUM(NOT ` + mediaFactsPendingSQL + `)
  FROM inventory_dirs d CROSS JOIN inventory_files f JOIN libraries l ON l.root_path = d.root_path
  WHERE f.dir_ref = d.id AND ` + missingMediaFacts + ` GROUP BY l.id ORDER BY l.id`

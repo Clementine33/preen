@@ -39,8 +39,9 @@ func (p *ports) AdmitLibraryScan(root string) (func(), error) {
 }
 func (p *ports) Scan(ctx context.Context, req inventory.Request, emit func(inventory.Event)) (inventory.Result, error) {
 	p.scans++
-	if req.Full || req.RootPath != "/music" || req.LibraryID != "a" || emit != nil || req.DirtyDirectories != nil {
-		panic("expected ordinary whole-library scan without stream")
+	if req.Full || req.RootPath != "/music" || req.LibraryID != "a" || emit != nil || req.DirtyDirectories != nil ||
+		!req.Automatic {
+		panic("expected automatic whole-library scan without stream")
 	}
 	if p.block {
 		<-ctx.Done()

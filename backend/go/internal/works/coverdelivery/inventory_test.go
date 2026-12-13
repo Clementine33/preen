@@ -123,7 +123,7 @@ func assertCoverMediaCandidate(t *testing.T, repo *sqlite.Repository, cover stri
 	if err != nil || !found || entry.Format != "image/png" {
 		t.Fatalf("published cover facts: %+v found=%v err=%v", entry, found, err)
 	}
-	candidates, err := sqlite.NewScanStaging(repo).EntriesMissingMediaFacts("", 20)
+	candidates, err := sqlite.NewScanStaging(repo).EntriesMissingMediaFacts("", "", 20)
 	if err != nil {
 		t.Fatal(err)
 	}

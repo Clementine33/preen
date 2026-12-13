@@ -21,6 +21,9 @@ type Request struct {
 	// DirtyDirectories are library-relative directories known to have changed
 	// ("" is the root); they are re-observed instead of reused. Internal only.
 	DirtyDirectories []string
+	// Automatic marks an Automatic Scan: the media-facts backfill its merge
+	// triggers stays inside this library's root (ADR 0022). Internal only.
+	Automatic bool
 }
 
 // Event is emitted during a scan. Type is one of started|progress|completed
@@ -280,6 +283,9 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 	}
 	if req.DirtyDirectories != nil {
 		opts = append(opts, WithDirtyDirectories(req.DirtyDirectories))
+	}
+	if req.Automatic {
+		opts = append(opts, WithAutomatic())
 	}
 	scanID, err := s.pipeline.ScanRootCtx(ctx, req.RootPath, opts...)
 	if err != nil {

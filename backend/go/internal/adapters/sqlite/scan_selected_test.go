@@ -344,7 +344,7 @@ func TestSelectedMergeFailureKeepsCommittedBatchesAndRescanConverges(t *testing.
 	repo.OnCatalogChanged = func() { catalog++ }
 	pipeline := inventory.NewPipeline(
 		sqlite.NewScanStaging(repo), filesystem.WalkRootEntriesParallel, filesystem.WalkFolderEntries,
-		func() { merged++ })
+		func(string) { merged++ })
 	// Each folder is its own batch: f1 fails, f0 is already committed.
 	if _, execErr := repo.DB().Exec(`CREATE TRIGGER fail_second_batch BEFORE DELETE ON inventory_files
 		WHEN OLD.dir_ref = (SELECT id FROM inventory_dirs WHERE path = '` + folders[1] + `')
@@ -389,7 +389,7 @@ func TestSelectedMergeCancelAfterBatchKeepsCommittedAndRescanConverges(t *testin
 	repo.OnCatalogChanged = func() { catalog++ }
 	pipeline := inventory.NewPipeline(
 		sqlite.NewScanStaging(repo), filesystem.WalkRootEntriesParallel, filesystem.WalkFolderEntries,
-		func() { merged++ })
+		func(string) { merged++ })
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	sqlite.SetAfterMergeBatch(repo, cancel)

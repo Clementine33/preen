@@ -61,11 +61,12 @@ func (e *MediaEnricher) Status() MediaFactsStatus {
 	return e.status
 }
 
-// publish records a status for the pass at the given cursor. A state change
+// publish records a status for the pass over root ("" for every root) at the
+// given cursor. A state change
 // always recounts; a repeat of the same state is published only after a
 // committed batch (batch) and at most once per statusCountInterval. A failed
 // count keeps the previous counts: the state still moves.
-func (e *MediaEnricher) publish(state MediaFactsState, after string, batch bool) {
+func (e *MediaEnricher) publish(state MediaFactsState, root, after string, batch bool) {
 	e.statusMu.Lock()
 	changed := e.status.State != state
 	due := time.Since(e.countedAt) >= statusCountInterval
@@ -74,7 +75,7 @@ func (e *MediaEnricher) publish(state MediaFactsState, after string, batch bool)
 	if !changed && (!batch || !due) {
 		return
 	}
-	if counts, err := e.store.MediaFactsCounts(after); err == nil {
+	if counts, err := e.store.MediaFactsCounts(root, after); err == nil {
 		libraries = counts
 	}
 	e.statusMu.Lock()

@@ -17,8 +17,11 @@ type storageFactsStore struct {
 	allSSD bool
 }
 
-func (s *storageFactsStore) EntriesMissingMediaFacts(after string, limit int) ([]inventory.MediaCandidate, error) {
-	batch, err := s.factsStore.EntriesMissingMediaFacts(after, limit)
+func (s *storageFactsStore) EntriesMissingMediaFacts(
+	root, after string,
+	limit int,
+) ([]inventory.MediaCandidate, error) {
+	batch, err := s.factsStore.EntriesMissingMediaFacts(root, after, limit)
 	for i := range batch {
 		batch[i].ProbeWorkers = 16
 		if !s.allSSD && i == 0 {

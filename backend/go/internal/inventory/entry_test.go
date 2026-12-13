@@ -392,3 +392,36 @@ func TestLibraryScanAdmissionRefusesOnlySameLibraryPlanningAndScans(t *testing.T
 	}
 	release()
 }
+
+// TestAutomaticScanKeepsItsMergeToItsRoot: an automatic scan's merge names its
+// root, so the media-facts backfill stays in that library; a manual scan's
+// spans every root.
+func TestAutomaticScanKeepsItsMergeToItsRoot(t *testing.T) {
+	repo, err := sqlite.NewRepository(filepath.Join(t.TempDir(), "auto.db"))
+	if err != nil {
+		t.Fatalf("open repository: %v", err)
+	}
+	t.Cleanup(func() { _ = repo.Close() })
+	var merged []string
+	svc := inventory.NewService(
+		inventory.NewPipeline(
+			sqlite.NewScanStaging(repo),
+			filesystem.WalkRootEntriesParallel,
+			filesystem.WalkFolderEntries,
+			func(root string) { merged = append(merged, root) },
+		),
+		&fakeScanStore{},
+		nil,
+		nil,
+	)
+	root := filepath.ToSlash(t.TempDir())
+	for _, automatic := range []bool{false, true} {
+		req := inventory.Request{LibraryID: "lib-1", RootPath: root, Automatic: automatic}
+		if _, err := svc.Scan(t.Context(), req, func(inventory.Event) {}); err != nil {
+			t.Fatalf("scan (automatic %v): %v", automatic, err)
+		}
+	}
+	if len(merged) != 2 || merged[0] != "" || merged[1] != root {
+		t.Errorf("merge scopes = %q, want manual \"\" then automatic %q", merged, root)
+	}
+}

@@ -222,7 +222,8 @@ func buildServices(repo *sqlite.Repository, configDir, dataDir, version string) 
 	repo.OnCatalogChanged = worksChanged.Notify
 	gate := admission.NewGate(repo.HasActiveSession)
 	// The background media pass holds the gate's preemptible slot, so it
-	// never reads alongside a scan's walk; merges and changed-file syncs kick it.
+	// never reads alongside a scan's walk; merges and changed-file syncs kick it,
+	// an automatic scan's merge for its own root only.
 	prober := media.New("")
 	mediaFacts := inventory.NewMediaEnricher(sqlite.NewScanStaging(repo), prober, gate.BeginBackground)
 	repo.OnMediaFactsNeeded = mediaFacts.Kick
@@ -231,7 +232,7 @@ func buildServices(repo *sqlite.Repository, configDir, dataDir, version string) 
 		sqlite.NewScanStaging(repo),
 		filesystem.WalkRootEntriesParallel,
 		filesystem.WalkFolderEntries,
-		mediaFacts.Kick,
+		mediaFacts.KickRoot,
 	)
 	scanSvc := inventory.NewService(
 		scanPipeline,

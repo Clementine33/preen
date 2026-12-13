@@ -36,12 +36,12 @@ func TestWatchLinux(t *testing.T) {
 	done := make(chan error, 1)
 	got := make(chan string, 64)
 	go func() {
-		done <- watch(ctx, root, func() { close(ready) }, func(dir string) {
+		done <- watch(ctx, root, autoscan.WatchEvents{Ready: func() { close(ready) }, Emit: func(dir string, _ bool) {
 			select {
 			case got <- dir:
 			case <-ctx.Done():
 			}
-		})
+		}})
 	}()
 	timeout := time.After(5 * time.Second)
 	select {
@@ -89,7 +89,7 @@ func TestWatchLinux(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		if !errors.Is(err, os.ErrClosed) {
+		if !errors.Is(err, os.ErrClosed) && !errors.Is(err, context.Canceled) {
 			t.Fatal(err)
 		}
 	case <-timeout:
@@ -101,11 +101,15 @@ func TestWatchKernelFailures(t *testing.T) {
 	record := make([]byte, unix.SizeofInotifyEvent)
 	binary.NativeEndian.PutUint32(record, ^uint32(0))
 	binary.NativeEndian.PutUint32(record[4:], unix.IN_Q_OVERFLOW)
-	if !errors.Is(events(record, "", nil, nil, nil), autoscan.ErrOverflow) {
+	if !errors.Is(new(linuxWatch).dispatch(record), autoscan.ErrOverflow) {
 		t.Fatal("missed overflow")
 	}
+	binary.NativeEndian.PutUint32(record[4:], unix.IN_MODIFY)
+	if !errors.Is(new(linuxWatch).dispatch(record), autoscan.ErrOverflow) {
+		t.Fatal("unknown descriptor did not invalidate coverage")
+	}
 	binary.NativeEndian.PutUint32(record[12:], 64)
-	if !errors.Is(events(record, "", nil, nil, nil), io.ErrUnexpectedEOF) {
+	if !errors.Is(new(linuxWatch).dispatch(record), io.ErrUnexpectedEOF) {
 		t.Fatal("accepted truncated event")
 	}
 	for _, failure := range []error{unix.ENOSPC, unix.EMFILE, unix.ENFILE, unix.EACCES} {
@@ -113,5 +117,152 @@ func TestWatchKernelFailures(t *testing.T) {
 		if !errors.Is(err, failure) || errors.Is(err, autoscan.ErrLimit) != errors.Is(failure, unix.ENOSPC) {
 			t.Fatal(err)
 		}
+	}
+}
+
+func startTreeWatch(t *testing.T, root string) (chan<- time.Time, func(...string), func(string)) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	inventory := make(chan []string)
+	refresh := make(chan time.Time, 4)
+	signals := make(chan string, 64)
+	done := make(chan error, 1)
+	watch := Watch(func(ctx context.Context, _ string) ([]string, error) {
+		select {
+		case paths := <-inventory:
+			return paths, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	go func() {
+		done <- watch(ctx, root, autoscan.WatchEvents{
+			SyncDirs: refresh,
+			Ready:    func() { signals <- "ready" },
+			Gap:      func() { signals <- "gap" },
+			Emit: func(dir string, added bool) {
+				if added {
+					dir += "+"
+				}
+				signals <- dir
+			},
+		})
+	}()
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-signals:
+			if got != want {
+				t.Fatalf("signal %q, want %q", got, want)
+			}
+		case err := <-done:
+			t.Fatal(err)
+		case <-ctx.Done():
+			t.Fatal("missing signal", want)
+		}
+	}
+	supply := func(paths ...string) {
+		t.Helper()
+		select {
+		case inventory <- paths:
+		case err := <-done:
+			t.Fatal(err)
+		case <-ctx.Done():
+			t.Fatal("inventory timeout")
+		}
+	}
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if !errors.Is(err, os.ErrClosed) && !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		case <-time.After(time.Second):
+			t.Error("watch did not stop")
+		}
+	})
+	return refresh, supply, expect
+}
+
+func TestWatchNewTrees(t *testing.T) {
+	root, other := t.TempDir(), t.TempDir()
+	refresh, supply, expect := startTreeWatch(t, root)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	write := func(dir string) {
+		t.Helper()
+		check(os.WriteFile(root+"/"+dir+"/song", nil, 0o600))
+		expect(dir) // CREATE
+		expect(dir) // CLOSE_WRITE
+	}
+	supply()
+	expect("ready")
+	check(os.Mkdir(root+"/new", 0o700))
+	expect("+")
+	// Simulate an observation older than the directory. Gap follows binding.
+	refresh <- time.Unix(1, 0)
+	check(os.MkdirAll(other+"/tree/deep", 0o700))
+	check(os.Rename(other+"/tree", root+"/tree"))
+	expect("+") // Still reading while the inventory lookup is blocked.
+	supply(root + "/new")
+	expect("gap")
+	write("new")
+	check(os.Symlink(other, root+"/link"))
+	expect("")
+	check(os.Mkdir(other+"/outside", 0o700))
+	refresh <- time.Unix(1, 0)
+	supply(root+"/link/outside", root+"/new", root+"/tree", root+"/tree/deep")
+	expect("gap")
+	check(os.WriteFile(other+"/outside/escaped", nil, 0o600))
+	write("tree/deep")
+	check(os.Rename(root+"/tree", other+"/old"))
+	expect("")
+	check(os.WriteFile(other+"/old/deep/song", []byte("outside"), 0o600))
+	check(os.MkdirAll(other+"/tree/deep", 0o700))
+	check(os.Rename(other+"/tree", root+"/tree"))
+	expect("+")
+	refresh <- time.Unix(1, 0)
+	supply(root+"/new", root+"/tree", root+"/tree/deep")
+	expect("gap")
+	check(os.WriteFile(other+"/old/deep/song", nil, 0o600))
+	write("tree/deep")
+	check(os.Remove(root + "/tree/deep/song"))
+	expect("tree/deep")
+	check(os.Remove(root + "/tree/deep"))
+	expect("tree")
+	check(os.Mkdir(root+"/tree/deep", 0o700))
+	expect("tree+")
+	refresh <- time.Unix(1, 0)
+	supply(root+"/tree", root+"/tree/deep")
+	expect("gap")
+	write("tree/deep")
+}
+
+func TestWatchSyncLimit(t *testing.T) {
+	root := t.TempDir()
+	base, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unix.Close(base)
+	if err = os.Symlink("new", root+"/existing"); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(root+"/new/child", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	w := linuxWatch{base: base, root: root, active: map[string]bool{"existing": true},
+		add: func(int, string, uint32) (int, error) { return -1, unix.ENOSPC }}
+	if changed, bindErr := w.register(t.Context(), "existing/child", time.Now()); !changed || bindErr != nil {
+		t.Fatal("replaced ancestor must report a gap without binding", changed, bindErr)
+	}
+	err = w.syncDirs(t.Context(), []string{root + "/existing", root + "/new"}, time.Now())
+	if !errors.Is(err, autoscan.ErrLimit) || !errors.Is(err, unix.ENOSPC) {
+		t.Fatal(err)
 	}
 }

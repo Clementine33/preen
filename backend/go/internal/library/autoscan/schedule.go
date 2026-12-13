@@ -26,19 +26,22 @@ type Scanner interface {
 }
 
 type state struct {
-	root      string
-	remote    bool
-	success   time.Time
-	attempted time.Time
-	cancel    context.CancelFunc
-	timer     *time.Timer
-	watchCtx  context.Context
-	unwatch   context.CancelFunc
-	reason    string
-	loss      uint64
-	dirty     map[string]struct{}
-	window    *window
-	idle      uint64
+	root        string
+	remote      bool
+	success     time.Time
+	attempted   time.Time
+	cancel      context.CancelFunc
+	timer       *time.Timer
+	watchCtx    context.Context
+	syncDirs    chan time.Time
+	needsSync   bool
+	initialSync bool
+	unwatch     context.CancelFunc
+	reason      string
+	loss        uint64
+	dirty       map[string]struct{}
+	window      *window
+	idle        uint64
 }
 
 func (s *state) stop() {
@@ -159,7 +162,7 @@ func (s *Scheduler) Reload(id string) {
 		if h := hourly(lib); h && old.timer == nil {
 			s.arm(id, old)
 			if old.reason == "" {
-				s.listen(id, old)
+				s.listen(id, old, time.Time{})
 			}
 		} else if !h {
 			old.stop()
@@ -172,7 +175,7 @@ func (s *Scheduler) enable(lib *library.Library) {
 	s.enabled[lib.ID] = st
 	if hourly(lib) {
 		s.arm(lib.ID, st)
-		s.listen(lib.ID, st)
+		s.listen(lib.ID, st, time.Time{})
 	}
 }
 
@@ -254,7 +257,7 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 		}
 		ran := current && err == nil
 		if ran {
-			batch := st.take()
+			batch := st.take(why != change)
 			s.mu.Unlock()
 			_, err = s.scanner.Scan(
 				ctx,

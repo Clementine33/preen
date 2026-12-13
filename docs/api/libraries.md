@@ -150,8 +150,17 @@ On Linux, enabled local libraries listen for changes with inotify. Local
 SSDs register at startup or enablement. HDDs register only after successful
 catch-up or manual library scans. Registration covers the root and directories
 already in the inventory, without another tree walk. Creating or moving a
-directory into the tree signals its parent. Subsequent writes inside that
-new subtree are outside coverage until registration is rebuilt.
+directory into the tree signals its parent. After a successful scan covering
+that change, Preen registers newly inventoried directories, including existing
+descendants of a moved tree. Removing or moving a subtree out of the library
+withdraws its watches. A replacement at the same path gets new watches.
+
+Registration is not atomic with scanning. Changes between observation and
+registration can be missed. A missing directory or a directory timestamp
+newer than the start of the scan sets `catch_up_pending`. Timestamp precision
+can hide changes, and rewriting a file in place may leave directory timestamps
+unchanged. Even an ordinary catch-up scan can miss that rewrite. Use a Full
+Rescan to observe every file.
 
 Creation, deletion, writes, metadata edits and both ends of a rename mark
 their containing directories, including changes made by Preen. Reads alone
@@ -167,7 +176,7 @@ a scan. Remote and disabled libraries omit the reason.
 
 | Value | Meaning |
 | --- | --- |
-| `watch_overflow` | The event queue overflowed. The next successful whole-library scan rebuilds the listener. |
+| `watch_overflow` | The event queue overflowed or watch mappings became unreliable. The next successful whole-library scan rebuilds the listener. |
 | `watch_limit` | Registration exhausted watch resources. This library cannot register again until restart, even after disabling and re-enabling automatic scans. |
 | `watch_unavailable` | The platform, permissions, mount or other resources prevent listening. There is no background retry loop. |
 

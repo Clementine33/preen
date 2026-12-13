@@ -16,18 +16,18 @@ import (
 
 type listener struct {
 	starts, stops int
-	emit          func(string)
+	events        autoscan.WatchEvents
 	fail          chan error
 }
 
-func (l *listener) watch(ctx context.Context, root string, ready func(), emit func(string)) error {
+func (l *listener) watch(ctx context.Context, root string, events autoscan.WatchEvents) error {
 	if root != "/music" {
 		panic("wrong root")
 	}
 	l.starts++
 	defer func() { l.stops++ }()
-	l.emit = emit
-	ready()
+	l.events = events
+	events.Ready()
 	select {
 	case err := <-l.fail:
 		return err
@@ -35,6 +35,8 @@ func (l *listener) watch(ctx context.Context, root string, ready func(), emit fu
 		return ctx.Err()
 	}
 }
+
+func (l *listener) emit(dir string) { l.events.Emit(dir, false) }
 
 func watching(t *testing.T, class library.StorageClass) (*ports, *listener, *autoscan.Scheduler, context.CancelFunc) {
 	t.Helper()
@@ -134,7 +136,7 @@ func TestWatchLossAndShutdown(t *testing.T) {
 		_, finish := s.Manual("a")
 		finish(nil)
 		synctest.Wait()
-		stale := l.emit
+		stale := l.events.Emit
 		l.emit("old")
 		dirty, finish := s.Manual("a")
 		if !slices.Equal(dirty, []string{"old"}) {
@@ -156,7 +158,7 @@ func TestWatchLossAndShutdown(t *testing.T) {
 			!slices.Equal(p.dirty, []string{"new", "old"}) {
 			t.Fatal(pending, reason, p.dirty)
 		}
-		stale("stale")
+		stale("stale", false)
 		advance(s, time.Minute)
 		if p.admits != 1 {
 			t.Fatal("stale callback")
@@ -278,6 +280,76 @@ func TestHourlyChangeAndRemoteSwitch(t *testing.T) {
 		synctest.Wait()
 		if !slices.Equal(p.dirty, []string{"next"}) || l.starts != 1 {
 			t.Fatal(p.dirty, l.starts)
+		}
+	})
+}
+
+func TestSyncDirectoriesAfterCoveredScan(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageHDD)
+		defer cancel()
+		s.Wake("a")
+		synctest.Wait()
+		syncDirs := l.events.SyncDirs
+		l.emit("ordinary")
+		p.onScan = func() { l.events.Emit("new", true) }
+		advance(s, time.Minute)
+		if len(syncDirs) != 0 {
+			t.Fatal("ordinary write refreshed inventory for an uncovered change")
+		}
+		p.onScan = nil
+		p.scanErr = context.Canceled
+		advance(s, time.Minute)
+		p.scanErr = nil
+		if len(syncDirs) != 0 {
+			t.Fatal("failed scan refreshed inventory")
+		}
+		_, finish := s.Manual("a")
+		l.events.Emit("next", true)
+		finish(nil)
+		if len(syncDirs) != 1 {
+			t.Fatal("failed batch lost its directory change")
+		}
+		<-syncDirs
+		l.events.Gap()
+		if pending, reason := s.Status("a"); !pending || reason != "" {
+			t.Fatal(pending, reason)
+		}
+		advance(s, time.Minute)
+		if len(syncDirs) != 1 || s.Pending("a") || !slices.Equal(p.dirty, []string{"next"}) || l.starts != 1 {
+			t.Fatal("gap dropped the next batch or restarted the listener")
+		}
+		<-syncDirs
+		l.fail <- autoscan.ErrLimit
+		synctest.Wait()
+		if pending, reason := s.Status("a"); !pending || reason != "watch_limit" {
+			t.Fatal(pending, reason)
+		}
+		s.Wake("a")
+		synctest.Wait()
+		if l.starts != 1 {
+			t.Fatal("retried after hitting the limit")
+		}
+	})
+}
+
+func TestStartupInventorySync(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		_, l, s, cancel := watching(t, library.StorageSSD)
+		defer cancel()
+		l.emit("ordinary")
+		advance(s, time.Minute)
+		if len(l.events.SyncDirs) != 0 {
+			t.Fatal("ordinary write reloaded startup inventory")
+		}
+		advance(s, 59*time.Minute)
+		if len(l.events.SyncDirs) != 1 {
+			t.Fatal("first tick missed previously unknown directories")
+		}
+		<-l.events.SyncDirs
+		advance(s, time.Hour)
+		if len(l.events.SyncDirs) != 0 {
+			t.Fatal("repeated startup sync")
 		}
 	})
 }

@@ -146,7 +146,10 @@ running. Remote and `hdd` libraries have no periodic scans.
 
 ### Local change signals
 
-On Linux, enabled local libraries listen for changes with inotify. Local
+Enabled local libraries listen for changes: with inotify on Linux, and on
+Windows with one recursive `ReadDirectoryChangesW` on the library root, which
+covers new and moved-in directories without separate registration. Other
+platforms report `watch_unavailable`. The Linux registration rules follow. Local
 SSDs register at startup or enablement. HDDs register only after successful
 catch-up or manual library scans. Registration covers the root and directories
 already in the inventory, without another tree walk. Creating or moving a
@@ -186,7 +189,7 @@ a scan. Remote and disabled libraries omit the reason.
 
 | Value | Meaning |
 | --- | --- |
-| `watch_overflow` | The event queue overflowed or watch mappings became unreliable. The next successful whole-library scan rebuilds the listener. |
+| `watch_overflow` | The event queue overflowed (on Windows also an empty, enumerate-directory or malformed completion) or watch mappings became unreliable. The next successful whole-library scan rebuilds the listener. |
 | `watch_limit` | Registration exhausted watch resources. This library cannot register again until restart, even after disabling and re-enabling automatic scans. |
 | `watch_unavailable` | The platform, permissions, mount or other resources prevent listening. There is no background retry loop. |
 

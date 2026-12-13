@@ -23,3 +23,5 @@ func SetDirEntryInfoFuncForTest(fn func(fs.DirEntry) (fs.FileInfo, error)) (rest
 	dirEntryInfoFunc = fn
 	return func() { dirEntryInfoFunc = nil }
 }
+
+var ParseNotifyRecordsForTest = parseNotifyRecords

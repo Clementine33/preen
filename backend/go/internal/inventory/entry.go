@@ -17,6 +17,9 @@ type Request struct {
 	LibraryID string
 	RootPath  string
 	Full      bool // Bypass directory reuse for an explicit Full Rescan.
+	// DirtyDirectories are library-relative directories known to have changed
+	// ("" is the root); they are re-observed instead of reused. Internal only.
+	DirtyDirectories []string
 }
 
 // Event is emitted during a scan. Type is one of started|progress|completed
@@ -273,6 +276,9 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 	})}
 	if req.Full {
 		opts = append(opts, WithFullScan())
+	}
+	if req.DirtyDirectories != nil {
+		opts = append(opts, WithDirtyDirectories(req.DirtyDirectories))
 	}
 	scanID, err := s.pipeline.ScanRootCtx(ctx, req.RootPath, opts...)
 	if err != nil {

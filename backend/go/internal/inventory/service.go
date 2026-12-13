@@ -74,11 +74,19 @@ type scanOptions struct {
 	progress  func(Progress)
 	libraryID string
 	full      bool
+	dirty     []string
 }
 
 // WithFullScan reads all files even when directory observations are unchanged.
 func WithFullScan() ScanOption {
 	return func(o *scanOptions) { o.full = true }
+}
+
+// WithDirtyDirectories names library-relative directories ("" is the root)
+// known to have changed: they are re-observed even when their mtime and
+// entries match, so in-place rewrites inside them are noticed.
+func WithDirtyDirectories(relPaths []string) ScanOption {
+	return func(o *scanOptions) { o.dirty = relPaths }
 }
 
 // ScanOption configures a scan operation.
@@ -312,7 +320,7 @@ func (s *Pipeline) ScanRootCtx(ctx context.Context, rootPath string, opts ...Sca
 		}
 		defer func() { _ = s.repo.CloseStagingSession(sessionID) }()
 	}
-	reuse, err := s.directoryReuse(normalizedRootPath, o.full)
+	reuse, err := s.directoryReuse(normalizedRootPath, o.full, o.dirty)
 	if err != nil {
 		_ = s.repo.UpdateScanSessionStatus(sessionID, "failed", "REUSE_SNAPSHOT_FAILED", err.Error())
 		return "", fmt.Errorf("load directory reuse: %w", err)

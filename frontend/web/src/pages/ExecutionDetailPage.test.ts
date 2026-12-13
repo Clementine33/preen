@@ -15,6 +15,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { apiClientKey } from '@/lib/api/client'
 import { useWorksetExecutionStore } from '@/stores/workset-execution'
 import { apiStub as sharedApiStub } from '@/test/api-stub'
+import { frozenConclusion } from '@/test/member-conclusion'
 import { installTestQueryPlugin } from '@/test/query-client'
 import ConversionPage from './ConversionPage.vue'
 import ExecutionDetailPage from './ExecutionDetailPage.vue'
@@ -255,8 +256,7 @@ describe('executionDetailPage', () => {
     const api = pageApi({ cancelExecution })
     const wrapper = await mountPage(api)
 
-    // The member list beside the carrier keeps its conclusions: the page reads
-    // the light revision even though the panel itself does not need it.
+    // The detail page and member list share the same light revision query.
     expect(api.getRevision).toHaveBeenCalled()
     expect(wrapper.get('[data-testid="execution-panel"]').text()).toContain('执行中')
     expect(wrapper.get('[data-testid="execution-progress"]').text()).toContain('组件1/2')
@@ -385,6 +385,33 @@ describe('executionDetailPage', () => {
 
     expect(wrapper.get('[data-testid="execution-empty"]').text()).toContain('没有执行记录')
     expect(wrapper.find('[data-testid="execution-status"]').exists()).toBe(false)
+  })
+
+  it('counts participating folders from revision.members rather than component counts', async () => {
+    const op = operation(false)
+    op.current_revision!.counts = {
+      members: 5,
+      changed: 5,
+      unmet_targets: 9,
+      blocked: 3,
+      unchanged: 4,
+    }
+    const rev = revision(null)
+    rev.counts = op.current_revision!.counts
+    rev.members = [
+      frozenConclusion('changed', { member_id: 'm-1' }),
+      frozenConclusion('partially_unmet', { member_id: 'm-2' }),
+      frozenConclusion('source_ambiguous', { member_id: 'm-3' }),
+      frozenConclusion('not_applicable', { member_id: 'm-4' }),
+      frozenConclusion('changed', { member_id: 'm-5', excluded: true }),
+    ]
+    const wrapper = await mountPage(pageApi({
+      getOperation: vi.fn().mockResolvedValue(op),
+      getRevision: vi.fn().mockResolvedValue(rev),
+    }))
+
+    const cells = wrapper.get('[data-testid="operation-counts"]').findAll(':scope > div')
+    expect(cells.map(c => c.text())).toEqual(['有变化1', '目标未满足1', '阻塞1', '无变化1'])
   })
 })
 

@@ -372,3 +372,51 @@ export function memberConclusions(
   }
   return out
 }
+
+export interface PlanFolderCounts {
+  changed: number
+  unmet: number
+  blocked: number
+  unchanged: number
+}
+
+/**
+ * Counts participating folders once each by the primary conclusion shown in
+ * the member list, skipping excluded and non-participating folders.
+ */
+export function planFolderCounts(members: readonly FrozenMemberConclusion[]): PlanFolderCounts {
+  const counts: PlanFolderCounts = {
+    changed: 0,
+    unmet: 0,
+    blocked: 0,
+    unchanged: 0,
+  }
+  for (const member of members) {
+    if (member.excluded || member.input === 'none')
+      continue
+    if (member.input === 'missing') {
+      counts.blocked++
+      continue
+    }
+    if (!member.task)
+      continue
+    switch (member.task.status) {
+      case 'blocked':
+      case 'source_ambiguous':
+        counts.blocked++
+        break
+      case 'partially_unmet':
+      case 'unmet':
+        counts.unmet++
+        break
+      case 'changed':
+        counts.changed++
+        break
+      case 'unchanged':
+      case 'not_applicable':
+        counts.unchanged++
+        break
+    }
+  }
+  return counts
+}

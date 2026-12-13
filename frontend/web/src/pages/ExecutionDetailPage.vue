@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import { Button } from '@/components/ui/button'
 import { useCurrentConversion } from '@/composables/use-operation-context'
 import ExecutionPanel from '@/features/worksets/ExecutionPanel.vue'
+import { planFolderCounts } from '@/features/worksets/plan-readers'
 
 /**
  * The conversion's status page (`.../conversion/execution`, and the wide
@@ -23,10 +24,16 @@ const {
   executionView,
   queries,
   workspace,
-} = useCurrentConversion(libraryId, computed(() => false))
+} = useCurrentConversion(libraryId)
 
 const operation = workspace.operation
-const counts = computed(() => operation.value?.current_revision?.counts ?? null)
+const counts = computed(() => {
+  const rev = workspace.revision.value
+  const currentId = operation.value?.current_revision?.plan_id
+  if (!rev || !currentId || rev.plan_id !== currentId)
+    return null
+  return planFolderCounts(rev.members)
+})
 
 const loading = computed(() => queries.operationQuery.isPending.value || queries.executionQuery.isLoading.value)
 const running = computed(() => {

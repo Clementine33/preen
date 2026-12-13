@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import type { ExecutionView, Operation, PlanningState, RevisionCounts, WorksetMember } from '@/lib/api/types'
+import type { PlanFolderCounts } from '@/features/worksets/plan-readers'
+import type { ExecutionView, Operation, PlanningState, WorksetMember } from '@/lib/api/types'
 import { Folder } from '@lucide/vue'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
@@ -11,7 +12,7 @@ import { sessionFailureText } from '@/features/worksets/session-failure'
 /**
  * The conversion's status page, drawn as precision-grid plates like the
  * library control cabin. The OPERATION plate carries the planning state, the
- * operation version, the five independent plan facts and the stale / failed /
+ * operation version, the per-folder plan counts and the stale / failed /
  * generating notices — blocking, unmet-target and stale notices are never
  * hidden for density. The EXECUTION plate carries the live progress and the
  * observed result of one execution session, read as
@@ -26,8 +27,8 @@ const props = defineProps<{
   view: ExecutionView | null
   /** The operation aggregate; absent leaves out the OPERATION plate. */
   operation?: Operation | null
-  /** Independent plan facts of the revision being shown, when it has one. */
-  counts?: RevisionCounts | null
+  /** Per-folder plan counts of the revision being shown, when it has one. */
+  counts?: PlanFolderCounts | null
   validationState?: string | null
   /** The record's members, to name a folder the way the user chose it. */
   members?: WorksetMember[]
@@ -54,13 +55,13 @@ const PLANNING: Record<PlanningState, { label: string, ink: string }> = {
 
 const planning = computed(() => (props.operation ? PLANNING[props.operation.planning_state] : null))
 
-/** Only the plan facts some member has; a zero says nothing. */
+/** Only the plan statuses some folder has; a zero says nothing. */
 const facts = computed(() => {
   const c = props.counts
   return c
     ? [
         { label: '有变化', value: c.changed, ink: SUCCESS },
-        { label: '目标未满足', value: c.unmet_targets, ink: `font-semibold ${WARN}` },
+        { label: '目标未满足', value: c.unmet, ink: `font-semibold ${WARN}` },
         { label: '阻塞', value: c.blocked, ink: `font-semibold ${DANGER}` },
         { label: '无变化', value: c.unchanged, ink: '' },
       ].filter(fact => fact.value > 0)
@@ -225,10 +226,6 @@ const scope = computed(() => {
               <Badge :tone="MEMBER_STATUS[member.status].tone" class="shrink-0" data-testid="execution-member-status">
                 {{ MEMBER_STATUS[member.status].label }}
               </Badge>
-            </div>
-            <div class="mt-1 pl-6.5 text-xs tabular-nums text-muted-foreground" data-testid="execution-member-counts">
-              组件 {{ member.completed_components }}/{{ member.total_components }} · 操作
-              {{ member.completed_operations }}/{{ member.total_operations }}
             </div>
             <p v-if="member.error_message" class="mt-1 pl-6.5 text-xs text-[var(--danger-ink)]">{{ member.error_message }}</p>
             <p v-if="member.inventory_sync_error" class="mt-1 pl-6.5 text-xs text-[var(--warning-ink)]" data-testid="execution-inventory-warning">

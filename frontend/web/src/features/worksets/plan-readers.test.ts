@@ -7,6 +7,7 @@ import {
   keepReasonText,
   memberConclusion,
   memberConclusions,
+  planFolderCounts,
   readComponent,
   resolutionText,
 } from './plan-readers'
@@ -294,5 +295,39 @@ describe('memberConclusions', () => {
     expect(memberConclusions(null, record(3).members).size).toBe(0)
     const { members, view } = record(3000)
     expect(memberConclusions(view, members).size).toBe(3000)
+  })
+})
+
+describe('planFolderCounts', () => {
+  it('counts each participating folder once by its primary conclusion and skips inactive ones', () => {
+    const partiallyUnmetWithChanges = frozenConclusion('partially_unmet', { member_id: 'm-partial' })
+    partiallyUnmetWithChanges.task!.matched.changes = true
+
+    const unmetWithChanges = frozenConclusion('unmet', { member_id: 'm-unmet' })
+    unmetWithChanges.task!.matched.changes = true
+
+    expect(planFolderCounts([
+      frozenConclusion('changed', { member_id: 'm-changed' }),
+      partiallyUnmetWithChanges,
+      unmetWithChanges,
+      frozenConclusion('blocked', { member_id: 'm-blocked' }),
+      frozenConclusion('source_ambiguous', { member_id: 'm-ambiguous' }),
+      frozenConclusion('unchanged', { member_id: 'm-unchanged' }),
+      frozenConclusion('not_applicable', { member_id: 'm-na' }),
+      frozenConclusion('changed', { member_id: 'm-missing', input: 'missing' }),
+      frozenConclusion('blocked', { member_id: 'm-excluded', excluded: true, input: 'missing' }),
+      frozenConclusion('changed', { member_id: 'm-none', input: 'none' }),
+      {
+        member_id: 'm-no-task',
+        excluded: false,
+        input: 'valid',
+        has_components: false,
+      },
+    ])).toEqual({
+      changed: 1,
+      unmet: 2,
+      blocked: 3,
+      unchanged: 2,
+    })
   })
 })

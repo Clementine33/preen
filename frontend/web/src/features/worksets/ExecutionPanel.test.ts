@@ -97,7 +97,7 @@ describe('executionPanel', () => {
     expect(items[0]!.get('[data-testid="execution-member-name"]').text()).toBe('专辑 A')
     expect(items[0]!.get('[data-testid="execution-member-name"]').attributes('data-to')).toContain('"memberId":"m-1"')
     expect(items[0]!.get('[data-testid="execution-member-status"]').text()).toBe('失败')
-    expect(items[0]!.text()).toContain('组件 1/2')
+    expect(items[0]!.find('[data-testid="execution-member-counts"]').exists()).toBe(false)
     expect(items[0]!.text()).toContain('ffmpeg failed')
     expect(items[0]!.get('[data-testid="execution-inventory-warning"]').text()).toContain('database is locked')
     // A member the record cannot name falls back to its path.
@@ -224,9 +224,8 @@ describe('executionPanel', () => {
         view: null,
         operation: { planning_state: 'needs_planning', version: 3 } as Operation,
         counts: {
-          members: 5,
           changed: 2,
-          unmet_targets: 0,
+          unmet: 0,
           blocked: 1,
           unchanged: 2,
         },

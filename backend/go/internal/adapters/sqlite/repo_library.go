@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"strings"
@@ -336,6 +337,28 @@ func (r *Repository) ListLibraryDirs(rootPath string) ([]*inventory.LibraryDir, 
 		out = append(out, &d)
 	}
 	return out, rows.Err()
+}
+
+// ListInventoryDirectories supplies absolute directory paths in parent-first order.
+func (r *Repository) ListInventoryDirectories(ctx context.Context, root string) ([]string, error) {
+	rows, err := r.db.QueryContext(
+		ctx,
+		"SELECT path FROM inventory_dirs WHERE root_path = ? AND path != root_path ORDER BY path",
+		root,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var paths []string
+	for rows.Next() {
+		var path string
+		if err := rows.Scan(&path); err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, rows.Err()
 }
 
 // ListLibraryWorkRoots returns the library-relative path of every scanned work

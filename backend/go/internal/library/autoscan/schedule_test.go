@@ -3,6 +3,7 @@ package autoscan_test
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -15,6 +16,9 @@ import (
 
 type ports struct {
 	lib                                    *library.Library
+	watch                                  autoscan.Watch
+	onRelease, onScan, onAdmit             func()
+	dirty                                  []string
 	admits, releases, scans, notifications int
 	admitErr, scanErr                      error
 	block                                  bool
@@ -29,17 +33,29 @@ func (p *ports) Get(string) (*library.Library, error) {
 }
 func (p *ports) AdmitLibraryScan(root string) (func(), error) {
 	p.admits++
+	if p.onAdmit != nil {
+		p.onAdmit()
+	}
 	if root != "/music" {
 		panic("wrong root")
 	}
 	if p.admitErr != nil {
 		return nil, p.admitErr
 	}
-	return func() { p.releases++ }, nil
+	return func() {
+		p.releases++
+		if p.onRelease != nil {
+			p.onRelease()
+		}
+	}, nil
 }
 func (p *ports) Scan(ctx context.Context, req inventory.Request, emit func(inventory.Event)) (inventory.Result, error) {
 	p.scans++
-	if req.Full || req.RootPath != "/music" || req.LibraryID != "a" || emit != nil || req.DirtyDirectories != nil ||
+	p.dirty = req.DirtyDirectories
+	if p.onScan != nil {
+		p.onScan()
+	}
+	if req.Full || req.RootPath != "/music" || req.LibraryID != "a" || emit != nil ||
 		!req.Automatic {
 		panic("expected automatic whole-library scan without stream")
 	}
@@ -53,7 +69,8 @@ func (p *ports) Scan(ctx context.Context, req inventory.Request, emit func(inven
 func start(t *testing.T, p *ports) (*autoscan.Scheduler, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
-	s, err := autoscan.Start(ctx, p, p, func() { p.notifications++ })
+	var mu sync.Mutex
+	s, err := autoscan.Start(ctx, p, p, p.watch, func() { mu.Lock(); p.notifications++; mu.Unlock() })
 	if err != nil {
 		cancel()
 		t.Fatal(err)
@@ -92,7 +109,8 @@ func TestCatchUp(t *testing.T) {
 				}
 				p.lib.Remote = true
 				s.Reload("a")
-				s.ManualSuccess("a")()
+				_, done := s.Manual("a")
+				done(nil)
 				for i := 1; i <= 2; i++ {
 					time.Sleep(59 * time.Minute)
 					if s.Pending("a") {
@@ -100,7 +118,7 @@ func TestCatchUp(t *testing.T) {
 					}
 					s.Wake("a")
 					time.Sleep(time.Minute)
-					if !s.Pending("a") || p.notifications != i || p.admits != i {
+					if !s.Pending("a") || p.notifications != i+1 || p.admits != i {
 						t.Fatalf("remote expiry: %+v", p)
 					}
 					s.Wake("a")
@@ -162,7 +180,7 @@ func TestReloadAndShutdown(t *testing.T) {
 			lib.AutoScan = true
 			p.lib = lib
 			s.Reload("a")
-			manual := s.ManualSuccess("a")
+			_, manual := s.Manual("a")
 			s.Wake("a")
 			synctest.Wait()
 			s.Wake("a")
@@ -181,7 +199,7 @@ func TestReloadAndShutdown(t *testing.T) {
 			}
 			s.Reload("a")
 			synctest.Wait()
-			manual()
+			manual(nil)
 			if s.Pending("a") || p.releases != i+1 || p.notifications != i+1 {
 				t.Fatalf("stop: %+v", p)
 			}

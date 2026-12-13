@@ -145,13 +145,14 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var success func()
+	var finish func(error)
+	var dirty []string
 	if s.deps.AutoScan != nil {
-		success = s.deps.AutoScan.ManualSuccess(lib.ID)
+		dirty, finish = s.deps.AutoScan.Manual(lib.ID)
 	}
 	result, err := s.deps.Inventory.Scan(
 		r.Context(),
-		inventory.Request{LibraryID: lib.ID, RootPath: rootPath, Full: req.Mode != nil},
+		inventory.Request{LibraryID: lib.ID, RootPath: rootPath, Full: req.Mode != nil, DirtyDirectories: dirty},
 		func(ev inventory.Event) {
 			// The entry emits started/progress/completed internally; only
 			// progress is forwarded, the handler owns the terminal events.
@@ -164,12 +165,12 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 			}
 		},
 	)
+	if finish != nil {
+		finish(err)
+	}
 	if err != nil {
 		sendScanError(sw, err)
 		return
-	}
-	if success != nil {
-		success()
 	}
 
 	scanCompleted = true

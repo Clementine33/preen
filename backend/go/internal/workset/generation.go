@@ -405,6 +405,7 @@ func (s *serviceImpl) CancelGeneration(
 		}
 		if g.Status == GenStatusQueued {
 			s.dispatcher.wake()
+			s.dispatcher.idle()
 		}
 	}
 	return s.GetGeneration(ctx, worksetID, operationType, generationID)

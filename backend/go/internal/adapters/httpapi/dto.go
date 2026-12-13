@@ -127,8 +127,9 @@ type libraryResponse struct {
 	ID             string     `json:"id"`
 	Name           string     `json:"name"`
 	RootPath       string     `json:"root_path"`
-	StorageClass   string     `json:"storage_class"    jsonschema:"enum=hdd,enum=ssd"`
+	StorageClass   string     `json:"storage_class"         jsonschema:"enum=hdd,enum=ssd"`
 	Remote         bool       `json:"remote"`
+	WatchError     string     `json:"watch_error,omitempty" jsonschema:"enum=watch_limit,enum=watch_overflow,enum=watch_unavailable"`
 	CatchUpPending bool       `json:"catch_up_pending"`
 	AutoScan       bool       `json:"auto_scan"`
 	CreatedAt      time.Time  `json:"created_at"`
@@ -145,6 +146,11 @@ type libraryResponse struct {
 }
 
 func (s *Server) toLibraryResponse(l *library.Library) libraryResponse {
+	var pending bool
+	var reason string
+	if l.AutoScan && s.deps.AutoScan != nil {
+		pending, reason = s.deps.AutoScan.Status(l.ID)
+	}
 	return libraryResponse{
 		ID:             l.ID,
 		Name:           l.Name,
@@ -152,7 +158,8 @@ func (s *Server) toLibraryResponse(l *library.Library) libraryResponse {
 		StorageClass:   string(l.StorageClass),
 		Remote:         l.Remote,
 		AutoScan:       l.AutoScan,
-		CatchUpPending: l.AutoScan && s.deps.AutoScan != nil && s.deps.AutoScan.Pending(l.ID),
+		CatchUpPending: pending,
+		WatchError:     reason,
 		CreatedAt:      l.CreatedAt,
 		UpdatedAt:      l.UpdatedAt,
 		LastScanAt:     l.LastScanAt,

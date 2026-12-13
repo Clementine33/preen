@@ -60,6 +60,8 @@ type Gate struct {
 	cleanup bool
 	scans   int
 	tasks   ActiveTasks
+	// OnIdle is wired before workers start and called outside the lock.
+	OnIdle func()
 
 	// The preemptible background holder (BeginBackground): how to stop it, and
 	// the channel its release closes. Both nil when the slot is free.
@@ -259,9 +261,16 @@ func (g *Gate) lockPreempting() {
 	}
 }
 
+func (g *Gate) released() {
+	g.mu.Unlock()
+	if g.OnIdle != nil {
+		g.OnIdle()
+	}
+}
+
 func (g *Gate) releaseScan() {
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	defer g.released()
 	if g.scans > 0 {
 		g.scans--
 	}
@@ -269,13 +278,13 @@ func (g *Gate) releaseScan() {
 
 func (g *Gate) releaseManual() {
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	defer g.released()
 	g.manual = false
 }
 
 func (g *Gate) releaseMaintenance() {
 	g.mu.Lock()
-	defer g.mu.Unlock()
+	defer g.released()
 	g.maint = false
 }
 

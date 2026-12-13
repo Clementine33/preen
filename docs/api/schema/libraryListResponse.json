@@ -84,6 +84,14 @@
         "updated_at": {
           "format": "date-time",
           "type": "string"
+        },
+        "watch_error": {
+          "enum": [
+            "watch_limit",
+            "watch_overflow",
+            "watch_unavailable"
+          ],
+          "type": "string"
         }
       },
       "required": [

@@ -412,6 +412,7 @@ type Service interface {
 	// SetExclusiveEnqueueGuard wires scan-exclusive session admission before workers start.
 	SetExclusiveEnqueueGuard(EnqueueGuard)
 	SetExecutionWake(func(libraryID string))
+	SetIdle(func())
 	DispatcherHandle() Dispatcher
 	CreateCurrentWorkset(ctx context.Context, req CreateCurrentRequest) (*CreateCurrentResult, error)
 	GetCurrentWorkset(ctx context.Context, libraryID, operationType string) (*WorksetView, error)

@@ -94,8 +94,8 @@ describe('worksets page: Default Library and entry cards', () => {
   it('tags the Default Library, shows scan status and intake counts, and marks pending catch-up per card', async () => {
     const wrapper = await mountPage(apiStub({
       listLibraries: vi.fn().mockResolvedValue([
-        { ...libraries[0], catch_up_pending: true },
-        libraries[1],
+        { ...libraries[0], catch_up_pending: true, watch_error: 'watch_overflow' },
+        { ...libraries[1], watch_error: 'watch_limit' },
       ]),
       getPreferences: vi.fn().mockResolvedValue({ track_formats: [], default_library_id: 'lib-a' }),
       getIntakeLedger: vi.fn().mockImplementation(async (id: string) => ({
@@ -118,6 +118,8 @@ describe('worksets page: Default Library and entry cards', () => {
     expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('待处理 1')
     expect(wrapper.get('[data-testid="library-card-lib-a"]').text()).toContain('待补扫')
     expect(wrapper.get('[data-testid="library-card-lib-b"]').text()).not.toContain('待补扫')
+    expect(wrapper.get('[data-testid="library-card-lib-a"]').text()).toContain('监听事件队列溢出')
+    expect(wrapper.get('[data-testid="library-card-lib-b"]').text()).toContain('监听数量已达上限')
   })
 
   it('moves the Default Library from the edit dialog', async () => {

@@ -398,13 +398,21 @@ func startUpdateCheck(ctx context.Context, service *updatecheck.Service) <-chan 
 	return done
 }
 
-func startAutomaticScans(ctx context.Context, svc services) *autoscan.Scheduler {
-	auto, err := autoscan.Start(ctx, svc.library, svc.scan, svc.worksChanged.Notify)
+func startAutomaticScans(ctx context.Context, svc services, repo *sqlite.Repository) *autoscan.Scheduler {
+	auto, err := autoscan.Start(
+		ctx,
+		svc.library,
+		svc.scan,
+		filesystem.Watch(repo.ListInventoryDirectories),
+		svc.worksChanged.Notify,
+	)
 	if err != nil {
 		fatal("load automatic scan configuration", err)
 	}
 	svc.library.OnChange = auto.Reload
 	svc.workset.SetExecutionWake(auto.Wake)
+	svc.workset.SetIdle(auto.Idle)
+	svc.gate.OnIdle = auto.Idle
 	return auto
 }
 
@@ -451,7 +459,7 @@ func runServer(
 	// anything: nothing else is alive yet, so it is the cheapest pass the
 	// process will ever run, and no client can be refused by it.
 	maintenanceLoop.Pass(ctx)
-	auto := startAutomaticScans(ctx, services)
+	auto := startAutomaticScans(ctx, services, repo)
 	services.workset.DispatcherHandle().Start()
 	coversDone := startCoverWorkers(ctx, services.covers)
 	maintenanceDone := startMaintenance(ctx, maintenanceLoop)

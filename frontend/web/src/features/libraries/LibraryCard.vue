@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/vue-query'
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { canEnableIntake, intakeLockedTitle } from '@/composables/use-intake-toggle'
+import LibraryScanStatus from '@/features/libraries/LibraryScanStatus.vue'
 import { useApiClient } from '@/lib/api/client'
 import { scanStateText } from '@/lib/scan-text'
 import { intakeQueryOptions } from '@/queries/libraries'
@@ -76,13 +77,7 @@ function switchTitle(currentlyOn: boolean, label: string): string {
           >
             SSD
           </span>
-          <span
-            v-if="library.catch_up_pending"
-            class="px-1.5 py-0.5 text-xs text-[var(--text-secondary)]"
-            :data-testid="`catch-up-${library.id}`"
-          >
-            待补扫
-          </span>
+          <LibraryScanStatus :library="library" />
           <span
             v-if="isDefault"
             class="border border-[var(--wire-mid)] px-1.5 py-0.5 text-xs text-[var(--text-secondary)]"

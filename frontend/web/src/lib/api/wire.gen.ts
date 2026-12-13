@@ -3181,6 +3181,7 @@ export interface LibraryListResponse_LibraryResponse {
   root_path: string
   storage_class: 'hdd' | 'ssd'
   updated_at: string
+  watch_error?: 'watch_limit' | 'watch_overflow' | 'watch_unavailable'
 }
 export interface LibraryPatchRequest {
   auto_scan?: boolean
@@ -3211,6 +3212,7 @@ export interface LibraryResponse {
   root_path: string
   storage_class: 'hdd' | 'ssd'
   updated_at: string
+  watch_error?: 'watch_limit' | 'watch_overflow' | 'watch_unavailable'
 }
 export interface ListeningResponse {
   finished_at: string | null

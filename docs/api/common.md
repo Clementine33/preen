@@ -201,6 +201,7 @@ handler completion. Planning and execution sessions stopped by shutdown become
 `interrupted`; an explicit user cancel remains `canceled`.
 
 The backend joins admitted handlers, dispatcher workers, automatic scans,
+filesystem listeners and their debounce timers,
 maintenance, media facts, cover workers and manual cleanup before closing SQLite. File publication and its database
 finalization finish through their protected boundaries. One five-second
 forced-exit guard covers all joins and database Close. At its deadline the

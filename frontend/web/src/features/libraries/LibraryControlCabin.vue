@@ -4,6 +4,7 @@ import type { ScanStatus, ScanTerminal } from '@/stores/scan'
 import { ChevronRight, Square } from '@lucide/vue'
 import { computed } from 'vue'
 import { canEnableIntake, intakeLockedTitle } from '@/composables/use-intake-toggle'
+import LibraryScanStatus from '@/features/libraries/LibraryScanStatus.vue'
 import ScanProgressBar from '@/features/libraries/ScanProgressBar.vue'
 import SwitchRow from '@/features/settings/SwitchRow.vue'
 import { intakeProgressText } from '@/lib/intake-text'
@@ -95,7 +96,7 @@ function switchTitle(on: boolean, label: string): string | undefined {
         <div class="strip">
           <span class="strip-name lbl">LIBRARY</span>
           <span v-if="scanStatusCode" class="lbl lbl-xs">{{ scanStatusCode }}</span>
-          <span v-if="library.catch_up_pending" class="lbl lbl-xs" data-testid="catch-up-pending">待补扫</span>
+          <LibraryScanStatus :library="library" class="lbl lbl-xs" />
         </div>
 
         <div class="grid grid-cols-[2fr_1fr] gap-px bg-[var(--wire-fine)]">

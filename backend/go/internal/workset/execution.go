@@ -627,6 +627,7 @@ func (s *serviceImpl) CancelExecution(
 		}
 		if e.Status == ExecStatusQueued {
 			s.dispatcher.wakeExecution()
+			s.dispatcher.idle()
 		}
 	}
 	return s.GetExecution(ctx, worksetID, operationType, executionID, ExecutionRead{})

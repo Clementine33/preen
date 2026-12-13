@@ -34,8 +34,8 @@ type Dependencies struct {
 	Library  *library.Service
 	AutoScan interface {
 		Wake(string)
-		Pending(string) bool
-		ManualSuccess(string) func()
+		Status(string) (bool, string)
+		Manual(string) ([]string, func(error))
 	}
 	// RootCheck optionally verifies at creation that a library root exists as
 	// a directory; nil skips it.

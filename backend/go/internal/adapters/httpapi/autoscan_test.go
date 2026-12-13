@@ -16,11 +16,14 @@ import (
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
 )
 
-type wakeRecorder struct{ ids []string }
+type wakeRecorder struct {
+	ids    []string
+	reason string
+}
 
-func (w *wakeRecorder) Wake(id string)            { w.ids = append(w.ids, id) }
-func (*wakeRecorder) Pending(string) bool         { return false }
-func (*wakeRecorder) ManualSuccess(string) func() { return func() {} }
+func (w *wakeRecorder) Wake(id string)                      { w.ids = append(w.ids, id) }
+func (w *wakeRecorder) Status(string) (bool, string)        { return false, w.reason }
+func (*wakeRecorder) Manual(string) ([]string, func(error)) { return nil, nil }
 
 func TestLibraryCatchUpLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -30,7 +33,12 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	engine := newTestServer(t, func(d *httpapi.Dependencies, repo *sqlite.Repository) {
 		wireInventory(d, repo, nil)
 		var err error
-		scheduler, err = autoscan.Start(ctx, d.Library, d.Inventory, func() { changed <- struct{}{} })
+		scheduler, err = autoscan.Start(ctx, d.Library, d.Inventory, nil, func() {
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,5 +113,22 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	w := doRequest(t, engine, http.MethodDelete, "/api/v1/libraries/"+other, nil, nil)
 	if w.Code != http.StatusNoContent || scheduler.Pending(other) {
 		t.Fatalf("delete: %s", w.Body.String())
+	}
+}
+
+func TestLibraryWatchReason(t *testing.T) {
+	w := &wakeRecorder{reason: "watch_limit"}
+	engine := newTestServer(t, func(d *httpapi.Dependencies, _ *sqlite.Repository) { d.AutoScan = w })
+	id := createLibraryViaAPI(t, engine, "Music", t.TempDir())
+	path := "/api/v1/libraries"
+	for _, url := range []string{path, path + "/" + id} {
+		response := doRequest(t, engine, http.MethodGet, url, nil, nil)
+		if !strings.Contains(response.Body.String(), `"watch_error":"watch_limit"`) {
+			t.Fatal(response.Body.String())
+		}
+	}
+	response := doRequest(t, engine, http.MethodPatch, path+"/"+id, map[string]bool{"auto_scan": false}, nil)
+	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "watch_error") {
+		t.Fatal(response.Body.String())
 	}
 }

@@ -111,7 +111,7 @@ disk are never touched. Deletion is blocked by active operation generation
 
 `catch_up_pending` means the inventory may need a catch-up scan. This flag
 lives in memory independently of `last_scan_*`. Enabled libraries start pending
-on every process start, creation or re-enablement. Loading the configuration
+on every process start, creation or re-enablement. Loading an HDD configuration
 does no media checks or traversal. Turning off `auto_scan` or successfully
 deleting the library cancels its automatic work and discards the flag.
 Disabling automatic scanning leaves manual scans alone.
@@ -142,7 +142,37 @@ interval is fixed, not a setting. A busy tick is skipped without a make-up run
 and leaves the flag set, and a tick that arrives clearly late (such as after
 system suspend) only schedules the next. Switching `storage_class` or `remote`
 starts or cancels the hourly timer at once without affecting a scan already
-running. Remote and `hdd` libraries never scan on a timer.
+running. Remote and `hdd` libraries have no periodic scans.
+
+### Local change signals
+
+On Linux, enabled local libraries listen for changes with inotify. Local
+SSDs register at startup or enablement. HDDs register only after successful
+catch-up or manual library scans. Registration covers the root and directories
+already in the inventory, without another tree walk. Creating or moving a
+directory into the tree signals its parent. Subsequent writes inside that
+new subtree are outside coverage until registration is rebuilt.
+
+Creation, deletion, writes, metadata edits and both ends of a rename mark
+their containing directories, including changes made by Preen. Reads alone
+do not trigger scans. After 60 seconds of quiet, or ten minutes from the
+first signal under continuous writes, Preen attempts one ordinary whole-library
+Automatic Scan. Pending catch-up joins that scan. A busy attempt can retry on
+an idle signal within the original ten minutes. After expiry the library stays
+pending until another opportunity. Changes during a scan belong to a new batch.
+
+The optional `watch_error` is independent of scan results. Losing coverage
+sets `catch_up_pending` and retains known changed directories without starting
+a scan. Remote and disabled libraries omit the reason.
+
+| Value | Meaning |
+| --- | --- |
+| `watch_overflow` | The event queue overflowed. The next successful whole-library scan rebuilds the listener. |
+| `watch_limit` | Registration exhausted watch resources. This library cannot register again until restart, even after disabling and re-enabling automatic scans. |
+| `watch_unavailable` | The platform, permissions, mount or other resources prevent listening. There is no background retry loop. |
+
+A successful registration clears a recoverable reason. Missed events cannot
+be reconstructed.
 
 ## Scan: POST + SSE
 
@@ -179,11 +209,11 @@ from reused directories; it is the reconciled file count, not a count of
 filesystem metadata reads. Directories still count toward `dirs_scanned` when
 their files are reused.
 
-Library Scan has two known limits: it cannot detect an external tool's in-place
-file rewrite when that directory's mtime stays unchanged, and client filesystem
-attribute caches can temporarily hide a directory change. The latter is caught
-by a later scan after the cache expires. Use Full Rescan to read the files in
-unchanged directories, for example after editing tags in place.
+Ordinary manual and automatic scans re-observe files in signalled directories
+even when directory mtime is unchanged. This can detect an in-place rewrite
+when observed facts such as size or modification time change. Changes without
+a signal may still be missed through reuse. Use Full Rescan to bypass reuse.
+Client filesystem attribute caches can delay detection until a later scan.
 
 `dirs_with_multiple_numbers` counts directories outside any work whose name
 carries more than one work number; `example_dirs` lists some of them and

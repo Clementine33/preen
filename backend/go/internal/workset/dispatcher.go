@@ -15,6 +15,7 @@ var errShutdown = errors.New("dispatcher shutdown")
 // process shutdown: a claim returning after stop is recovered at next startup.
 type dispatcher struct {
 	svc        *serviceImpl
+	onIdle     func()
 	workers    int
 	wakeC      chan struct{}
 	lightWakeC chan struct{}
@@ -115,6 +116,15 @@ func (d *dispatcher) endSession(kind, id string) {
 	d.mu.Lock()
 	delete(d.active, kind+" "+id)
 	d.mu.Unlock()
+	d.idle()
+}
+
+func (s *serviceImpl) SetIdle(idle func()) { s.dispatcher.onIdle = idle }
+
+func (d *dispatcher) idle() {
+	if d.onIdle != nil {
+		d.onIdle()
+	}
 }
 
 func (d *dispatcher) pending() string {

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Clementine33/preen/backend/internal/testutil/inventoryfixture"
@@ -340,5 +341,23 @@ func TestScopedRootRefreshKeepsItsOwnRowAndOtherInventory(t *testing.T) {
 	}
 	if rows != 0 {
 		t.Fatalf("stale=%d nil=%v", rows, nil)
+	}
+}
+
+func TestScanInventoryDirectories(t *testing.T) {
+	repo, err := sqlite.NewDevelopmentRepository(filepath.Join(t.TempDir(), "cache.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer repo.Close()
+	inventoryfixture.SeedInventory(t, repo,
+		inventoryfixture.Row{Path: "/music", RootPath: "/music", IsDir: true},
+		inventoryfixture.Row{Path: "/music/a/b", RootPath: "/music", IsDir: true},
+		inventoryfixture.Row{Path: "/music/a", RootPath: "/music", IsDir: true},
+		inventoryfixture.Row{Path: "/other/a", RootPath: "/other", IsDir: true},
+	)
+	dirs, err := repo.ListInventoryDirectories(t.Context(), "/music")
+	if err != nil || !slices.Equal(dirs, []string{"/music/a", "/music/a/b"}) {
+		t.Fatal(dirs, err)
 	}
 }

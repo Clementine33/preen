@@ -1,5 +1,5 @@
 // Package autoscan tracks process-local catch-up needs and attempts ordinary
-// library scans only when the library has just been used, plus an hourly scan
+// library scans after use or local changes, plus an hourly scan
 // of each local SSD library (ADR 0022).
 package autoscan
 
@@ -26,11 +26,19 @@ type Scanner interface {
 }
 
 type state struct {
-	root    string
-	remote  bool
-	success time.Time
-	cancel  context.CancelFunc
-	timer   *time.Timer
+	root      string
+	remote    bool
+	success   time.Time
+	attempted time.Time
+	cancel    context.CancelFunc
+	timer     *time.Timer
+	watchCtx  context.Context
+	unwatch   context.CancelFunc
+	reason    string
+	loss      uint64
+	dirty     map[string]struct{}
+	window    *window
+	idle      uint64
 }
 
 func (s *state) stop() {
@@ -55,6 +63,8 @@ type Scheduler struct {
 	ctx     context.Context
 	libs    Libraries
 	scanner Scanner
+	watch   Watch
+	limited map[string]bool
 	notify  func()
 	reload  sync.Mutex
 	mu      sync.Mutex
@@ -65,7 +75,7 @@ type Scheduler struct {
 
 // Start loads configuration before admitting requests. No scan or filesystem
 // check is needed to establish the initial pending state.
-func Start(ctx context.Context, libs Libraries, scanner Scanner, notify func()) (*Scheduler, error) {
+func Start(ctx context.Context, libs Libraries, scanner Scanner, watch Watch, notify func()) (*Scheduler, error) {
 	rows, err := libs.List()
 	if err != nil {
 		return nil, err
@@ -75,23 +85,24 @@ func Start(ctx context.Context, libs Libraries, scanner Scanner, notify func()) 
 		libs:    libs,
 		scanner: scanner,
 		notify:  notify,
+		watch:   watch,
+		limited: make(map[string]bool),
 		enabled: make(map[string]*state),
 		done:    make(chan struct{}),
 	}
+	s.mu.Lock()
 	for _, lib := range rows {
 		if lib.AutoScan {
-			st := &state{root: lib.RootPath, remote: lib.Remote}
-			s.enabled[lib.ID] = st
-			if hourly(lib) {
-				s.arm(lib.ID, st)
-			}
+			s.enable(lib)
 		}
 	}
+	s.mu.Unlock()
 	context.AfterFunc(ctx, func() {
 		// Seal registration under the same lock as Wake before joining workers.
 		s.mu.Lock()
 		for _, st := range s.enabled {
 			st.stop()
+			st.stopWatch()
 		}
 		s.enabled = nil
 		s.mu.Unlock()
@@ -127,25 +138,41 @@ func (s *Scheduler) Reload(id string) {
 				old.cancel()
 			}
 			old.stop()
+			old.stopWatch()
 		}
 		delete(s.enabled, id)
+		if errors.Is(err, library.ErrLibraryNotFound) {
+			delete(s.limited, id)
+		}
 	case old == nil:
-		st := &state{root: lib.RootPath, remote: lib.Remote}
-		s.enabled[id] = st
-		if hourly(lib) {
-			s.arm(id, st)
-		}
+		s.enable(lib)
 	default:
-		if old.pending() {
-			old.success = time.Time{}
+		if old.remote != lib.Remote {
+			old.stopWatch()
+			old.remote = lib.Remote
+			if !lib.Remote || len(old.dirty) > 0 {
+				old.lost()
+			}
+			old.reason = ""
 		}
-		old.remote = lib.Remote
 		// Only a switch into or out of local SSD restarts or cancels the hour.
 		if h := hourly(lib); h && old.timer == nil {
 			s.arm(id, old)
+			if old.reason == "" {
+				s.listen(id, old)
+			}
 		} else if !h {
 			old.stop()
 		}
+	}
+}
+
+func (s *Scheduler) enable(lib *library.Library) {
+	st := &state{root: lib.RootPath, remote: lib.Remote}
+	s.enabled[lib.ID] = st
+	if hourly(lib) {
+		s.arm(lib.ID, st)
+		s.listen(lib.ID, st)
 	}
 }
 
@@ -160,11 +187,13 @@ func (s *Scheduler) arm(id string, st *state) {
 		if st.timer != t || s.enabled[id] != st {
 			return
 		}
-		late := wallNow().Sub(due) > time.Minute
-		due = wallNow().Add(time.Hour)
+		now := wallNow()
+		// A simultaneous change may already have completed before this callback.
+		skip := now.Sub(due) > time.Minute || !st.attempted.Before(due)
+		due = now.Add(time.Hour)
 		t.Reset(time.Hour)
-		if !late {
-			s.try(id, st, true)
+		if !skip {
+			s.try(id, st, tick)
 		}
 	})
 	st.timer = t
@@ -176,71 +205,88 @@ func (s *Scheduler) Pending(id string) bool {
 	return s.enabled[id].pending()
 }
 
-// ManualSuccess captures this enablement so an older scan cannot clear a
-// subsequent disable/re-enable. The caller owns the manual scan's context.
-func (s *Scheduler) ManualSuccess(id string) func() {
-	s.mu.Lock()
-	st := s.enabled[id]
-	s.mu.Unlock()
-	return func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if st != nil && s.enabled[id] == st {
-			st.success = time.Now().UTC()
-		}
-	}
-}
-
 func (s *Scheduler) Wake(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.try(id, s.enabled[id], false)
+	s.try(id, s.enabled[id], wake)
 }
 
-// try starts at most one attempt per library; the caller holds mu. Timed
-// attempts scan even when nothing is pending.
-func (s *Scheduler) try(id string, st *state, timed bool) {
-	if s.ctx.Err() != nil || st == nil || st.cancel != nil || !timed && !st.pending() {
+type trigger int
+
+const (
+	wake trigger = iota
+	tick
+	change
+)
+
+func (st *state) eligible(why trigger) bool {
+	switch why {
+	case wake:
+		return st.pending() && st.window == nil
+	case tick:
+		return st.timer != nil && (st.window == nil || !wallNow().Before(st.window.due))
+	case change:
+		return st.window != nil && !wallNow().Before(st.window.due)
+	}
+	return false
+}
+
+// try starts at most one attempt per library. The caller holds mu.
+func (s *Scheduler) try(id string, st *state, why trigger) {
+	if s.ctx.Err() != nil || st == nil || st.cancel != nil || !st.eligible(why) {
 		return
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
 	st.cancel = cancel
+	st.attempted = wallNow()
+	idle := st.idle
+	w := st.window
 	s.workers.Go(func() {
 		defer cancel()
-		ran, err := s.attempt(ctx, id, st, timed)
+		if ctx.Err() != nil {
+			return
+		}
+		release, err := s.scanner.AdmitLibraryScan(st.root)
 		s.mu.Lock()
-		st.cancel = nil
-		if ran && err == nil {
-			st.success = time.Now().UTC()
+		current := s.enabled[id] == st && ctx.Err() == nil && st.eligible(why)
+		if why == change && (st.window != w || w.expired(wallNow())) {
+			current = false
+		}
+		ran := current && err == nil
+		if ran {
+			batch := st.take()
+			s.mu.Unlock()
+			_, err = s.scanner.Scan(
+				ctx,
+				inventory.Request{LibraryID: id, RootPath: st.root, Automatic: true, DirtyDirectories: batch.paths},
+				nil,
+			)
+			s.mu.Lock()
+			if s.enabled[id] == st {
+				s.finish(id, st, batch, err)
+			}
+		} else if current && err != nil && !busy(err) {
+			st.lost()
 		}
 		s.mu.Unlock()
-		if ran {
+		if !ran && err != nil && !busy(err) {
+			slog.Error("automatic scan admission failed", "library_id", id, "err", err)
+		}
+		if release != nil {
+			release()
+			idle++ // Ignore the synchronous Gate hint from our own release.
+		}
+		s.mu.Lock()
+		st.cancel = nil
+		notify := current && !busy(err)
+		if s.enabled[id] == st && st.window != nil {
+			notify = s.resume(id, st, st.idle > idle || ran && !busy(err)) || notify
+		}
+		s.mu.Unlock()
+		if notify {
 			s.notify()
 		}
 	})
-}
-
-func (s *Scheduler) attempt(ctx context.Context, id string, st *state, timed bool) (bool, error) {
-	if ctx.Err() != nil {
-		return false, nil
-	}
-	release, err := s.scanner.AdmitLibraryScan(st.root)
-	if err != nil {
-		if !busy(err) {
-			slog.Error("automatic scan admission failed", "library_id", id, "err", err)
-		}
-		return false, err
-	}
-	defer release()
-	s.mu.Lock()
-	// A timed attempt lapses if the library left local ssd while it waited.
-	current := s.enabled[id] == st && (timed && st.timer != nil || st.pending())
-	s.mu.Unlock()
-	if !current || ctx.Err() != nil {
-		return false, nil
-	}
-	_, err = s.scanner.Scan(ctx, inventory.Request{LibraryID: id, RootPath: st.root, Automatic: true}, nil)
-	return !busy(err), err
 }
 
 func busy(err error) bool {

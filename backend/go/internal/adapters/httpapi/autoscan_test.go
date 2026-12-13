@@ -33,7 +33,7 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	engine := newTestServer(t, func(d *httpapi.Dependencies, repo *sqlite.Repository) {
 		wireInventory(d, repo, nil)
 		var err error
-		scheduler, err = autoscan.Start(ctx, d.Library, d.Inventory, nil, func() {
+		scheduler, err = autoscan.Start(ctx, d.Library, d.Inventory, nil, autoscan.Scope{}, func() {
 			select {
 			case changed <- struct{}{}:
 			default:

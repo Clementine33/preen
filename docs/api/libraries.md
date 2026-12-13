@@ -165,10 +165,20 @@ Rescan to observe every file.
 Creation, deletion, writes, metadata edits and both ends of a rename mark
 their containing directories, including changes made by Preen. Reads alone
 do not trigger scans. After 60 seconds of quiet, or ten minutes from the
-first signal under continuous writes, Preen attempts one ordinary whole-library
-Automatic Scan. Pending catch-up joins that scan. A busy attempt can retry on
-an idle signal within the original ten minutes. After expiry the library stays
-pending until another opportunity. Changes during a scan belong to a new batch.
+first signal under continuous writes, Preen attempts one Automatic Scan. If
+every changed directory lies inside a Work Root already in the inventory, that
+scan covers only those Work Roots, each once, and leaves other works
+untouched; it records `last_scan_*` like any scan. A change at the library
+root or a Classification Directory (which may add or remove works), a
+directory outside every known Work Root, ambiguous identity, an unreadable
+Work Root list or a Work Root that has vanished makes the whole batch an
+ordinary whole-library scan. A Work Root refused by member containment (such
+as a symbolic link) fails the attempt instead. Pending catch-up joins the
+batch and makes it whole-library. A failed or partially merged attempt keeps
+every changed directory of the batch for the next opportunity. A busy attempt
+can retry on an idle signal within the original ten minutes. After expiry the
+library stays pending until another opportunity. Changes during a scan belong
+to a new batch.
 
 The optional `watch_error` is independent of scan results. Losing coverage
 sets `catch_up_pending` and retains known changed directories without starting

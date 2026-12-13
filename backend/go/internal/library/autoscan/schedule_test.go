@@ -17,6 +17,8 @@ import (
 type ports struct {
 	lib                                    *library.Library
 	watch                                  autoscan.Watch
+	scope                                  autoscan.Scope
+	selected                               []string
 	onRelease, onScan, onAdmit             func()
 	dirty                                  []string
 	admits, releases, scans, notifications int
@@ -52,6 +54,7 @@ func (p *ports) AdmitLibraryScan(root string) (func(), error) {
 func (p *ports) Scan(ctx context.Context, req inventory.Request, emit func(inventory.Event)) (inventory.Result, error) {
 	p.scans++
 	p.dirty = req.DirtyDirectories
+	p.selected = req.SelectedRoots
 	if p.onScan != nil {
 		p.onScan()
 	}
@@ -70,7 +73,7 @@ func start(t *testing.T, p *ports) (*autoscan.Scheduler, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	var mu sync.Mutex
-	s, err := autoscan.Start(ctx, p, p, p.watch, func() { mu.Lock(); p.notifications++; mu.Unlock() })
+	s, err := autoscan.Start(ctx, p, p, p.watch, p.scope, func() { mu.Lock(); p.notifications++; mu.Unlock() })
 	if err != nil {
 		cancel()
 		t.Fatal(err)

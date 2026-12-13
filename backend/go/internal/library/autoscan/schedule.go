@@ -1,6 +1,9 @@
 // Package autoscan tracks process-local catch-up needs and attempts ordinary
 // library scans after use or local changes, plus an hourly scan
-// of each local SSD library (ADR 0022).
+// of each local SSD library (ADR 0022). A debounced change batch confined to
+// known Work Roots scans only those roots; catch-up and hourly scans, and any
+// batch touching the library root or a Classification Directory, scan the
+// whole library.
 package autoscan
 
 import (
@@ -67,6 +70,7 @@ type Scheduler struct {
 	libs    Libraries
 	scanner Scanner
 	watch   Watch
+	scope   Scope
 	limited map[string]bool
 	notify  func()
 	reload  sync.Mutex
@@ -78,7 +82,9 @@ type Scheduler struct {
 
 // Start loads configuration before admitting requests. No scan or filesystem
 // check is needed to establish the initial pending state.
-func Start(ctx context.Context, libs Libraries, scanner Scanner, watch Watch, notify func()) (*Scheduler, error) {
+func Start(
+	ctx context.Context, libs Libraries, scanner Scanner, watch Watch, scope Scope, notify func(),
+) (*Scheduler, error) {
 	rows, err := libs.List()
 	if err != nil {
 		return nil, err
@@ -89,6 +95,7 @@ func Start(ctx context.Context, libs Libraries, scanner Scanner, watch Watch, no
 		scanner: scanner,
 		notify:  notify,
 		watch:   watch,
+		scope:   scope,
 		limited: make(map[string]bool),
 		enabled: make(map[string]*state),
 		done:    make(chan struct{}),
@@ -257,13 +264,10 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 		}
 		ran := current && err == nil
 		if ran {
+			narrow := why == change && !st.pending()
 			batch := st.take(why != change)
 			s.mu.Unlock()
-			_, err = s.scanner.Scan(
-				ctx,
-				inventory.Request{LibraryID: id, RootPath: st.root, Automatic: true, DirtyDirectories: batch.paths},
-				nil,
-			)
+			err = s.scan(ctx, id, st.root, batch.paths, narrow)
 			s.mu.Lock()
 			if s.enabled[id] == st {
 				s.finish(id, st, batch, err)
@@ -290,6 +294,20 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 			s.notify()
 		}
 	})
+}
+
+// scan narrows a change batch to its Work Roots when allowed, else scans the whole library.
+func (s *Scheduler) scan(ctx context.Context, id, root string, dirty []string, narrow bool) error {
+	req := inventory.Request{LibraryID: id, RootPath: root, Automatic: true, DirtyDirectories: dirty}
+	if narrow {
+		var err error
+		if req.SelectedRoots, err = s.scope.selected(root, dirty); err != nil {
+			slog.Error("automatic scan work root rejected", "library_id", id, "err", err)
+			return err
+		}
+	}
+	_, err := s.scanner.Scan(ctx, req, nil)
+	return err
 }
 
 func busy(err error) bool {

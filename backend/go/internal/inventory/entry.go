@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Clementine33/preen/backend/internal/admission"
+	"github.com/Clementine33/preen/backend/internal/librarypath"
 )
 
 // Request is one scan of a library root (or of a member directory inside it).
@@ -24,6 +25,10 @@ type Request struct {
 	// Automatic marks an Automatic Scan: the media-facts backfill its merge
 	// triggers stays inside this library's root (ADR 0022). Internal only.
 	Automatic bool
+	// SelectedRoots narrows the scan to these library-relative directories,
+	// merged as a selected range; nil scans the whole library and an explicit
+	// empty list is rejected. Internal only.
+	SelectedRoots []string
 }
 
 // Event is emitted during a scan. Type is one of started|progress|completed
@@ -227,6 +232,10 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 	if req.RootPath == "" {
 		return s.fail(req, NewError(ErrKindInvalidArgument, "ROOT_PATH_REQUIRED", "root_path is required", nil), emit)
 	}
+	folders, selectedErr := selectedFolders(req)
+	if selectedErr != nil {
+		return s.fail(req, selectedErr, emit)
+	}
 
 	if err := s.store.CheckScanRoot(req.RootPath); err != nil {
 		scanErr, ok := AsError(err)
@@ -278,16 +287,7 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 		lastProgress = p
 		emit(Event{Type: "progress", Stage: "scan", FilesScanned: p.FilesScanned, DirsScanned: p.DirsScanned})
 	})}
-	if req.Full {
-		opts = append(opts, WithFullScan())
-	}
-	if req.DirtyDirectories != nil {
-		opts = append(opts, WithDirtyDirectories(req.DirtyDirectories))
-	}
-	if req.Automatic {
-		opts = append(opts, WithAutomatic())
-	}
-	scanID, err := s.pipeline.ScanRootCtx(ctx, req.RootPath, opts...)
+	scanID, err := s.runPipeline(ctx, req, folders, opts)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			s.recordOutcome(req, "canceled", "")
@@ -326,6 +326,42 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 		ExamplesTruncated:       lastProgress.ExamplesTruncated,
 		Unaddressable:           lastProgress.Unaddressable,
 	}, nil
+}
+
+// runPipeline scans the selected folders, or the whole library when folders is nil.
+func (s *service) runPipeline(ctx context.Context, req Request, folders []string, opts []ScanOption) (string, error) {
+	if req.Full {
+		opts = append(opts, WithFullScan())
+	}
+	if req.DirtyDirectories != nil {
+		opts = append(opts, WithDirtyDirectories(req.DirtyDirectories))
+	}
+	if req.Automatic {
+		opts = append(opts, WithAutomatic())
+	}
+	if folders != nil {
+		return s.pipeline.ScanFoldersCtx(ctx, folders, req.RootPath, DefaultScanWorkers, opts...)
+	}
+	return s.pipeline.ScanRootCtx(ctx, req.RootPath, opts...)
+}
+
+// selectedFolders resolves a selected range; nil means the whole library.
+func selectedFolders(req Request) ([]string, *Error) {
+	if req.SelectedRoots == nil {
+		return nil, nil
+	}
+	if len(req.SelectedRoots) == 0 {
+		return nil, NewError(ErrKindInvalidArgument, "SELECTED_ROOTS_EMPTY", "selected range is empty", nil)
+	}
+	folders := make([]string, 0, len(req.SelectedRoots))
+	for _, dir := range req.SelectedRoots {
+		rel, ok := librarypath.RelPath(dir)
+		if !ok {
+			return nil, NewError(ErrKindInvalidArgument, "PATH_INVALID", "selected root is not library-relative", nil)
+		}
+		folders = append(folders, librarypath.JoinRel(req.RootPath, rel))
+	}
+	return folders, nil
 }
 
 // fail emits the terminal error event and records the outcome.

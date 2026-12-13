@@ -85,10 +85,13 @@ func TestScanValidatesTheRoot(t *testing.T) {
 	svc, recorded, _ := newEntry(t, &fakeScanStore{})
 
 	cases := []struct {
-		name string
-		root string
-		code string
+		name     string
+		root     string
+		selected []string
+		code     string
 	}{
+		{name: "empty selected range", root: dir, selected: []string{}, code: "SELECTED_ROOTS_EMPTY"},
+		{name: "absolute selected root", root: dir, selected: []string{dir}, code: "PATH_INVALID"},
 		{name: "empty", root: "", code: "ROOT_PATH_REQUIRED"},
 		{name: "missing", root: filepath.Join(dir, "does-not-exist"), code: "ROOT_PATH_NOT_FOUND"},
 		{name: "file-as-root", root: filePath, code: "ROOT_PATH_NOT_DIRECTORY"},
@@ -98,7 +101,7 @@ func TestScanValidatesTheRoot(t *testing.T) {
 			var events []inventory.Event
 			_, err := svc.Scan(
 				context.Background(),
-				inventory.Request{LibraryID: "lib-1", RootPath: tc.root},
+				inventory.Request{LibraryID: "lib-1", RootPath: tc.root, SelectedRoots: tc.selected},
 				func(ev inventory.Event) {
 					events = append(events, ev)
 				},

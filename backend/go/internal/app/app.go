@@ -404,6 +404,7 @@ func startAutomaticScans(ctx context.Context, svc services, repo *sqlite.Reposit
 		svc.library,
 		svc.scan,
 		filesystem.Watch(repo.ListInventoryDirectories),
+		autoscan.Scope{WorkRoots: repo.ListLibraryWorkRoots, Resolve: filesystem.ResolveMember},
 		svc.worksChanged.Notify,
 	)
 	if err != nil {

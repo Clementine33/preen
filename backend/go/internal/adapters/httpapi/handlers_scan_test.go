@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Clementine33/preen/backend/internal/adapters/filesystem"
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
@@ -168,6 +169,59 @@ func TestScanSSETypedFailureEmitsErrorEvent(t *testing.T) {
 	}
 	if lib.LastScanStatus != "failed" {
 		t.Errorf("last_scan_status = %q, want failed", lib.LastScanStatus)
+	}
+}
+
+// admittedStore hides active scan sessions from admission, standing in for a
+// second scan that passed admission before the first opened its session.
+type admittedStore struct{ *sqlite.Repository }
+
+func (admittedStore) HasActiveScanForRoot(string) (bool, error) { return false, nil }
+
+// TestScanSSESameRootSessionConflictEmitsErrorEvent verifies that a scan
+// losing the session race after the stream started answers an `error` event
+// with SCAN_IN_PROGRESS and leaves the library's last scan state untouched.
+func TestScanSSESameRootSessionConflictEmitsErrorEvent(t *testing.T) {
+	root := seedScanTree(t)
+
+	var repo *sqlite.Repository
+	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
+		repo = fixture
+		d.Inventory = inventory.NewService(
+			inventory.NewPipeline(
+				sqlite.NewScanStaging(fixture),
+				filesystem.WalkRootEntriesParallel,
+				filesystem.WalkFolderEntries,
+				nil,
+			),
+			admittedStore{fixture},
+			nil,
+			fixture.UpdateLibraryScanState,
+		)
+	})
+	libID := createLibraryViaAPI(t, engine, "Music", root)
+	if err := repo.CreateScanSession(&inventory.ScanSession{
+		SessionID: "other", RootPath: filepath.ToSlash(root), Kind: "full", Status: "running", StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := doRequest(t, engine, http.MethodPost, "/api/v1/libraries/"+libID+"/scans",
+		map[string]any{}, map[string]string{"Accept": "text/event-stream"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	}
+	body := w.Body.String()
+	if !strings.Contains(body, "event: error") || !strings.Contains(body, `"code":"SCAN_IN_PROGRESS"`) {
+		t.Errorf("body missing error event with SCAN_IN_PROGRESS (body=%s)", body)
+	}
+
+	lib, err := repo.GetLibrary(libID)
+	if err != nil {
+		t.Fatalf("GetLibrary failed: %v", err)
+	}
+	if lib.LastScanStatus != "" {
+		t.Errorf("last_scan_status = %q, want unchanged", lib.LastScanStatus)
 	}
 }
 

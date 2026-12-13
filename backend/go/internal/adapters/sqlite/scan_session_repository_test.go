@@ -1,6 +1,7 @@
 package sqlite_test
 
 import (
+	"sync"
 	"testing"
 	"time"
 
@@ -67,6 +68,10 @@ func TestRepository_CreateAndGetScanSession_ScopePathNullableRoundTrip(t *testin
 	if fetched1.ScopePath != nil {
 		t.Errorf("expected scope_path nil for full scan, got %s", *fetched1.ScopePath)
 	}
+	// One root holds one active session at a time.
+	if updateErr := repo.UpdateScanSessionStatus("scan-full", "completed", "", ""); updateErr != nil {
+		t.Fatalf("UpdateScanSessionStatus failed: %v", updateErr)
+	}
 
 	scopePathVal := "/music/albums"
 	session2 := &inventory.ScanSession{
@@ -125,22 +130,7 @@ func TestRepository_RunRetentionCleanupBatch_ScanEligibility(t *testing.T) {
 		t.Fatalf("patch finished_at: %v", err)
 	}
 
-	// 2) Running scan with old started_at → must be RETAINED: retention deletes
-	// terminal rows only, so age alone never purges a row a scan may still own.
-	// A row left behind by a dead process is finalized by
-	// InterruptStaleScanSessions at startup, not deleted here.
-	runningOld := &inventory.ScanSession{
-		SessionID: "scan-running-old",
-		RootPath:  "/music",
-		Kind:      "full",
-		Status:    "running",
-		StartedAt: oldTime,
-	}
-	if createErr := repo.CreateScanSession(runningOld); createErr != nil {
-		t.Fatalf("create running-old scan: %v", createErr)
-	}
-
-	// 3) Newer scan → should be retained
+	// 2) Newer scan → should be retained
 	newerScan := &inventory.ScanSession{
 		SessionID: "scan-new",
 		RootPath:  "/music",
@@ -155,7 +145,7 @@ func TestRepository_RunRetentionCleanupBatch_ScanEligibility(t *testing.T) {
 		t.Fatalf("update new scan status: %v", updateErr)
 	}
 
-	// 4) Old started_at but new finished_at → COALESCE(finished_at, started_at) picks finished_at → retained
+	// 3) Old started_at but new finished_at → COALESCE(finished_at, started_at) picks finished_at → retained
 	coalesceScan := &inventory.ScanSession{
 		SessionID: "scan-coalesce-precedence",
 		RootPath:  "/music",
@@ -176,6 +166,22 @@ func TestRepository_RunRetentionCleanupBatch_ScanEligibility(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatalf("patch coalesce-precedence finished_at: %v", err)
+	}
+
+	// 4) Running scan with old started_at → must be RETAINED: retention deletes
+	// terminal rows only, so age alone never purges a row a scan may still own.
+	// A row left behind by a dead process is finalized by
+	// InterruptStaleScanSessions at startup, not deleted here. Created last
+	// because it keeps the root's one active session.
+	runningOld := &inventory.ScanSession{
+		SessionID: "scan-running-old",
+		RootPath:  "/music",
+		Kind:      "full",
+		Status:    "running",
+		StartedAt: oldTime,
+	}
+	if createErr := repo.CreateScanSession(runningOld); createErr != nil {
+		t.Fatalf("create running-old scan: %v", createErr)
 	}
 
 	// Run one retention batch
@@ -249,7 +255,7 @@ func TestRepository_InterruptStaleScanSessions(t *testing.T) {
 	for _, status := range []string{"queued", "running", "merging"} {
 		session := &inventory.ScanSession{
 			SessionID: "scan-" + status,
-			RootPath:  "/music",
+			RootPath:  "/music-" + status, // one active session per root
 			Kind:      "full",
 			Status:    status,
 			StartedAt: time.Now(),
@@ -325,5 +331,152 @@ func TestRepository_InterruptStaleScanSessions(t *testing.T) {
 	}
 	if again != 0 {
 		t.Errorf("second pass interrupted = %d, want 0", again)
+	}
+}
+
+func requireScanInProgress(t *testing.T, err error) {
+	t.Helper()
+	scanErr, ok := inventory.AsError(err)
+	if !ok || scanErr.Kind != inventory.ErrKindConflict || scanErr.Code != "SCAN_IN_PROGRESS" {
+		t.Fatalf("err = %v, want conflict SCAN_IN_PROGRESS", err)
+	}
+}
+
+// TestScanSessionCreationIsExclusivePerRoot pins that two scans of one root
+// that both passed admission cannot both open a session: the first to commit
+// runs, the other is refused with SCAN_IN_PROGRESS and leaves no row.
+func TestScanSessionCreationIsExclusivePerRoot(t *testing.T) {
+	repo := newTestRepository(t)
+
+	start := make(chan struct{})
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Go(func() {
+			<-start
+			errs[i] = repo.CreateScanSession(&inventory.ScanSession{
+				SessionID: []string{"scan-a", "scan-b"}[i], RootPath: "/music",
+				Kind: "full", Status: "running", StartedAt: time.Now(),
+			})
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	var failed error
+	switch {
+	case errs[0] == nil && errs[1] != nil:
+		failed = errs[1]
+	case errs[1] == nil && errs[0] != nil:
+		failed = errs[0]
+	default:
+		t.Fatalf("errs = %v, want exactly one session created", errs)
+	}
+	requireScanInProgress(t, failed)
+	sessions, err := repo.ListScanSessionsByRoot("/music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Fatalf("sessions = %d, want only the winner's row", len(sessions))
+	}
+}
+
+func TestScanSessionActiveStatesBlockTheRootUntilTerminal(t *testing.T) {
+	for _, status := range []string{"queued", "running", "merging"} {
+		t.Run(status, func(t *testing.T) {
+			repo := newTestRepository(t)
+			create := func(id, kind string) error {
+				return repo.CreateScanSession(&inventory.ScanSession{
+					SessionID: id, RootPath: "/music", Kind: kind, Status: "running", StartedAt: time.Now(),
+				})
+			}
+			if err := create("first", "full"); err != nil {
+				t.Fatal(err)
+			}
+			if err := repo.UpdateScanSessionStatus("first", status, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			requireScanInProgress(t, create("second", "selected"))
+
+			if err := repo.UpdateScanSessionStatus("first", "completed", "", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := create("second", "selected"); err != nil {
+				t.Fatalf("after the first session ended: %v", err)
+			}
+		})
+	}
+}
+
+func TestScanSessionsOfDifferentRootsRunTogether(t *testing.T) {
+	repo := newTestRepository(t)
+
+	start := make(chan struct{})
+	roots := []string{"/music", "/voice"}
+	errs := make([]error, len(roots))
+	var wg sync.WaitGroup
+	for i, root := range roots {
+		wg.Go(func() {
+			<-start
+			errs[i] = repo.CreateScanSession(&inventory.ScanSession{
+				SessionID: "scan-" + root[1:], RootPath: root, Kind: "full", Status: "running", StartedAt: time.Now(),
+			})
+		})
+	}
+	close(start)
+	wg.Wait()
+	for i, err := range errs {
+		if err != nil {
+			t.Errorf("root %s: %v", roots[i], err)
+		}
+	}
+}
+
+// TestMemberRefreshSessionsOnlyExcludeOtherScanKinds pins that two member
+// refreshes ('folder') of one root run together, while a folder session and a
+// full or selected session of that root exclude each other.
+func TestMemberRefreshSessionsOnlyExcludeOtherScanKinds(t *testing.T) {
+	t.Run("folder with folder", func(t *testing.T) {
+		repo := newTestRepository(t)
+		start := make(chan struct{})
+		errs := make([]error, 2)
+		var wg sync.WaitGroup
+		for i := range errs {
+			wg.Go(func() {
+				<-start
+				errs[i] = repo.CreateScanSession(&inventory.ScanSession{
+					SessionID: []string{"folder-a", "folder-b"}[i], RootPath: "/music",
+					Kind: "folder", Status: "running", StartedAt: time.Now(),
+				})
+			})
+		}
+		close(start)
+		wg.Wait()
+		for _, err := range errs {
+			if err != nil {
+				t.Errorf("concurrent member refresh: %v", err)
+			}
+		}
+	})
+
+	for _, tc := range []struct{ active, next string }{
+		{"full", "folder"}, {"folder", "full"}, {"folder", "selected"},
+	} {
+		t.Run(tc.next+" after active "+tc.active, func(t *testing.T) {
+			repo := newTestRepository(t)
+			for i, kind := range []string{tc.active, tc.next} {
+				err := repo.CreateScanSession(&inventory.ScanSession{
+					SessionID: []string{"first", "second"}[i], RootPath: "/music",
+					Kind: kind, Status: "running", StartedAt: time.Now(),
+				})
+				if i == 0 && err != nil {
+					t.Fatal(err)
+				}
+				if i == 1 {
+					requireScanInProgress(t, err)
+				}
+			}
+		})
 	}
 }

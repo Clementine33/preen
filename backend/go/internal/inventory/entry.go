@@ -154,11 +154,9 @@ func (s *service) beginScan(check func() error) (func(), error) {
 }
 
 // AdmitLibraryScan excludes every execution, queued or running planning and
-// other scan session of this library, in that order.
-//
-// ponytail: the scan session row is written after the gate registers the scan,
-// so two scans of one library can still both pass the session check within
-// that window; register scans per rootPathKey in the gate to close it.
+// other scan session of this library, in that order. Two scans that both pass
+// here are still exclusive: session creation refuses the second with
+// SCAN_IN_PROGRESS.
 func (s *service) AdmitLibraryScan(rootPath string) (func(), error) {
 	return s.beginScan(func() error {
 		if err := s.checkExecution(s.store.HasActiveExecutionForRoot, rootPath); err != nil {
@@ -284,6 +282,12 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 			return Result{}, err
 		}
 		if scanErr, ok := AsError(err); ok {
+			if scanErr.Code == "SCAN_IN_PROGRESS" {
+				// Another scan of this root opened its session first: this one
+				// never ran, so the library row keeps that scan's state.
+				emit(Event{Type: "error", Stage: "scan", Message: scanErr.Message})
+				return Result{}, scanErr
+			}
 			return s.fail(req, scanErr, emit)
 		}
 		scanErr := NewError(ErrKindInternal, "SCAN_FAILED", fmt.Sprintf("Scan failed: %v", err), err)

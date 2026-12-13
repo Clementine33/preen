@@ -9,7 +9,9 @@ import (
 
 // ==================== Scan Session Methods ====================
 
-// CreateScanSession validates root ownership and creates a session in one transaction.
+// CreateScanSession validates root ownership, refuses a session that would
+// overlap another active scan of the same root (two member refreshes may) and
+// creates the session in one transaction.
 func (r *Repository) CreateScanSession(s *inventory.ScanSession) error {
 	tx, err := r.db.Begin()
 	if err != nil {
@@ -18,6 +20,23 @@ func (r *Repository) CreateScanSession(s *inventory.ScanSession) error {
 	defer tx.Rollback()
 	if err = checkScanRoot(tx, s.RootPath); err != nil {
 		return err
+	}
+	// Checked inside the write transaction so two scans that both passed
+	// admission cannot both open a session on one root (ADR 0022). Member
+	// refreshes ('folder') only exclude other kinds, not each other.
+	var active int
+	err = tx.QueryRow(`
+		SELECT COUNT(*) FROM scan_sessions
+		WHERE root_path = ? AND status IN ('queued','running','merging')
+		  AND NOT (? = 'folder' AND kind = 'folder')
+	`, s.RootPath, s.Kind).Scan(&active)
+	if err != nil {
+		return err
+	}
+	if active > 0 {
+		return inventory.NewError(
+			inventory.ErrKindConflict, "SCAN_IN_PROGRESS", "the library is already being scanned", nil,
+		)
 	}
 
 	var scopePath any

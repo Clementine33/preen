@@ -164,7 +164,10 @@ async function refresh() {
     await refreshMutation.mutateAsync(dirId.value)
   }
   catch (error) {
-    refreshError.value = errorDetails(error, '刷新失败').message
+    const { code, message } = errorDetails(error, '刷新失败')
+    refreshError.value = code
+      ? requestRefusalText(code, message)
+      : message
   }
 }
 

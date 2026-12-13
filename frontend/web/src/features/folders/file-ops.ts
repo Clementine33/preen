@@ -40,6 +40,8 @@ const REQUEST_CODE_TEXT: Record<string, string> = {
   MEMBER_MISSING: '该文件夹已不存在',
   MEMBER_PATH_INVALID: '该路径不是可管理的文件夹',
   REQUEST_REFUSED: '请求被拒绝，未执行任何修改',
+  // A member refresh meets a library scan of the same root.
+  SCAN_IN_PROGRESS: '媒体库正在扫描，稍后再刷新',
 }
 
 export function itemStatusText(item: FileOperationItemResult): string {

@@ -173,6 +173,13 @@ the scan would rewrite. It is refused with `GENERATION_IN_PROGRESS` (409) while
 the library has a queued/running planning, which refreshes the same inventory
 itself, and with `SCAN_IN_PROGRESS` (409) while another scan of the library is
 queued, running or merging. Other libraries' planning and scans do not matter.
+Scan sessions of one root are exclusive however they start — Library Scan,
+Full Rescan, member refresh, selected-folder scan — except that member
+refreshes may run alongside each other: when two conflicting scans pass
+admission together, the first to open its session runs and the other gets
+`SCAN_IN_PROGRESS`. For a Library Scan that already answered 200 it arrives as
+the terminal `error` event with that code. The refused scan never ran: it
+leaves no failed session and does not change the library's last scan state.
 It is also refused with `BUSY` (409) while direct file
 management holds the admission slot, and it takes the scanning side of that
 slot itself, so a file operation refuses a running scan in turn (ADR 0002).
@@ -227,8 +234,10 @@ member directory and returns [treeResponse](schema/treeResponse.json) with
 `refreshed: true`; the refreshed directory keeps its own row in the inventory,
 so it stays listed and stays addressable. It takes the
 scanning side of the admission slot (see above) and answers `BUSY` (409) while
-a file operation holds it. A failed refresh is `502` with the scan's code: the
-caller keeps the tree it already shows and marks it unrefreshed.
+a file operation holds it. A refresh that meets an active Library Scan, Full
+Rescan or selected-folder scan of the library root is `SCAN_IN_PROGRESS` (409);
+other member refreshes do not block it. A failed refresh is `502` with the
+scan's code: the caller keeps the tree it already shows and marks it unrefreshed.
 
 ## Renaming the member folder
 

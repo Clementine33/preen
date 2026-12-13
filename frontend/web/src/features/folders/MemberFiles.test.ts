@@ -273,6 +273,15 @@ describe('shared member files', () => {
     expect(wrapper.get('[data-testid="tree-stale"]').text()).toContain('未能刷新')
   })
 
+  it('says the library is being scanned when a refresh meets a scan', async () => {
+    const refreshMemberTree = vi
+      .fn()
+      .mockRejectedValue(new ApiError(409, 'SCAN_IN_PROGRESS', 'the library is already being scanned'))
+    const { wrapper } = await mountFiles(`/worksets/lib-1/f/${DIR_ID}`, { refreshMemberTree })
+
+    expect(wrapper.get('[data-testid="refresh-error"]').text()).toContain('媒体库正在扫描，稍后再刷新')
+  })
+
   it('sends a batch delete as a single request over the selection', async () => {
     const result: FileOperationResult = {
       operation: 'soft_delete',

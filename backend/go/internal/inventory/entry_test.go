@@ -167,6 +167,44 @@ func TestScanEmitsEventsAndRecordsTheOutcome(t *testing.T) {
 	}
 }
 
+// TestScanRefusedBySameRootSessionIsNotAFailedScan pins that a scan losing
+// the session race to another scan of its root never ran: it answers
+// SCAN_IN_PROGRESS with an error event, records nothing on the library row and
+// leaves no session of its own.
+func TestScanRefusedBySameRootSessionIsNotAFailedScan(t *testing.T) {
+	dir := t.TempDir()
+	svc, recorded, repo := newEntry(t, &fakeScanStore{})
+	root := filepath.ToSlash(dir)
+	if err := repo.CreateScanSession(&inventory.ScanSession{
+		SessionID: "other", RootPath: root, Kind: "full", Status: "running", StartedAt: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var events []inventory.Event
+	_, err := svc.Scan(
+		context.Background(),
+		inventory.Request{LibraryID: "lib-1", RootPath: dir},
+		func(ev inventory.Event) { events = append(events, ev) },
+	)
+	if scanErr, ok := inventory.AsError(err); !ok || scanErr.Code != "SCAN_IN_PROGRESS" {
+		t.Fatalf("err = %v, want SCAN_IN_PROGRESS", err)
+	}
+	if len(events) == 0 || events[len(events)-1].Type != "error" {
+		t.Errorf("events = %+v, want a terminal error event", events)
+	}
+	if len(*recorded) != 0 {
+		t.Errorf("library records = %v, want none", *recorded)
+	}
+	sessions, err := repo.ListScanSessionsByRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 || sessions[0].SessionID != "other" || sessions[0].Status != "running" {
+		t.Errorf("sessions = %+v, want only the other scan's running row", sessions)
+	}
+}
+
 // TestAdmissionChecksAreNotSharedAcrossScanKinds pins the difference the two
 // scan entries have: a full scan refuses while an execution is running (it
 // rewrites the inventory that execution validates against), while a member

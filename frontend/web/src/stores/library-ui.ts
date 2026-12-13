@@ -1,11 +1,12 @@
 import type { LocationQuery } from 'vue-router'
+import type { GlobalNavId } from '@/components/layout/global-nav'
 import type { Library, LibraryDir } from '@/lib/api/types'
 import { defineStore } from 'pinia'
 
 /**
  * UI-only store: the workbench's active library, the overview's directory
- * selection and the work wall's remembered view. Server-derived data lives in
- * Vue Query; this store never holds libraries, directories, loading, or error
+ * selection, the work wall's remembered view and the entries' last addresses.
+ * Server-derived data lives in Vue Query; this store never holds libraries, directories, loading, or error
  * state. `activeLibraryId` belongs to the workbench: the library last entered
  * this session, null before any (it is never filled from the list). The wall's
  * library lives in its own address and reaches this store only through
@@ -62,6 +63,13 @@ export const useLibraryUiStore = defineStore('library-ui', {
     startLibraryId: null as string | null,
     /** The last `/works` query of this session that named a library; never in localStorage, no action resets it. */
     wallQuery: {} as LocationQuery,
+    /**
+     * Each global entry's last own address this session (`fullPath`, recorded
+     * by `installNavMemory`), with the library it belongs to (null outside a
+     * workbench); never in localStorage. The entry returns to it; 工作集's is
+     * cleared when its library is gone.
+     */
+    navMemory: {} as Partial<Record<GlobalNavId, { path: string, libraryId: string | null }>>,
     selectedDirPaths: [] as string[],
     /**
      * The overview list's scroll offset, kept across a trip into a member's
@@ -100,6 +108,9 @@ export const useLibraryUiStore = defineStore('library-ui', {
       this.selectedDirPaths = []
       this.overviewScroll = 0
     },
+    rememberAddress(entry: GlobalNavId, path: string, libraryId: string | null) {
+      this.navMemory[entry] = { path, libraryId }
+    },
     // Keeps the active ID valid against a freshly fetched library list: it is
     // dropped when its library is gone, and never filled in.
     reconcileLibraries(libraries: Library[]) {
@@ -107,6 +118,9 @@ export const useLibraryUiStore = defineStore('library-ui', {
         this.activeLibraryId = null
         this.selectedDirPaths = []
       }
+      const remembered = this.navMemory.worksets?.libraryId
+      if (remembered && !libraries.some(library => library.id === remembered))
+        delete this.navMemory.worksets
     },
     // Drops selected paths that no longer exist in a successful listing.
     // Listings from another library are ignored, so a late response or a

@@ -3,12 +3,14 @@ import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import App from './App.vue'
 import { redirectToLogin } from './app/auth-navigation'
+import { installNavMemory } from './app/route-params'
 import { router } from './app/router'
 import { useToast } from './composables/use-toast'
 import { ApiClient, apiClientKey, ApiError } from './lib/api/client'
 import { desktopAdapterKey } from './lib/desktop/desktop-adapter'
 import { createDesktopAdapter } from './lib/desktop/host-adapter'
 import { createAppQueryClient } from './queries/query-client'
+import { useLibraryUiStore } from './stores/library-ui'
 // Fonts are bundled, not fetched from a CDN (ADR 0018); the CSS is sliced by
 // unicode-range, so only the slices a page uses are requested.
 import '@fontsource-variable/noto-sans-sc'
@@ -53,8 +55,11 @@ async function bootstrap() {
 
   app.provide(desktopAdapterKey, desktopAdapter)
   app.provide(apiClientKey, apiClient)
+  const pinia = createPinia()
+  app.use(pinia)
+  // Before the router starts, so the first navigation is remembered too.
+  installNavMemory(router, useLibraryUiStore(pinia))
   app
-    .use(createPinia())
     .use(router)
     .use(VueQueryPlugin, {
       queryClient: createAppQueryClient(),

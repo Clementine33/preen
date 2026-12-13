@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { router } from '@/app/router'
-import { globalNavOwner } from './global-nav'
+import { GLOBAL_NAV, globalNavOwner, navTarget } from './global-nav'
 
 describe('global navigation ownership', () => {
   // The mapping is explicit on purpose: asserting it against the real
@@ -46,5 +46,34 @@ describe('global navigation ownership', () => {
     expect(globalNavOwner(undefined)).toBeNull()
     expect(globalNavOwner(Symbol('anonymous'))).toBeNull()
     expect(globalNavOwner('not-a-route')).toBeNull()
+  })
+})
+
+describe('navTarget', () => {
+  const entry = (id: string) => GLOBAL_NAV.find(item => item.id === id)!
+  const remembered = '/worksets/lib-1/conversion/m-1/files?filter=warn'
+
+  it('leads an entry to its page when nothing is remembered', () => {
+    expect(navTarget(entry('worksets'), {}, 'works', undefined)).toBe('/worksets')
+    expect(navTarget(entry('collections'), {}, 'works', undefined)).toBe('/collections')
+  })
+
+  it('leads an entry to its remembered address from outside it', () => {
+    expect(navTarget(entry('worksets'), {}, 'works', remembered)).toBe(remembered)
+    expect(navTarget(entry('worksets'), {}, 'settings', remembered)).toBe(remembered)
+    expect(navTarget(entry('collections'), {}, 'worksets', '/collections/c1')).toBe('/collections/c1')
+  })
+
+  it('leads an entry to its page while already inside it', () => {
+    for (const name of ['worksets', 'conversion-member-files', 'not-found'])
+      expect(navTarget(entry('worksets'), {}, name, remembered), name).toBe('/worksets')
+    expect(navTarget(entry('collections'), {}, 'collection-detail', '/collections/c1')).toBe('/collections')
+  })
+
+  it('still returns 作品库 to the Wall View', () => {
+    expect(navTarget(entry('works'), { library: 'lib-b' }, 'worksets', undefined)).toEqual({
+      name: 'works',
+      query: { library: 'lib-b' },
+    })
   })
 })

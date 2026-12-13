@@ -89,9 +89,20 @@ export function globalNavOwner(routeName: unknown): GlobalNavId | null {
     : null
 }
 
-/** Where an entry leads: 作品库 returns to the session's remembered Wall View, the others to their page. */
-export function navTarget(item: GlobalNavItem, wallQuery: LocationQuery): RouteLocationRaw {
-  return item.id === 'works'
-    ? { name: 'works', query: wallQuery }
-    : item.to
+/**
+ * Where an entry leads: 作品库 returns to the session's remembered Wall View;
+ * another entry to its remembered address from outside it (its page while
+ * already inside, so the click is never a no-op), else to its page.
+ */
+export function navTarget(
+  item: GlobalNavItem,
+  wallQuery: LocationQuery,
+  currentRouteName: unknown,
+  remembered: string | undefined,
+): RouteLocationRaw {
+  if (item.id === 'works')
+    return { name: 'works', query: wallQuery }
+  if (remembered && globalNavOwner(currentRouteName) !== item.id)
+    return remembered
+  return item.to
 }

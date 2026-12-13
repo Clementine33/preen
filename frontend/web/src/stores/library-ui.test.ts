@@ -68,6 +68,26 @@ describe('library-ui store', () => {
     expect(store.selectedDirPaths).toEqual([])
   })
 
+  it('forgets the remembered 工作集 address when its library is gone, keeps it otherwise', () => {
+    const store = useLibraryUiStore()
+    store.rememberAddress('worksets', '/worksets/lib-b/conversion', 'lib-b')
+    store.reconcileLibraries([libA, libB])
+    expect(store.navMemory.worksets).toEqual({ path: '/worksets/lib-b/conversion', libraryId: 'lib-b' })
+    store.reconcileLibraries([libA])
+    expect(store.navMemory.worksets).toBeUndefined()
+  })
+
+  it('keeps the /worksets list and 收藏夹 addresses whatever the library list holds', () => {
+    const store = useLibraryUiStore()
+    store.rememberAddress('worksets', '/worksets', null)
+    store.rememberAddress('collections', '/collections/c1', null)
+    store.reconcileLibraries([])
+    expect(store.navMemory).toEqual({
+      worksets: { path: '/worksets', libraryId: null },
+      collections: { path: '/collections/c1', libraryId: null },
+    })
+  })
+
   it('clears selection when the active library changes', () => {
     const store = useLibraryUiStore()
     store.setActiveLibrary('lib-a')

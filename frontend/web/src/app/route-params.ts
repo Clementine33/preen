@@ -1,4 +1,6 @@
 import type { RouteLocationNormalized, Router } from 'vue-router'
+import type { GlobalNavId } from '@/components/layout/global-nav'
+import { GLOBAL_NAV, globalNavOwner } from '@/components/layout/global-nav'
 
 /**
  * The URL parameters each page supports (ADR 0003).
@@ -158,6 +160,41 @@ export function installAddressHygiene(router: Router): void {
       hash: '',
       replace: true,
     }
+  })
+}
+
+/**
+ * Remembers each entry's last address of its own, for the global entries of
+ * 工作集 and 收藏夹 (作品库 keeps its Wall View in `wallQuery` instead). An
+ * address counts when it was reached from inside the same entry, on the first
+ * load, or by arriving at the entry's list or its memory; a jump in from
+ * another entry — a work's colophon into a folder, a collection into a work —
+ * is not that entry's own place and leaves its memory alone. It records after
+ * the navigation settled, so the hygiene rewrite is what gets stored, and
+ * never `not-found`, which 工作集 owns only for its highlight. Installed from
+ * `main.ts` once Pinia exists: the router is created earlier.
+ */
+export function installNavMemory(
+  router: Router,
+  store: {
+    navMemory: Partial<Record<GlobalNavId, { path: string }>>
+    rememberAddress: (entry: GlobalNavId, path: string, libraryId: string | null) => void
+  },
+): void {
+  router.afterEach((to, from, failure) => {
+    const entry = globalNavOwner(to.name)
+    if (failure || to.name === 'not-found' || (entry !== 'worksets' && entry !== 'collections'))
+      return
+    const own = from.matched.length === 0
+      || globalNavOwner(from.name) === entry
+      || to.fullPath === GLOBAL_NAV.find(item => item.id === entry)?.to
+      || to.fullPath === store.navMemory[entry]?.path
+    if (!own)
+      return
+    const libraryId = to.params.libraryId
+    store.rememberAddress(entry, to.fullPath, typeof libraryId === 'string'
+      ? libraryId
+      : null)
   })
 }
 

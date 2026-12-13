@@ -28,7 +28,7 @@ const currentLabel = computed(() => ENTRIES.find(item => item.id === current.val
 function go(value: unknown): void {
   const item = ENTRIES.find(entry => entry.id === value)
   if (item)
-    void router.push(navTarget(item, libraryUi.wallQuery))
+    void router.push(navTarget(item, libraryUi.wallQuery, route.name, libraryUi.navMemory[item.id]?.path))
 }
 </script>
 

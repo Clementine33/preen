@@ -1,7 +1,7 @@
 import type { Router } from 'vue-router'
 import { describe, expect, it } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { canonicalRj, cleanedQuery, installAddressHygiene, readMemberFilter } from './route-params'
+import { canonicalRj, cleanedQuery, installAddressHygiene, installNavMemory, readMemberFilter } from './route-params'
 
 /**
  * Address hygiene (ADR 0003): a page keeps only the parameters it
@@ -225,5 +225,82 @@ describe('address hygiene guard', () => {
     await router.push('/worksets/libraries/lib-1?folder=albumA')
     expect(router.currentRoute.value.name).toBe('not-found')
     expect(router.currentRoute.value.fullPath).toBe('/worksets/libraries/lib-1')
+  })
+})
+
+describe('nav memory', () => {
+  const page = { template: '<div />' }
+  function memoryRouter() {
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/works', name: 'works', component: page },
+        { path: '/works/:rj', name: 'work-detail', component: page },
+        { path: '/collections', name: 'collections', component: page },
+        { path: '/collections/:id', name: 'collection-detail', component: page },
+        { path: '/worksets', name: 'worksets', component: page },
+        { path: '/worksets/:libraryId', name: 'workbench-overview', component: page },
+        { path: '/worksets/:libraryId/f/:dirId', name: 'overview-files', component: page },
+        { path: '/worksets/:libraryId/conversion', name: 'conversion', component: page },
+        { path: '/settings', name: 'settings', component: page },
+        { path: '/:pathMatch(.*)*', name: 'not-found', component: page },
+      ],
+    })
+    const navMemory: Record<string, { path: string, libraryId: string | null }> = {}
+    installNavMemory(router, {
+      navMemory,
+      rememberAddress: (entry, path, libraryId) => { navMemory[entry] = { path, libraryId } },
+    })
+    return { router, navMemory }
+  }
+
+  it('records 工作集 and 收藏夹 addresses reached from inside, never not-found or the other entries', async () => {
+    const { router, navMemory } = memoryRouter()
+    for (const path of [
+      '/settings',
+      '/worksets',
+      '/worksets/lib-1',
+      '/worksets/lib-1/conversion',
+      '/nowhere',
+      '/collections',
+      '/collections/c1',
+      '/works/RJ01',
+    ])
+      await router.push(path)
+    expect(navMemory).toEqual({
+      worksets: { path: '/worksets/lib-1/conversion', libraryId: 'lib-1' },
+      collections: { path: '/collections/c1', libraryId: null },
+    })
+  })
+
+  it('records the first load wherever it lands', async () => {
+    const { router, navMemory } = memoryRouter()
+    await router.push('/worksets/lib-1/f/d1')
+    expect(navMemory.worksets).toEqual({ path: '/worksets/lib-1/f/d1', libraryId: 'lib-1' })
+  })
+
+  it('ignores a jump in from another entry, but not arriving at the list or the memory', async () => {
+    const { router, navMemory } = memoryRouter()
+    await router.push('/worksets/lib-1/conversion')
+    await router.push('/works/RJ01')
+    await router.push('/worksets/lib-2/f/d9')
+    expect(navMemory.worksets?.path).toBe('/worksets/lib-1/conversion')
+
+    // Walking on inside the workbench is that entry's own use again.
+    await router.push('/worksets/lib-2')
+    expect(navMemory.worksets?.path).toBe('/worksets/lib-2')
+
+    await router.push('/works')
+    await router.push('/worksets')
+    expect(navMemory.worksets?.path).toBe('/worksets')
+
+    await router.push('/collections')
+    await router.push('/collections/c1')
+    await router.push('/works/RJ02')
+    await router.push('/collections/c2')
+    expect(navMemory.collections?.path).toBe('/collections/c1')
+    // The global entry leads back to the memory from outside: that arrival counts.
+    await router.push('/collections/c1')
+    expect(navMemory.collections?.path).toBe('/collections/c1')
   })
 })

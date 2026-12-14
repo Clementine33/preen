@@ -51,6 +51,7 @@ type Event struct {
 
 // Result is the output of one scan.
 type Result struct {
+	IntakeEnrolled          int // Copies newly enrolled by this scan, independent of the ledger balance.
 	ScanID                  string
 	RootPath                string
 	FilesScanned            int
@@ -326,6 +327,7 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 	return Result{
 		ScanID:                  scanID,
 		RootPath:                req.RootPath,
+		IntakeEnrolled:          lastProgress.IntakeEnrolled,
 		FilesScanned:            lastProgress.FilesScanned,
 		DirsWithMultipleNumbers: lastProgress.DirsWithMultipleNumbers,
 		ExampleDirs:             lastProgress.ExampleDirs,

@@ -89,6 +89,7 @@ func mergeStagingEntries(tx *sql.Tx, scanID, libraryID, rootPath string) (invent
 			return inventory.MergeOutcome{}, fmt.Errorf("failed to reconcile work bindings: %w", bindErr)
 		}
 		outcome.DirsWithMultipleNumbers = bindings.multiple
+		outcome.IntakeEnrolled = bindings.enrolled
 		outcome.ExampleDirs = bindings.examples
 		outcome.ExamplesTruncated = bindings.truncated
 	}

@@ -55,20 +55,20 @@ func snapshotIntakeBindings(tx *sql.Tx, libraryID string) (snap bindingSnapshot,
 // copy of a work that is new to the library enrolls, so two of them in one scan
 // both do. created_at is the merge's own time, so comparing it with the switch
 // time as text (both works.TimestampFormat) excludes older rows kept by a rebind.
-func enrollIntakeCopies(tx *sql.Tx, libraryID, enabledAt string, before bindingSnapshot) error {
+func enrollIntakeCopies(tx *sql.Tx, libraryID, enabledAt string, before bindingSnapshot) (int, error) {
 	rows, err := tx.Query(
 		"SELECT id, rel_path, work_id FROM work_copies WHERE library_id = ? AND created_at > ?",
 		libraryID, enabledAt,
 	)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	var enroll []string
 	for rows.Next() {
 		var id, relPath, workID string
 		if err := rows.Scan(&id, &relPath, &workID); err != nil {
 			rows.Close()
-			return err
+			return 0, err
 		}
 		_, boundBefore := before.paths[relPath]
 		_, workBefore := before.works[workID]
@@ -78,19 +78,26 @@ func enrollIntakeCopies(tx *sql.Tx, libraryID, enabledAt string, before bindingS
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
-		return err
+		return 0, err
 	}
 	rows.Close()
 	now := formatWorksTimestamp(time.Now())
+	var inserted int
 	for _, id := range enroll {
-		if _, err := tx.Exec(`
+		result, err := tx.Exec(`
 			INSERT OR IGNORE INTO intake_ledger (copy_id, library_id, state, updated_at)
 			VALUES (?, ?, 'pending', ?)
-		`, id, libraryID, now); err != nil {
-			return err
+		`, id, libraryID, now)
+		if err != nil {
+			return 0, err
 		}
+		n, err := result.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		inserted += int(n)
 	}
-	return nil
+	return inserted, nil
 }
 
 // IntakeLedger reads the library's counts and the attention rows from offset,

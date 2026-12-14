@@ -30,15 +30,24 @@ func newLedgerFixture(t *testing.T) *ledgerFixture {
 }
 
 // scan merges one full scan that leaves exactly these directories behind.
-func (f *ledgerFixture) scan(names ...string) {
+func (f *ledgerFixture) scan(names ...string) int {
 	f.t.Helper()
 	f.scans++
 	session := fmt.Sprintf("scan-%d", f.scans)
 	for _, name := range names {
 		stageDir(f.t, f.repo, session, ledgerRoot, name)
 	}
-	if _, err := f.repo.MergeStaging(session, f.libID, ledgerRoot); err != nil {
+	outcome, err := f.repo.MergeStaging(session, f.libID, ledgerRoot)
+	if err != nil {
 		f.t.Fatalf("merge %v: %v", names, err)
+	}
+	return outcome.IntakeEnrolled
+}
+
+func (f *ledgerFixture) scanExpecting(count int, names ...string) {
+	f.t.Helper()
+	if got := f.scan(names...); got != count {
+		f.t.Fatalf("enrolled %d copies, want %d for %v", got, count, names)
 	}
 }
 
@@ -94,39 +103,39 @@ func (f *ledgerFixture) wantPending(want ...string) {
 
 func TestScanEnrollsNewWorkAfterEnable(t *testing.T) {
 	f := newLedgerFixture(t)
-	f.scan("RJ00000001 old")
+	f.scanExpecting(0, "RJ00000001 old")
 	f.enable()
-	f.scan("RJ00000001 old", "RJ00000002 new")
+	f.scanExpecting(1, "RJ00000001 old", "RJ00000002 new")
 	f.wantPending("RJ00000002 new")
 	// The next scan finds nothing new: the existing row stays, none is added.
-	f.scan("RJ00000001 old", "RJ00000002 new")
+	f.scanExpecting(0, "RJ00000001 old", "RJ00000002 new")
 	f.wantPending("RJ00000002 new")
 }
 
 func TestScanDoesNotEnrollRenamedMovedOrSecondCopies(t *testing.T) {
 	f := newLedgerFixture(t)
-	f.scan("RJ00000001 old")
+	f.scanExpecting(0, "RJ00000001 old")
 	f.enable()
 	// Renamed in place: the old copy goes, a new one is created for the same work.
-	f.scan("RJ00000001 renamed")
+	f.scanExpecting(0, "RJ00000001 renamed")
 	f.wantPending()
 	// A second copy of a work already in the library.
-	f.scan("RJ00000001 renamed", "RJ00000001 second")
+	f.scanExpecting(0, "RJ00000001 renamed", "RJ00000001 second")
 	f.wantPending()
 }
 
 func TestScanEnrollsEveryNewCopyOfAnAbsentWork(t *testing.T) {
 	f := newLedgerFixture(t)
-	f.scan("RJ00000001 old")
+	f.scanExpecting(0, "RJ00000001 old")
 	f.enable()
-	f.scan("RJ00000001 old", "RJ00000002 a", "RJ00000002 b")
+	f.scanExpecting(2, "RJ00000001 old", "RJ00000002 a", "RJ00000002 b")
 	f.wantPending("RJ00000002 a", "RJ00000002 b")
 }
 
 func TestScanEnrollsNothingWhileSwitchesAreOff(t *testing.T) {
 	f := newLedgerFixture(t)
-	f.scan("RJ00000001 old")
-	f.scan("RJ00000001 old", "RJ00000002 new")
+	f.scanExpecting(0, "RJ00000001 old")
+	f.scanExpecting(0, "RJ00000001 old", "RJ00000002 new")
 	f.wantPending()
 
 	// Enabled then disabled again: enrollment stops with the switches.
@@ -136,19 +145,19 @@ func TestScanEnrollsNothingWhileSwitchesAreOff(t *testing.T) {
 		Patch(f.libID, library.PatchRequest{MetadataRefresh: &off, Rename: &off}); err != nil {
 		t.Fatal(err)
 	}
-	f.scan("RJ00000001 old", "RJ00000002 new", "RJ00000003 newer")
+	f.scanExpecting(0, "RJ00000001 old", "RJ00000002 new", "RJ00000003 newer")
 	f.wantPending()
 }
 
 func TestScanEnrollsNothingBeforeTheEnableTime(t *testing.T) {
 	f := newLedgerFixture(t)
-	f.scan("RJ00000001 old")
+	f.scanExpecting(0, "RJ00000001 old")
 	f.enable()
 	future := time.Now().Add(time.Hour).UTC().Format("2006-01-02T15:04:05.000000000Z")
 	if _, err := f.repo.DB().Exec("UPDATE libraries SET intake_enabled_at = ?", future); err != nil {
 		t.Fatal(err)
 	}
-	f.scan("RJ00000001 old", "RJ00000002 new")
+	f.scanExpecting(0, "RJ00000001 old", "RJ00000002 new")
 	f.wantPending()
 }
 
@@ -246,4 +255,40 @@ func TestIntakeLedgerReadPagesAttentionAndIgnores(t *testing.T) {
 	if n, err = f.repo.IgnoreIntakeState(f.libID, library.IntakePending); err != nil || n != 0 {
 		t.Fatalf("repeat ignore = %d, %v", n, err)
 	}
+}
+
+func TestMergeCountsInsertedLedgerRowsOnly(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.enable()
+	f.scanExpecting(1, "RJ00000001")
+	// Same ledger balance, different copy.
+	f.scanExpecting(1, "RJ00000002")
+	f.wantPending("RJ00000002")
+	// A binding at the same path before the merge excludes a rebind.
+	if _, err := f.repo.DB().Exec("UPDATE work_copies SET rel_path = 'RJ00000003'"); err != nil {
+		t.Fatal(err)
+	}
+	f.scanExpecting(0, "RJ00000003")
+	if _, err := f.repo.DB().Exec(`CREATE TRIGGER skip_insert BEFORE INSERT ON intake_ledger
+        BEGIN SELECT RAISE(IGNORE); END`); err != nil {
+		t.Fatal(err)
+	}
+	f.scanExpecting(0, "RJ00000004")
+	f.wantPending()
+}
+
+func TestFailedMergeDoesNotReportEnrollment(t *testing.T) {
+	f := newLedgerFixture(t)
+	f.enable()
+	if _, err := f.repo.DB().Exec(`CREATE TRIGGER fail_second BEFORE INSERT ON intake_ledger
+        WHEN EXISTS (SELECT 1 FROM intake_ledger) BEGIN SELECT RAISE(ABORT, 'failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	stageDir(t, f.repo, "failed", ledgerRoot, "RJ00000001")
+	stageDir(t, f.repo, "failed", ledgerRoot, "RJ00000002")
+	outcome, err := f.repo.MergeStaging("failed", f.libID, ledgerRoot)
+	if err == nil || outcome.IntakeEnrolled != 0 {
+		t.Fatalf("failed merge = %+v, %v", outcome, err)
+	}
+	f.wantPending()
 }

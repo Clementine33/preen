@@ -68,6 +68,7 @@ const exampleDirLimit = 20
 // bindingOutcome is what one reconciliation classified, in the scanner's own
 // vocabulary.
 type bindingOutcome struct {
+	enrolled  int
 	multiple  int
 	examples  []string
 	truncated bool
@@ -158,27 +159,29 @@ func syncWorkCopies(tx *sql.Tx, libraryID, rootPath string) (bindingOutcome, err
 		}
 	}
 
-	return outcome, reconcileBindings(tx, libraryID, bound)
+	enrolled, bindErr := reconcileBindings(tx, libraryID, bound)
+	outcome.enrolled = enrolled
+	return outcome, bindErr
 }
 
 // reconcileBindings rewrites the library's bindings to bound and enrolls the new
 // copies. Enrollment judges them against the bindings as they were before the
 // merge, so the snapshot precedes unbindMissing (ADR 0021).
-func reconcileBindings(tx *sql.Tx, libraryID string, bound map[string]works.WorkCode) error {
+func reconcileBindings(tx *sql.Tx, libraryID string, bound map[string]works.WorkCode) (int, error) {
 	snapshot, enabledAt, intakeOn, err := snapshotIntakeBindings(tx, libraryID)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	if err := unbindMissing(tx, libraryID, bound); err != nil {
-		return err
+		return 0, err
 	}
 	if err := bindDirectories(tx, libraryID, bound); err != nil {
-		return err
+		return 0, err
 	}
 	if intakeOn {
 		return enrollIntakeCopies(tx, libraryID, enabledAt, snapshot)
 	}
-	return nil
+	return 0, nil
 }
 
 // addExample records one unclear directory name, up to the report's cap.

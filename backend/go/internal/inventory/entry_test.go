@@ -439,3 +439,51 @@ func TestCanceledScanSkipsRootStat(t *testing.T) {
 		t.Fatalf("expected cancellation before missing root validation: %v %v", err, *recorded)
 	}
 }
+
+type failCompletion struct {
+	*fakeStagingStore
+}
+
+func (f failCompletion) UpdateScanSessionStatus(id, status, code, message string) error {
+	if status == "completed" {
+		return errors.New("completion failed")
+	}
+	return f.fakeStagingStore.UpdateScanSessionStatus(id, status, code, message)
+}
+
+func TestScanReportsEnrollmentOnlyAfterCompletion(t *testing.T) {
+	root := t.TempDir()
+	store := &fakeStagingStore{MergeOutcome: inventory.MergeOutcome{IntakeEnrolled: 2}}
+	entry := func(staging inventory.StagingStore) inventory.Service {
+		pipeline := inventory.NewPipeline(
+			staging, filesystem.WalkRootEntriesParallel, filesystem.WalkFolderEntries, nil,
+		)
+		return inventory.NewService(pipeline, &fakeScanStore{}, nil, nil)
+	}
+	req := inventory.Request{LibraryID: "lib", RootPath: root}
+	for _, full := range []bool{false, true} {
+		req.Full = full
+		res, err := entry(store).Scan(t.Context(), req, nil)
+		if err != nil || res.IntakeEnrolled != 2 {
+			t.Fatalf("full=%v: %+v, %v", full, res, err)
+		}
+	}
+	res, err := entry(failCompletion{store}).Scan(t.Context(), req, nil)
+	if err == nil || res.IntakeEnrolled != 0 || store.MergeCalls != 3 {
+		t.Fatalf("failed completion: %+v, %v, merges=%d", res, err, store.MergeCalls)
+	}
+}
+
+func TestSelectedScanDoesNotEnroll(t *testing.T) {
+	svc, _, _ := newEntry(t, &fakeScanStore{})
+	root := t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, "RJ00000001"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	result, err := svc.Scan(t.Context(), inventory.Request{
+		LibraryID: "lib", RootPath: root, Automatic: true, SelectedRoots: []string{"RJ00000001"},
+	}, nil)
+	if err != nil || result.IntakeEnrolled != 0 {
+		t.Fatalf("selected scan: %+v, %v", result, err)
+	}
+}

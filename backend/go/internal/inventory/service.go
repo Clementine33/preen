@@ -26,8 +26,9 @@ const (
 // Progress reports scan progress. The final report of a full scan also carries
 // the binding classifications, which are known only once the merge has run.
 type Progress struct {
-	FilesScanned int
-	DirsScanned  int
+	IntakeEnrolled int // Only in the final report after a whole-library merge.
+	FilesScanned   int
+	DirsScanned    int
 
 	// DirsWithMultipleNumbers counts the directories outside any work whose
 	// names yielded more than one work number. A name with none is no work
@@ -190,6 +191,7 @@ func (t *progressTracker) emit() {
 // bind. The classification is the scan's answer for a directory whose name
 // carries more than one work number - the scan does not guess, so it reports.
 type MergeOutcome struct {
+	IntakeEnrolled          int // New Intake Ledger rows inserted by this merge.
 	Merged                  int
 	DirsWithMultipleNumbers int
 	ExampleDirs             []string
@@ -489,6 +491,7 @@ func (s *Pipeline) ScanRootCtx(ctx context.Context, rootPath string, opts ...Sca
 		// per-entry progress above.
 		if o.progress != nil {
 			o.progress(Progress{
+				IntakeEnrolled:          outcome.IntakeEnrolled,
 				FilesScanned:            scanned.FilesScanned,
 				DirsScanned:             scanned.DirsScanned,
 				DirsWithMultipleNumbers: outcome.DirsWithMultipleNumbers,

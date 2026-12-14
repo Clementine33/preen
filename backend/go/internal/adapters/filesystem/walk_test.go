@@ -192,19 +192,11 @@ func TestWalkRootParallel_EmitErrorCancels(t *testing.T) {
 	}
 }
 
-// TestWalkRootParallel_ContextCanceledReturnsError verifies cancellation is propagated.
-// TestWalkRootParallel_ContextCanceledReturnsError verifies cancellation is propagated.
 func TestWalkRootParallel_ContextCanceledReturnsError(t *testing.T) {
-	tmp := t.TempDir()
-	mustWriteFile(t, filepath.Join(tmp, "file.txt"), []byte("dummy"))
-
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-
-	err := filesystem.WalkRootEntriesParallel(ctx, tmp, tmp, 4, func(inventory.DirEntry) error { return nil })
-	if err == nil {
-		t.Fatal("expected context cancellation error, got nil")
-	}
+	missing := filepath.Join(t.TempDir(), "missing")
+	err := filesystem.WalkRootEntriesParallel(ctx, missing, missing, 4, nil)
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}

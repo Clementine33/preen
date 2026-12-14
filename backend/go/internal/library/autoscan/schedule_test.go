@@ -3,6 +3,7 @@ package autoscan_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -22,18 +23,12 @@ type ports struct {
 	onRelease, onScan, onAdmit             func()
 	dirty                                  []string
 	admits, releases, scans, notifications int
-	getErr, admitErr, scanErr              error
+	admitErr, scanErr                      error
 	block                                  bool
 	records, notifiedAtRecord              int
 }
 
 func (p *ports) List() ([]*library.Library, error) { return []*library.Library{p.lib}, nil }
-func (p *ports) Get(string) (*library.Library, error) {
-	if p.lib == nil {
-		return nil, library.ErrLibraryNotFound
-	}
-	return p.lib, p.getErr
-}
 func (p *ports) RecordScanState(id, status, message string, at time.Time) error {
 	if id != p.lib.ID || at.IsZero() {
 		panic("invalid scan state")
@@ -121,7 +116,7 @@ func TestCatchUp(t *testing.T) {
 					t.Fatalf("local: %+v", p)
 				}
 				p.lib.Remote = true
-				s.Reload("a")
+				s.Reload("a", p.lib)
 				_, done := s.Manual("a")
 				done(nil)
 				for i := 1; i <= 2; i++ {
@@ -192,7 +187,7 @@ func TestReloadAndShutdown(t *testing.T) {
 			}
 			lib.AutoScan = true
 			p.lib = lib
-			s.Reload("a")
+			s.Reload("a", p.lib)
 			_, manual := s.Manual("a")
 			s.Wake("a")
 			synctest.Wait()
@@ -210,7 +205,7 @@ func TestReloadAndShutdown(t *testing.T) {
 				cancel()
 				<-s.Done()
 			}
-			s.Reload("a")
+			s.Reload("a", p.lib)
 			synctest.Wait()
 			manual(nil)
 			if s.Pending("a") || p.releases != i+1 || p.notifications != i+1 {
@@ -275,18 +270,38 @@ func TestHourlyLocalSSD(t *testing.T) {
 	})
 }
 
-func TestReloadReadFailure(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		p, l, s, cancel := watching(t, library.StorageSSD)
-		defer cancel()
-		l.emit("A")
-		p.getErr = errors.New("temporary read error")
-		s.Reload("a")
-		advance(s, time.Hour)
-		if l.stops != 0 || p.scans != 2 {
-			t.Fatalf("reload lost window or timer: %+v", p)
-		}
-	})
+func TestReloadStopsLocalSSDWork(t *testing.T) {
+	for _, change := range []string{"disable", "delete", "remote", "hdd"} {
+		t.Run(change, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p, l, s, cancel := watching(t, library.StorageSSD)
+				defer cancel()
+				l.emit("A")
+				switch change {
+				case "disable":
+					p.lib.AutoScan = false
+				case "delete":
+					p.lib = nil
+				case "remote":
+					p.lib.Remote = true
+				case "hdd":
+					p.lib.StorageClass = library.StorageHDD
+				}
+				s.Reload("a", p.lib)
+				l.emit("stale")
+				advance(s, 2*time.Hour)
+				if p.admits != 0 || p.scans != 0 || l.starts != 1 || l.stops != 1 {
+					t.Fatalf("unexpected work: %+v, listener %+v", p, l)
+				}
+				if change == "remote" || change == "hdd" {
+					dirty, _ := s.Manual("a")
+					if !s.Pending("a") || !slices.Equal(dirty, []string{"A"}) {
+						t.Fatal(dirty)
+					}
+				}
+			})
+		})
+	}
 }
 
 func TestNoTimerForRemoteOrHDD(t *testing.T) {
@@ -316,9 +331,9 @@ func TestHourlyReloadLateTickAndShutdown(t *testing.T) {
 		defer cancel()
 		advance(s, 2*time.Hour)
 		lib.StorageClass = library.StorageSSD
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		advance(s, 30*time.Minute)
-		s.Reload("a") // unchanged combination keeps the hour
+		s.Reload("a", p.lib) // unchanged combination keeps the hour
 		advance(s, 29*time.Minute)
 		if p.admits != 0 {
 			t.Fatalf("hdd to ssd early: %+v", p)
@@ -343,22 +358,22 @@ func TestHourlyReloadLateTickAndShutdown(t *testing.T) {
 		}
 
 		lib.Remote = true
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		advance(s, 5*time.Hour)
 		if p.admits != 2 {
 			t.Fatalf("ssd to remote: %+v", p)
 		}
 		lib.Remote, p.block = false, true
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		advance(s, time.Hour)
 		lib.StorageClass = library.StorageHDD
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		advance(s, 5*time.Hour)
 		if p.admits != 3 || p.releases != 2 {
 			t.Fatalf("switch during scan: %+v", p)
 		}
 		lib.StorageClass = library.StorageSSD
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		cancel()
 		<-s.Done()
 		advance(s, 5*time.Hour)

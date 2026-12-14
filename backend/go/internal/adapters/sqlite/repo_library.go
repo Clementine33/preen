@@ -56,10 +56,19 @@ func (r *Repository) CreateLibrary(name, rootPath string) (*library.Library, err
 	if err := checkLibraryRootOverlap(tx, rootPath, id); err != nil {
 		return nil, err
 	}
+	return commitLibrary(tx, id)
+}
+
+// Read before commit so a failed read cannot leave an unpublished edit.
+func commitLibrary(tx *sql.Tx, id string) (*library.Library, error) {
+	lib, err := readLibrary(tx.QueryRow(selectLibrary+" WHERE id = ?", id))
+	if err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
-	return r.GetLibrary(id)
+	return lib, nil
 }
 
 // ListLibraries returns all libraries ordered by created_at (newest first).
@@ -94,7 +103,10 @@ const selectLibrary = `SELECT id, name, root_path, created_at, updated_at, last_
 
 // GetLibrary retrieves a library by id.
 func (r *Repository) GetLibrary(id string) (*library.Library, error) {
-	row := r.db.QueryRow(selectLibrary+" WHERE id = ?", id)
+	return readLibrary(r.db.QueryRow(selectLibrary+" WHERE id = ?", id))
+}
+
+func readLibrary(row *sql.Row) (*library.Library, error) {
 	lib, err := scanLibrary(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -141,10 +153,7 @@ func (r *Repository) UpdateLibrary(id string, edit func(*library.Library) error)
 	); err != nil {
 		return nil, err
 	}
-	if err = tx.Commit(); err != nil {
-		return nil, err
-	}
-	return r.GetLibrary(id)
+	return commitLibrary(tx, id)
 }
 
 // DeleteLibrary removes a library and retires its current record atomically.

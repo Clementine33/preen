@@ -145,8 +145,11 @@ and waits for the next hourly tick without queuing a retry. A tick that arrives
 clearly late (such as after system suspend) only schedules the next. An hourly
 scan includes all known changed directories and closes their debounce window,
 even if the window is still open or expires at the same time.
-Switching `storage_class` or `remote` starts or cancels the hourly timer at once without affecting a scan already
-running. Remote and `hdd` libraries have no periodic scans.
+Switching `storage_class` or `remote` updates the hourly timer immediately.
+Remote and `hdd` libraries have no periodic scans. Switching a local SSD to
+HDD stops the listener and closes the change window while allowing a running
+scan to finish. Marking a library remote also cancels automatic attempts in
+progress. Both transitions retain dirty directories and set `catch_up_pending`.
 
 ### Local change signals
 

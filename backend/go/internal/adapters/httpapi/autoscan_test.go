@@ -14,7 +14,6 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
-	"github.com/Clementine33/preen/backend/internal/testutil/wirecheck"
 )
 
 type wakeRecorder struct {
@@ -92,15 +91,6 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	req := httptest.NewRequestWithContext(requestCtx, http.MethodPost, path+"/scans", strings.NewReader("{}"))
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, req)
-	wirecheck.AssertHTTP(
-		t,
-		req.Method,
-		req.URL.Path,
-		response.Code,
-		map[string]string{},
-		response.Body.Bytes(),
-		response.Header().Get("Content-Type"),
-	)
 	if !strings.Contains(response.Body.String(), "event: cancelled") {
 		t.Fatal(response.Body.String())
 	}

@@ -97,27 +97,35 @@ func (s *Scheduler) listen(id string, st *state, since time.Time) {
 			s.notify()
 		}
 	}
+	events := WatchEvents{Since: since, SyncDirs: syncDirs, Ready: ready, Emit: emit, Gap: gap}
 	s.workers.Go(func() {
 		defer cancel()
-		err := s.watch(ctx, st.root, WatchEvents{Since: since, SyncDirs: syncDirs, Ready: ready, Emit: emit, Gap: gap})
-		s.mu.Lock()
-		if ctx.Err() != nil || st.watchCtx != ctx {
-			s.mu.Unlock()
-			return
-		}
-		st.stopWatch()
-		st.lost()
-		reason := "watch_unavailable"
-		switch {
-		case errors.Is(err, ErrOverflow):
-			reason = "watch_overflow"
-		case errors.Is(err, ErrLimit):
-			s.limited[id] = true
-			reason = "watch_limit"
-		}
-		st.reason = reason
-		s.mu.Unlock()
-		slog.Warn("library watch stopped", "library_id", id, "watch_error", reason, "err", err)
-		s.notify()
+		s.runWatch(ctx, id, st, events)
 	})
+}
+
+func (s *Scheduler) runWatch(ctx context.Context, id string, st *state, events WatchEvents) {
+	if ctx.Err() != nil {
+		return
+	}
+	err := s.watch(ctx, st.root, events)
+	s.mu.Lock()
+	if ctx.Err() != nil || st.watchCtx != ctx {
+		s.mu.Unlock()
+		return
+	}
+	st.stopWatch()
+	st.lost()
+	reason := "watch_unavailable"
+	switch {
+	case errors.Is(err, ErrOverflow):
+		reason = "watch_overflow"
+	case errors.Is(err, ErrLimit):
+		s.limited[id] = true
+		reason = "watch_limit"
+	}
+	st.reason = reason
+	s.mu.Unlock()
+	slog.Warn("library watch stopped", "library_id", id, "watch_error", reason, "err", err)
+	s.notify()
 }

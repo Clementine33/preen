@@ -41,6 +41,9 @@ func WalkRootEntriesParallel(
 	}
 	group.Go(func() error {
 		defer close(jobs)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		info, err := os.Stat(rootPath)
 		if err != nil {
 			return err

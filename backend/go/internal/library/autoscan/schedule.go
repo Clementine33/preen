@@ -8,7 +8,6 @@ package autoscan
 
 import (
 	"context"
-	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -20,7 +19,6 @@ import (
 
 type Libraries interface {
 	List() ([]*library.Library, error)
-	Get(string) (*library.Library, error)
 	RecordScanState(id, status, message string, at time.Time) error
 }
 
@@ -75,7 +73,6 @@ type Scheduler struct {
 	scope   Scope
 	limited map[string]bool
 	notify  func()
-	reload  sync.Mutex
 	mu      sync.Mutex
 	enabled map[string]*state
 	workers sync.WaitGroup
@@ -126,18 +123,8 @@ func Start(
 
 func (s *Scheduler) Done() <-chan struct{} { return s.done }
 
-// Reload serializes post-commit reads so overlapping edits cannot install a stale row.
-func (s *Scheduler) Reload(id string) {
-	s.reload.Lock()
-	defer s.reload.Unlock()
-	if s.ctx.Err() != nil {
-		return
-	}
-	lib, err := s.libs.Get(id)
-	if err != nil && !errors.Is(err, library.ErrLibraryNotFound) {
-		slog.Error("automatic scan configuration reload failed", "library_id", id, "err", err)
-		return
-	}
+// Reload applies a committed library configuration. A nil row means deletion.
+func (s *Scheduler) Reload(id string, lib *library.Library) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.ctx.Err() != nil {
@@ -145,7 +132,7 @@ func (s *Scheduler) Reload(id string) {
 	}
 	old := s.enabled[id]
 	switch {
-	case err != nil || !lib.AutoScan:
+	case lib == nil || !lib.AutoScan:
 		if old != nil {
 			if old.cancel != nil {
 				old.cancel()
@@ -154,13 +141,16 @@ func (s *Scheduler) Reload(id string) {
 			old.stopWatch()
 		}
 		delete(s.enabled, id)
-		if errors.Is(err, library.ErrLibraryNotFound) {
+		if lib == nil {
 			delete(s.limited, id)
 		}
 	case old == nil:
 		s.enable(lib)
 	default:
-		if old.remote != lib.Remote {
+		if old.remote != lib.Remote || old.timer != nil && !hourly(lib) {
+			if lib.Remote && old.cancel != nil {
+				old.cancel()
+			}
 			old.stopWatch()
 			old.remote = lib.Remote
 			old.lost()
@@ -258,10 +248,11 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 	w := st.window
 	s.workers.Go(func() {
 		defer cancel()
-		if ctx.Err() != nil {
-			return
+		var release func()
+		err := ctx.Err()
+		if err == nil {
+			release, err = s.scanner.AdmitLibraryScan(st.root)
 		}
-		release, err := s.scanner.AdmitLibraryScan(st.root)
 		s.mu.Lock()
 		current := s.enabled[id] == st && ctx.Err() == nil && st.eligible(why)
 		if why == change && (st.window != w || w.expired(wallNow())) {
@@ -270,18 +261,18 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 		ran := current && err == nil
 		if ran {
 			narrow := why == change && !st.pending()
-			batch := st.take()
+			b := st.take()
 			s.mu.Unlock()
-			batch.whole, err = s.scan(ctx, id, st.root, batch.paths, narrow)
+			b.whole, err = s.scan(ctx, id, st, b, narrow)
 			s.mu.Lock()
 			if s.enabled[id] == st {
-				s.finish(id, st, batch, err)
+				s.finish(id, st, b, err)
 			}
 		} else if current && err != nil && !busy(err) {
 			st.lost()
 		}
 		s.mu.Unlock()
-		if !ran && err != nil && !busy(err) {
+		if !ran && ctx.Err() == nil && err != nil && !busy(err) {
 			slog.Error("automatic scan admission failed", "library_id", id, "err", err)
 		}
 		if release != nil {
@@ -302,13 +293,22 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 }
 
 // scan narrows a change batch to its Work Roots when allowed, else scans the whole library.
-func (s *Scheduler) scan(ctx context.Context, id, root string, dirty []string, narrow bool) (bool, error) {
+func (s *Scheduler) scan(ctx context.Context, id string, st *state, b batch, narrow bool) (bool, error) {
+	check := func() error {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.enabled[id] != st || st.loss != b.loss || narrow && st.remote {
+			return context.Canceled
+		}
+		return ctx.Err()
+	}
+	root, dirty := st.root, b.paths
 	req := inventory.Request{LibraryID: id, RootPath: root, Automatic: true, DirtyDirectories: dirty}
 	if narrow {
 		var err error
-		if req.SelectedRoots, err = s.scope.selected(ctx, root, dirty); err != nil {
-			if ctx.Err() != nil {
-				return false, ctx.Err()
+		if req.SelectedRoots, err = s.scope.selected(check, root, dirty); err != nil {
+			if stopped := check(); stopped != nil {
+				return false, stopped
 			}
 			failure := inventory.ScanFailure(err)
 			if recordErr := s.libs.RecordScanState(id, "failed", failure.Message, time.Now()); recordErr != nil {
@@ -318,7 +318,7 @@ func (s *Scheduler) scan(ctx context.Context, id, root string, dirty []string, n
 			return false, failure
 		}
 	}
-	if err := ctx.Err(); err != nil {
+	if err := check(); err != nil {
 		return false, err
 	}
 	_, err := s.scanner.Scan(ctx, req, nil)

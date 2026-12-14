@@ -38,6 +38,9 @@ type linuxWatch struct {
 // Watch registers inventory directories beneath a pinned library root.
 func Watch(list func(context.Context, string) ([]string, error)) autoscan.Watch {
 	return func(ctx context.Context, root string, events autoscan.WatchEvents) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		base, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return err

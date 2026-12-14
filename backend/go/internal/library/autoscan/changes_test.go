@@ -83,7 +83,7 @@ func TestBusyChanges(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p, l, s, cancel := watching(t, library.StorageHDD)
 		defer cancel()
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		advance(s, time.Hour)
 		if l.starts != 0 {
 			t.Fatal("cold registration")
@@ -106,10 +106,17 @@ func TestBusyChanges(t *testing.T) {
 		if p.admits != 3 {
 			t.Fatal("own release retried")
 		}
-		p.scanErr = nil
+		p.onScan = func() { l.emit("new") }
 		s.Idle()
 		synctest.Wait()
-		if p.scans != 3 || !slices.Equal(p.dirty, []string{"a"}) {
+		p.onScan, p.scanErr = nil, nil
+		advance(s, 59*time.Second)
+		if p.scans != 3 {
+			t.Fatal("retried before quiet deadline")
+		}
+		advance(s, time.Second)
+		slices.Sort(p.dirty)
+		if p.scans != 4 || !slices.Equal(p.dirty, []string{"a", "new"}) {
 			t.Fatal("lost busy batch")
 		}
 		p.admitErr = &admission.BusyError{}
@@ -118,7 +125,7 @@ func TestBusyChanges(t *testing.T) {
 		p.admitErr = nil
 		s.Idle()
 		synctest.Wait()
-		if !s.Pending("a") || p.admits != 5 {
+		if !s.Pending("a") || p.admits != 6 {
 			t.Fatalf("expired: %+v", p)
 		}
 		s.Wake("a")
@@ -166,9 +173,9 @@ func TestWatchLossAndShutdown(t *testing.T) {
 		l.fail <- autoscan.ErrLimit
 		synctest.Wait()
 		p.lib.AutoScan = false
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		p.lib.AutoScan = true
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		s.Wake("a")
 		synctest.Wait()
 		if pending, reason := s.Status("a"); pending || reason != "watch_limit" || l.starts != 2 {
@@ -271,7 +278,7 @@ func TestHourlyChangeAndRemoteSwitch(t *testing.T) {
 		}
 		l.emit("next")
 		p.lib.Remote = true
-		s.Reload("a")
+		s.Reload("a", p.lib)
 		advance(s, 2*time.Hour)
 		if p.admits != 1 || !s.Pending("a") || l.stops != 1 {
 			t.Fatal(p.admits, l.stops)
@@ -377,7 +384,7 @@ func TestRemoteSwitchDuringBusyBatch(t *testing.T) {
 		finish(nil)
 		p.onScan = func() {
 			p.lib.Remote = true
-			s.Reload("a")
+			s.Reload("a", p.lib)
 		}
 		p.scanErr = inventory.NewError(inventory.ErrKindConflict, "SCAN_IN_PROGRESS", "busy", nil)
 		l.emit("A")
@@ -441,4 +448,13 @@ func TestHourlyMergesChanges(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestCanceledListenerSkipsWatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	autoscan.RunWatch(ctx, func(context.Context, string, autoscan.WatchEvents) error {
+		t.Error("started canceled watch")
+		return nil
+	})
 }

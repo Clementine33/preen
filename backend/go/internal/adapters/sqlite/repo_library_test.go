@@ -94,6 +94,27 @@ func TestCreateAndGetLibrary(t *testing.T) {
 // TestLibrarySettingsEditOnlyTheirOwnField covers the remote and auto-scan
 // settings: a new library takes the defaults, an explicit false applies, and an
 // edit of one field leaves another field's earlier edit in place.
+func TestLibraryEditRollsBackUnreadableRow(t *testing.T) {
+	repo := newTestRepository(t)
+	lib, err := repo.CreateLibrary("Music", "/music")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A NULL timestamp cannot be scanned into the library row.
+	if _, err = repo.DB().Exec(`CREATE TRIGGER break_row AFTER UPDATE OF auto_scan ON libraries
+ BEGIN UPDATE libraries SET created_at = NULL WHERE id = NEW.id; END`); err != nil {
+		t.Fatal(err)
+	}
+	disable := func(l *library.Library) error { l.AutoScan = false; return nil }
+	if _, err = repo.UpdateLibrary(lib.ID, disable); err == nil {
+		t.Fatal("expected unreadable row")
+	}
+	got, err := repo.GetLibrary(lib.ID)
+	if err != nil || !got.AutoScan {
+		t.Fatalf("edit escaped rollback: %+v, %v", got, err)
+	}
+}
+
 func TestLibrarySettingsEditOnlyTheirOwnField(t *testing.T) {
 	repo := newTestRepository(t)
 	lib, err := repo.CreateLibrary("Music", "/music")

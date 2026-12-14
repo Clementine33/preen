@@ -138,33 +138,55 @@ func TestChangeBatchScope(t *testing.T) {
 	})
 }
 
-func TestDisableDuringWorkRootQuery(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		l := &listener{}
-		p := &ports{
-			lib:   &library.Library{ID: "a", RootPath: "/music", AutoScan: true, StorageClass: library.StorageSSD},
-			watch: l.watch,
-		}
-		started, release := make(chan struct{}), make(chan struct{})
-		p.scope.WorkRoots = func(string) ([]string, error) {
-			close(started)
-			<-release
-			return []string{"A"}, nil
-		}
-		p.scope.Resolve = func(string, string) (string, error) { t.Error("resolved after disable"); return "", nil }
-		s, cancel := start(t, p)
-		defer cancel()
-		_, finish := s.Manual("a")
-		finish(nil)
-		synctest.Wait()
-		l.emit("A")
-		<-started
-		p.lib.AutoScan = false
-		s.Reload("a")
-		close(release)
-		synctest.Wait()
-		if p.scans != 0 || p.records != 0 || p.releases != 1 {
-			t.Fatalf("disabled during query: %+v", p)
-		}
-	})
+func TestConfigurationChangeDuringWorkRootQuery(t *testing.T) {
+	for _, change := range []string{"disable", "remote", "gap"} {
+		t.Run(change, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &listener{}
+				p := &ports{
+					lib: &library.Library{
+						ID: "a", RootPath: "/music", AutoScan: true, StorageClass: library.StorageSSD,
+					},
+					watch: l.watch,
+				}
+				started, release := make(chan struct{}), make(chan struct{})
+				p.scope.WorkRoots = func(string) ([]string, error) {
+					close(started)
+					<-release
+					return []string{"A"}, nil
+				}
+				p.scope.Resolve = func(string, string) (string, error) {
+					t.Error("resolved stale batch")
+					return "", nil
+				}
+				s, cancel := start(t, p)
+				defer cancel()
+				_, finish := s.Manual("a")
+				finish(nil)
+				synctest.Wait()
+				l.emit("A")
+				<-started
+				switch change {
+				case "disable":
+					p.lib.AutoScan = false
+				case "remote":
+					p.lib.Remote = true
+				case "gap":
+					l.events.Gap()
+				}
+				s.Reload("a", p.lib)
+				close(release)
+				synctest.Wait()
+				if p.scans != 0 || p.records != 0 || p.releases != 1 {
+					t.Fatalf("stale attempt: %+v", p)
+				}
+				if change != "disable" {
+					dirty, _ := s.Manual("a")
+					if !s.Pending("a") || !slices.Equal(dirty, []string{"A"}) {
+						t.Fatal(dirty)
+					}
+				}
+			})
+		})
+	}
 }

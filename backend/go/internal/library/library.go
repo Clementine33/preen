@@ -13,6 +13,7 @@
 package library
 
 import (
+	"sync"
 	"time"
 
 	"github.com/Clementine33/preen/backend/internal/admission"
@@ -36,8 +37,9 @@ type Library struct {
 
 // Service applies the library use cases.
 type Service struct {
-	// OnChange reloads committed configuration after creation, edits or deletion.
-	OnChange      func(string)
+	// OnChange receives the committed row, or nil after deletion.
+	OnChange      func(string, *Library)
+	writes        sync.Mutex // Publish configuration changes in commit order.
 	store         Store
 	gate          *admission.Gate
 	inventory     InventoryReader

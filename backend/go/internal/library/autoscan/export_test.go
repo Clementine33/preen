@@ -15,7 +15,7 @@ var WallNow = &wallNow
 
 // Selected exposes the change-batch mapping to table tests.
 func (sc Scope) Selected(root string, dirs []string) ([]string, error) {
-	return sc.selected(context.Background(), root, dirs)
+	return sc.selected(context.Background().Err, root, dirs)
 }
 
 // DelayCallback lets both deadlines pass before the second callback runs.
@@ -28,4 +28,9 @@ func (s *Scheduler) DelayCallback(id string, hourly bool, delay time.Duration) {
 	} else {
 		st.window.timer.Reset(delay)
 	}
+}
+
+func RunWatch(ctx context.Context, watch Watch) {
+	s := Scheduler{watch: watch}
+	s.runWatch(ctx, "a", &state{root: "/music"}, WatchEvents{})
 }

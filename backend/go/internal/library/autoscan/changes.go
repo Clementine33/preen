@@ -195,6 +195,7 @@ func (s *Scheduler) finish(id string, st *state, b batch, err error) {
 	}
 	if b.window != nil && b.loss == st.loss {
 		if w := st.window; w != nil {
+			b.window.blocked = false
 			b.window.due = w.due
 			if b.window.due.After(b.window.end) {
 				b.window.due = b.window.end

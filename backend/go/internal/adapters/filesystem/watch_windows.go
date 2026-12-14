@@ -26,6 +26,9 @@ func Watch(_ func(context.Context, string) ([]string, error)) autoscan.Watch {
 		if err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		handle, err := windows.CreateFile(path, windows.FILE_LIST_DIRECTORY,
 			windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil,
 			windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OVERLAPPED, 0)

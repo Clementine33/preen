@@ -106,3 +106,39 @@ func TestAutomaticSettlesFailedPreparationBeforeRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestAutomaticDispatchAfterRelease(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		enrolled int
+		err      error
+		dispatch bool
+	}{
+		{"no additions", 0, nil, false},
+		{"new copies", 2, nil, true},
+		{"failed", 1, errors.New("failed"), false},
+		{"canceled", 1, context.Canceled, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &scanner{enrolled: tc.enrolled, scanErr: tc.err}
+			service := scan.New(s, s.dispatch)
+			target := scan.Target{LibraryID: "lib", RootPath: "/music"}
+			admitted, err := service.Automatic(t.Context(), target, func() (scan.Batch, error) {
+				s.calls = append(s.calls, "take")
+				return scan.Batch{Finish: func(scanErr error) {
+					if !errors.Is(scanErr, tc.err) {
+						t.Fatalf("finish: %v", scanErr)
+					}
+					s.calls = append(s.calls, "finish")
+				}}, nil
+			})
+			want := []string{"admit /music", "take", "scan", "finish", "release"}
+			if tc.dispatch {
+				want = append(want, "dispatch lib")
+			}
+			if !admitted || !errors.Is(err, tc.err) || !slices.Equal(s.calls, want) {
+				t.Fatalf("admitted %t, calls %v, err %v", admitted, s.calls, err)
+			}
+		})
+	}
+}

@@ -54,8 +54,8 @@ running session is `RECORD_BUSY` (409).
 
 More attention copies than the Workset member limit is `TOO_MANY_CANDIDATES`
 (400) and nothing is replaced; a ledger without attention copies is
-`NO_ATTENTION_COPIES` (409). Ledger rows are not changed: the next scan settles
-the copies the user fixed.
+`NO_ATTENTION_COPIES` (409). This operation leaves ledger rows unchanged.
+The next Intake run re-evaluates the copies the user fixed.
 
 ## Ignoring
 
@@ -86,20 +86,21 @@ against the library's bindings as they were before the merge:
   enrolled, while two new copies of a work absent before the scan are both
   enrolled.
 
-A failed or cancelled scan merges nothing and enrolls nothing. A row is deleted
-with its copy: unbinding it in a later scan or deleting the library removes it. A rename Preen performs keeps the copy id,
-so its row survives.
+A rolled-back merge enrolls nothing. Rows committed before a later scan failure
+remain in the ledger. Unbinding a copy or deleting its library removes the row.
+A rename Preen performs keeps the copy id, so its row survives.
 
 ## Automation Run
 
-After a Library Scan completes successfully and has released its admission slot,
-the backend starts a run in the background for the library when one of its
-switches is on ([intake switches](libraries.md#intake-switches)) and the ledger has
-an unfinished copy; a failed or canceled scan starts none. A run with no
-unfinished copy does nothing at all: no summary is stored (the previous one stays)
-and the Workset is untouched. On a library's first scan the ledger is still empty
-when the scan's completion reaches the run, because enrollment happens in the
-merge, so switching intake on right after that scan cannot start a run. The run replaces the library's current Workset with
+The backend requests Intake after a successful manual Library Scan (including
+a Full Rescan), even when it enrolled no new copies. A successful Automatic Scan
+requests Intake only if its merge enrolled at least one new copy. Both release
+the scan admission slot first. Failed or canceled scans never request Intake.
+
+A background run requires an enabled [intake switch](libraries.md#intake-switches)
+and an unfinished copy. With no candidates the previous summary and Workset stay
+unchanged. A library's first scan cannot enroll copies, so enabling Intake just
+after it finishes cannot start a run. The run replaces the current Workset with
 every `pending` and `attention` copy and runs the enabled steps in a fixed order,
 `metadata_refresh` then `rename`. Each step plans its operation, executes only the
 members the plan judged able to proceed, and judges every member. A copy stops at

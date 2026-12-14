@@ -1,5 +1,5 @@
-// Package intake orchestrates the Automation Run of a library (ADR 0021): after
-// a successful Library Scan it replaces the library's single Workset with the
+// Package intake orchestrates the Automation Run of a library (ADR 0021).
+// The library scan entry decides when to dispatch. A run replaces the library's single Workset with the
 // Intake Ledger's unfinished copies, plans and executes each enabled step as
 // an ordinary Workset Operation, and settles the ledger from the Unattended
 // Verdicts. It only sequences Operations and reads verdicts; Task payloads stay

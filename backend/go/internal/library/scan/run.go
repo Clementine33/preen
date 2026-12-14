@@ -43,7 +43,7 @@ func (s *Service) run(ctx context.Context, req inventory.Request, prepare Prepar
 		return false, err
 	}
 
-	err = func() error {
+	result, err := func() (inventory.Result, error) {
 		defer release()
 		b, prepareErr := prepare()
 		if prepareErr == nil && b.Check != nil {
@@ -53,7 +53,7 @@ func (s *Service) run(ctx context.Context, req inventory.Request, prepare Prepar
 			if b.Finish != nil {
 				b.Finish(prepareErr)
 			}
-			return prepareErr
+			return inventory.Result{}, prepareErr
 		}
 		req.DirtyDirectories, req.SelectedRoots, req.BeforeStat = b.Dirty, b.Selected, b.Check
 		result, scanErr := s.scanner.Scan(ctx, req, stream.Progress)
@@ -63,9 +63,11 @@ func (s *Service) run(ctx context.Context, req inventory.Request, prepare Prepar
 		if stream.End != nil {
 			stream.End(result, scanErr)
 		}
-		return scanErr
+		return result, scanErr
 	}()
-	if err == nil && !req.Automatic && s.dispatch != nil {
+	// Manual scans retry the entire ledger. An automatic retry needs a new
+	// enrollment so a routine scan cannot replace an idle user workset (ADR 0021).
+	if err == nil && (!req.Automatic || result.IntakeEnrolled > 0) && s.dispatch != nil {
 		s.dispatch(req.LibraryID)
 	}
 	return true, err

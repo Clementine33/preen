@@ -17,6 +17,7 @@ import (
 )
 
 type ports struct {
+	enrolled, dispatches                   int
 	entry                                  inventory.Service
 	lib                                    *library.Library
 	watch                                  autoscan.Watch
@@ -76,7 +77,7 @@ func (p *ports) Scan(ctx context.Context, req inventory.Request, emit func(inven
 		<-ctx.Done()
 		return inventory.Result{}, ctx.Err()
 	}
-	return inventory.Result{}, p.scanErr
+	return inventory.Result{IntakeEnrolled: p.enrolled}, p.scanErr
 }
 
 func start(t *testing.T, p *ports) (*autoscan.Scheduler, context.CancelFunc) {
@@ -86,7 +87,7 @@ func start(t *testing.T, p *ports) (*autoscan.Scheduler, context.CancelFunc) {
 	s, err := autoscan.Start(
 		ctx,
 		p,
-		scan.New(p, nil),
+		scan.New(p, func(string) { p.dispatches++ }),
 		p.watch,
 		p.scope,
 		func() { mu.Lock(); p.notifications++; mu.Unlock() },
@@ -425,6 +426,38 @@ func TestChangeExpiresDuringInventoryRootCheck(t *testing.T) {
 		dirty, _ := s.Manual("a")
 		if p.lib.LastScanStatus != "canceled" || !s.Pending("a") || !slices.Equal(dirty, []string{"A"}) {
 			t.Fatalf("expired before stat: status=%q dirty=%v", p.lib.LastScanStatus, dirty)
+		}
+	})
+}
+
+func TestEnrollmentAcrossAutomaticTriggers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageHDD)
+		defer cancel()
+		p.enrolled = 1
+		s.Wake("a")
+		synctest.Wait()
+		if p.dispatches != 1 {
+			t.Fatal("catch-up missed enrollment")
+		}
+		p.lib.StorageClass = library.StorageSSD
+		s.Reload("a", p.lib)
+		advance(s, time.Hour)
+		if p.dispatches != 2 {
+			t.Fatal("hourly scan missed enrollment")
+		}
+		l.emit("")
+		advance(s, time.Minute)
+		if p.dispatches != 3 {
+			t.Fatal("change scan missed enrollment")
+		}
+		// A write by intake itself is observed, but has no new ledger row.
+		p.enrolled = 0
+		l.emit("")
+		advance(s, time.Minute)
+		advance(s, time.Hour)
+		if p.scans != 5 || p.dispatches != 3 {
+			t.Fatalf("scans=%d dispatches=%d", p.scans, p.dispatches)
 		}
 	})
 }

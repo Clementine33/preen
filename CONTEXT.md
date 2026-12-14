@@ -313,11 +313,11 @@ A **Task**'s judgement of one member's planned or executed result inside an **Au
 _Avoid_: Approval, auto-approve.
 
 **Intake**:
-The **Automation Run** a successful **Library Scan** starts for **Copies** found since its automation was enabled whose **Works** had no Copy in the Library before that scan, together with those still in its **Intake Ledger**. A Library's first scan never starts one, and a busy **Workset** or a batch beyond its limit refuses it rather than queuing it. The product calls it 入库整理.
-_Avoid_: Auto-scan, watch (nothing watches the disk), import (no file moves).
+An **Automation Run** over all pending and attention **Copies** in a Library's **Intake Ledger**. A successful manual **Library Scan**, including a **Full Rescan**, requests Intake even when it enrolled no new Copies. A successful **Automatic Scan** requests it only when that scan enrolled at least one new Copy. The Library must have an enabled step and an unfinished Copy for a run to start. A Library's first scan never starts one. A busy **Workset** or a batch beyond its limit refuses the run without queuing it. The product calls it 入库整理.
+_Avoid_: Auto-scan or watch (these concern observing changes), import (no file moves).
 
 **Intake Ledger**:
-The **Copies** of one Library that **Intake** has not settled: pending, or needing attention with the Operation and reason they stopped at. A Copy leaves it when an **Automation Run** passes it through every enabled Operation or when the user ignores it, and does not come back.
+A whole-library scan enrolls new **Copies** created after automation was enabled whose **Works** had no Copy in the Library before that scan. The ledger holds only Copies that **Intake** has not settled: pending, or needing attention with the Operation and reason they stopped at. A Copy leaves it when an **Automation Run** passes it through every enabled Operation or when the user ignores it, and does not come back.
 _Avoid_: Treating the **Workset**, which any replacement discards, as the record of what is unsettled.
 
 **Common Settings**:

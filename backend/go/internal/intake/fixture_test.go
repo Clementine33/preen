@@ -29,6 +29,7 @@ import (
 type fixture struct {
 	t        *testing.T
 	repo     *sqlite.Repository
+	gate     *admission.Gate
 	root     string
 	libID    string
 	copies   map[string]string // directory name -> copy id
@@ -123,6 +124,7 @@ func newFixture(
 	f := &fixture{
 		t:        t,
 		repo:     repo,
+		gate:     gate,
 		root:     root,
 		libID:    lib.ID,
 		copies:   map[string]string{},

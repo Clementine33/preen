@@ -68,7 +68,9 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		s, err := autoscan.Start(ctx, libs, scan.New(entry, nil), watch,
+		var dispatched []string
+		scans := scan.New(entry, func(id string) { dispatched = append(dispatched, id) })
+		s, err := autoscan.Start(ctx, libs, scans, watch,
 			autoscan.Scope{WorkRoots: repo.ListLibraryWorkRoots, Resolve: filesystem.ResolveMember}, func() {})
 		if err != nil {
 			t.Fatal(err)
@@ -80,6 +82,10 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 			t.Fatalf("initial work roots %q, %v", works, listErr)
 		}
 
+		on := true
+		if _, err = libs.Patch(lib.ID, library.PatchRequest{MetadataRefresh: &on}); err != nil {
+			t.Fatal(err)
+		}
 		write("音乐/RJ000001/new.mp3")
 		write("音乐/RJ000002/unseen.mp3")
 		events.Emit("音乐/RJ000001", false)
@@ -89,6 +95,9 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 			t.Fatal("work root change did not scan exactly its own root")
 		}
 
+		if len(dispatched) != 0 {
+			t.Fatal("initial or selected scan dispatched intake")
+		}
 		write("音乐/RJ000003/c.mp3")
 		events.Emit("音乐", true)
 		time.Sleep(time.Minute)
@@ -96,6 +105,20 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 		works, err := repo.ListLibraryWorkRoots(root)
 		if err != nil || !slices.Contains(works, "音乐/RJ000003") || !has("音乐/RJ000002/unseen.mp3") {
 			t.Fatalf("classification change did not scan the whole library: %q, %v", works, err)
+		}
+		if !slices.Equal(dispatched, []string{lib.ID}) {
+			t.Fatalf("whole-library enrollment dispatched %q", dispatched)
+		}
+		// A missing Work Root forces a whole-library scan. Its replacement
+		// enrolls even though the total number of pending copies stays the same.
+		if err = os.Rename(filepath.Join(root, "音乐/RJ000003"), filepath.Join(root, "音乐/RJ000004")); err != nil {
+			t.Fatal(err)
+		}
+		events.Emit("音乐/RJ000003", false)
+		time.Sleep(time.Minute)
+		synctest.Wait()
+		if !slices.Equal(dispatched, []string{lib.ID, lib.ID}) || !has("音乐/RJ000004/c.mp3") {
+			t.Fatalf("fallback enrollment dispatched %q", dispatched)
 		}
 		cancel()
 		<-s.Done()

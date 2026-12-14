@@ -63,8 +63,10 @@ watch(
       return
     // A create just became an edit: keep the user's settings for the follow-up
     // PATCH (and its retry), diffing them against the new library's defaults.
+    // The root is now fixed: show the one the server created, not a later edit.
     if (wasOpen && !oldId && id && props.library) {
       const created = props.library
+      rootPath.value = created.root_path
       initial = {
         name: created.name,
         storage_class: created.storage_class,

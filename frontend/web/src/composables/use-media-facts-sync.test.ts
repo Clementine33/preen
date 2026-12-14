@@ -8,7 +8,7 @@ import { queryKeys } from '@/queries/query-keys'
 import { useMediaFactsStore } from '@/stores/media-facts'
 import { apiStub } from '@/test/api-stub'
 import { createTestQueryClient, installTestQueryPlugin } from '@/test/query-client'
-import { syncMediaFacts, useMediaFactsSync } from './use-media-facts-sync'
+import { syncMediaFacts, useMediaFactsSync, WORKS_DEBOUNCE_MS } from './use-media-facts-sync'
 
 function untilAbort(signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -219,6 +219,37 @@ describe('works_changed', () => {
     controller.abort()
     emit()
     await vi.advanceTimersByTimeAsync(0)
+    await run
+    stops.forEach(stop => stop())
+    client.clear()
+  })
+  it('refreshes every library\'s folders and Intake Ledger, but leaves member trees to `changed`', async () => {
+    vi.useFakeTimers()
+    const client = createTestQueryClient()
+    const dirs = queryKeys.libraries.dirs('lib-a')
+    const intake = queryKeys.libraries.intake('lib-b', 1)
+    const tree = queryKeys.libraries.memberTree('lib-a', 'dir')
+    const inactive = queryKeys.libraries.dirs('lib-c')
+    client.setQueryData(inactive, 'old')
+    const queryFn = vi.fn(async (_context: { queryKey: readonly unknown[] }) => 'fresh')
+    const stops = [dirs, intake, tree].map((queryKey) => {
+      const observer = new QueryObserver(client, { queryKey, queryFn })
+      return observer.subscribe(() => {})
+    })
+    await vi.advanceTimersByTimeAsync(0)
+    queryFn.mockClear()
+    const controller = new AbortController()
+    const api = apiStub({
+      async* streamMediaFactsEvents(signal) {
+        yield { type: 'works_changed', data: {} }
+        await untilAbort(signal)
+      },
+    })
+    const run = syncMediaFacts(api, client, controller.signal)
+    await vi.advanceTimersByTimeAsync(WORKS_DEBOUNCE_MS)
+    expect(queryFn.mock.calls.map(([context]) => context.queryKey)).toEqual([dirs, intake])
+    expect(client.getQueryData(inactive)).toBeUndefined()
+    controller.abort()
     await run
     stops.forEach(stop => stop())
     client.clear()

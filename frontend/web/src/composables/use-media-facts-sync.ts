@@ -7,6 +7,7 @@ import { refreshOrRemoveQueries } from '@/queries/cache-sync'
 import { queryKeys } from '@/queries/query-keys'
 import { sweepWorkCaches } from '@/queries/works'
 import { useMediaFactsStore } from '@/stores/media-facts'
+import { refreshScanListings } from './use-library-scan'
 
 /** A burst of commits reloads once: quiet for this long, or never later than the ceiling. */
 export const WORKS_DEBOUNCE_MS = 1000
@@ -24,6 +25,8 @@ export async function syncMediaFacts(api: ApiClientContract, client: QueryClient
       void sweepWorkCaches(client)
       // The list also supplies the active library's detail view.
       void refreshOrRemoveQueries(client, queryKeys.libraries.list())
+      // Member trees are left out: reading one checks the disk, and `changed` refreshes them.
+      void refreshScanListings(client)
     }
   }
   const scheduleWorks = () => {

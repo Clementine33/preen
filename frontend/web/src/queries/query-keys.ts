@@ -12,11 +12,13 @@ export const queryKeys = {
     // The overview listing: every direct child directory of the root, keyed
     // by library (the root is fixed at creation). Its identity is the
     // library-relative path.
+    dirsAll: () => ['libraries', 'dirs'] as const,
     dirs: (libraryId: string) => ['libraries', 'dirs', libraryId] as const,
     // One member tree, addressed by the member's directory identity: the
     // overview and the conversion entry derive the same identity for the same
     // directory, so they share this entry instead of reading the tree twice.
     // The Intake Ledger card: counts plus one attention page, keyed by page.
+    intakeAll: () => ['libraries', 'intake'] as const,
     intakePrefix: (libraryId: string) => ['libraries', 'intake', libraryId] as const,
     intake: (libraryId: string, page: number) => ['libraries', 'intake', libraryId, page] as const,
     memberTreesPrefix: (libraryId: string) => ['libraries', 'member-trees', libraryId] as const,

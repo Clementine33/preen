@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CreateLibraryInput, StorageClass, UpdateLibraryInput } from '@/lib/api/types'
+import type { CreateLibraryInput, Library, StorageClass, UpdateLibraryInput } from '@/lib/api/types'
 import { AlertTriangle, Plus, RefreshCw } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
@@ -88,13 +88,17 @@ async function saveLibrary(
     else {
       const created = await createMutation.mutateAsync(input)
       ui.setActiveLibrary(created.id)
-      // Create takes no settings; a new library starts on HDD, local, with
-      // automatic scans. Once it exists, a failed follow-up reopens it as an
-      // edit rather than a re-create.
+      // Create takes no settings; the follow-up PATCH sends only what differs
+      // from the created library, so it never re-sends a value another client
+      // may have changed meanwhile. Once it exists, a failed follow-up reopens
+      // it as an edit rather than a re-create.
       editing.value = true
-      if (storage_class !== 'hdd' || remote || !auto_scan) {
-        await edit.save(created.id, { storage_class, remote, auto_scan })
-      }
+      const changes = Object.fromEntries(
+        Object.entries({ storage_class, remote, auto_scan })
+          .filter(([key, value]) => value !== created[key as keyof Library]),
+      ) as UpdateLibraryInput
+      if (Object.keys(changes).length > 0)
+        await edit.save(created.id, changes)
     }
     managerOpen.value = false
   }

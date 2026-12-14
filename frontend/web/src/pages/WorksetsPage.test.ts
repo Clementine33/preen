@@ -334,7 +334,7 @@ describe('worksets page: library settings save', () => {
     document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.click()
     document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!.click()
     await submit()
-    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-new', { storage_class: 'hdd', remote: true, auto_scan: false })
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-new', { remote: true, auto_scan: false })
     expect(document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.checked).toBe(true)
     expect(document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!.checked).toBe(false)
 
@@ -342,5 +342,52 @@ describe('worksets page: library settings save', () => {
     expect(createLibrary).toHaveBeenCalledOnce()
     expect(updateLibrary).toHaveBeenLastCalledWith('lib-new', { remote: true, auto_scan: false })
     expect(document.querySelector('form')).toBeNull()
+  })
+
+  async function createWith(createLibrary: () => Promise<Library>, updateLibrary: (id: string, input: UpdateLibraryInput) => Promise<Library>) {
+    await mountPage(apiStub({
+      listLibraries: vi.fn(async () => []),
+      createLibrary,
+      updateLibrary,
+    }))
+    document.querySelector<HTMLButtonElement>('[data-testid="empty-add-library"]')!.click()
+    await flushPromises()
+    nameInput().value = 'New'
+    nameInput().dispatchEvent(new Event('input'))
+    root().value = '/lib-new'
+    root().dispatchEvent(new Event('input'))
+    document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.click()
+  }
+  const root = () => document.querySelector<HTMLInputElement>('[data-testid="library-root"]')!
+
+  it('sends a new library only the settings that differ from what the server created', async () => {
+    // Untouched automatic scans stay out, so a change another client makes after the POST survives.
+    const updateLibrary = vi.fn(async (id: string) => library(id, 'New', { remote: true }))
+    await createWith(async () => library('lib-new', 'New'), updateLibrary)
+    await submit()
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-new', { remote: true })
+  })
+
+  it('skips the follow-up PATCH when the created library already holds the chosen settings', async () => {
+    const updateLibrary = vi.fn()
+    await createWith(async () => library('lib-new', 'New', { remote: true }), updateLibrary)
+    await submit()
+    expect(updateLibrary).not.toHaveBeenCalled()
+    expect(document.querySelector('form')).toBeNull()
+  })
+
+  it('shows the created root, not a later edit, when the follow-up PATCH fails', async () => {
+    let resolveCreate!: (created: Library) => void
+    const updateLibrary = vi.fn().mockRejectedValueOnce(new Error('patch failed'))
+    await createWith(() => new Promise<Library>((resolve) => { resolveCreate = resolve }), updateLibrary)
+    document.querySelector('form')!.dispatchEvent(new Event('submit'))
+    await flushPromises()
+    root().value = '/elsewhere'
+    root().dispatchEvent(new Event('input'))
+    resolveCreate(library('lib-new', 'New'))
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenCalledOnce()
+    expect(root().readOnly).toBe(true)
+    expect(root().value).toBe('/lib-new')
   })
 })

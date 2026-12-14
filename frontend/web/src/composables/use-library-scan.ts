@@ -17,15 +17,29 @@ async function refreshLibraries(queryClient: QueryClient): Promise<void> {
   })
 }
 
+/**
+ * The overview listings a committed scan rewrites: its folders and the Intake
+ * Ledger, which a merge enrolls new copies into in its own transaction. With
+ * no library, every library's (an automatic scan's `works_changed` names none).
+ */
+export async function refreshScanListings(queryClient: QueryClient, libraryId?: string): Promise<void> {
+  await Promise.all([
+    refreshOrRemoveQueries(queryClient, libraryId
+      ? queryKeys.libraries.dirs(libraryId)
+      : queryKeys.libraries.dirsAll()),
+    refreshOrRemoveQueries(queryClient, libraryId
+      ? queryKeys.libraries.intakePrefix(libraryId)
+      : queryKeys.libraries.intakeAll()),
+  ])
+}
+
 async function refreshLibraryDerived(queryClient: QueryClient, libraryId: string): Promise<void> {
   // Folders and trees are independent key families — refetching them
   // serially would add one full request round-trip per prefix after every
   // scan terminal. The pre-migration store parallelized the same refresh.
   await Promise.all([
-    refreshOrRemoveQueries(queryClient, queryKeys.libraries.dirs(libraryId)),
+    refreshScanListings(queryClient, libraryId),
     refreshOrRemoveQueries(queryClient, queryKeys.libraries.memberTreesPrefix(libraryId)),
-    // A merge enrolls new copies into the Intake Ledger in its own transaction.
-    refreshOrRemoveQueries(queryClient, queryKeys.libraries.intakePrefix(libraryId)),
   ])
 }
 

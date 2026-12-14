@@ -180,3 +180,34 @@ describe('libraryManager omits intake switches', () => {
     expect(document.querySelector('[data-testid="library-intake-rename"]')).toBeNull()
   })
 })
+
+describe('libraryManager unsaved edits', () => {
+  const nameInput = () => document.querySelector<HTMLInputElement>('#library-name')!
+  const remoteInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!
+
+  it('keeps edits across a refetch of the same library and resets on another library or reopen', async () => {
+    const wrapper = await attach({ open: true, library })
+    nameInput().value = '改名'
+    nameInput().dispatchEvent(new Event('input'))
+    remoteInput().click()
+    await flushPromises()
+
+    await wrapper.setProps({
+      library: { ...library, last_scan_at: '2026-01-01T00:00:00Z', catch_up_pending: true },
+    })
+    expect(nameInput().value).toBe('改名')
+    expect(remoteInput().checked).toBe(true)
+
+    await wrapper.setProps({
+      library: { ...library, id: 'b', name: '乙' },
+    })
+    expect(nameInput().value).toBe('乙')
+    expect(remoteInput().checked).toBe(false)
+
+    nameInput().value = '改名'
+    nameInput().dispatchEvent(new Event('input'))
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true })
+    expect(nameInput().value).toBe('乙')
+  })
+})

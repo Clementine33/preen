@@ -36,8 +36,12 @@ const remote = ref(false)
 const autoScan = ref(true)
 const makeDefault = ref(false)
 
+// Keyed by id, not object: a library refetch (e.g. after a scan) must not wipe unsaved edits.
 watch(
-  () => [props.open, props.library] as const,
+  [
+    () => props.open,
+    () => props.library?.id,
+  ],
   () => {
     if (!props.open)
       return

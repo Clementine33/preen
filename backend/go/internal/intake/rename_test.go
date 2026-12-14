@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"testing"
 	"time"
 
@@ -132,7 +133,7 @@ func TestRunRenamesTheCopiesThatPassedMetadata(t *testing.T) {
 	seed, _, _ := (&dirrename.Task{}).SeedDraft(nil)
 	var want dirrename.Draft
 	_ = json.Unmarshal(seed, &want)
-	if d.Common != want.Common || len(d.Members) != 1 || !d.Members[0].Excluded {
+	if !reflect.DeepEqual(d.Common, want.Common) || len(d.Members) != 1 || !d.Members[0].Excluded {
 		t.Fatalf("rename draft = %s", draft.Document)
 	}
 	op, err := f.worksets.GetOperation(t.Context(), ws, dirrename.Kind)

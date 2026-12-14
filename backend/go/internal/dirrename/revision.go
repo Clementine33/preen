@@ -40,8 +40,16 @@ func (*Task) ReviewRevision(in workset.RevisionFacts) (workset.PlanReview, error
 	if err := validateRevision(in); err != nil {
 		return workset.PlanReview{}, err
 	}
+	common, err := decodeCommon([]byte(in.Detail.Steps[0].PolicyJSON))
+	if err != nil {
+		return workset.PlanReview{}, err
+	}
+	if err := validateCommon(common); err != nil {
+		return workset.PlanReview{}, err
+	}
+	payload, _ := json.Marshal(common)
 	review := workset.PlanReview{
-		Payload: json.RawMessage(in.Detail.Steps[0].PolicyJSON),
+		Payload: payload,
 		Tags:    []string{},
 		Units:   []workset.UnitReview{},
 	}
@@ -81,11 +89,11 @@ func (t *Task) EvaluateRevision(ctx context.Context, in workset.RevisionFacts) (
 	if err := validateRevision(in); err != nil {
 		return health, err
 	}
-	var common Common
-	if err := json.Unmarshal([]byte(in.Detail.Steps[0].PolicyJSON), &common); err != nil {
+	common, err := decodeCommon([]byte(in.Detail.Steps[0].PolicyJSON))
+	if err != nil {
 		return health, err
 	}
-	if err := validateCommon(common); err != nil {
+	if err = validateCommon(common); err != nil {
 		return health, err
 	}
 	paths := make([]string, 0, len(in.Detail.Roots))

@@ -2107,18 +2107,22 @@ export interface DirResponse {
   work_code: string | null
 }
 export interface Dirrename_Common {
-  strip_book_title?: boolean
-  strip_bracketed_title?: boolean
-  strip_tilde_title?: boolean
   template: string
+  title_filters?: Dirrename_Common_Dirrename_TitleFilter[]
   voice_actor_separator?: string
 }
+export interface Dirrename_Common_Dirrename_TitleFilter {
+  end: string
+  start: string
+}
 export interface Dirrename_CommonRequest {
-  strip_book_title?: boolean
-  strip_bracketed_title?: boolean
-  strip_tilde_title?: boolean
   template?: string
+  title_filters?: Dirrename_CommonRequest_Dirrename_TitleFilter[]
   voice_actor_separator?: string
+}
+export interface Dirrename_CommonRequest_Dirrename_TitleFilter {
+  end?: string
+  start?: string
 }
 export interface Dirrename_Draft {
   common: Dirrename_Draft_Dirrename_Common
@@ -2126,11 +2130,13 @@ export interface Dirrename_Draft {
   schema_version: number
 }
 export interface Dirrename_Draft_Dirrename_Common {
-  strip_book_title?: boolean
-  strip_bracketed_title?: boolean
-  strip_tilde_title?: boolean
   template: string
+  title_filters?: Dirrename_Draft_Dirrename_TitleFilter[]
   voice_actor_separator?: string
+}
+export interface Dirrename_Draft_Dirrename_TitleFilter {
+  end: string
+  start: string
 }
 export interface Dirrename_Draft_Dirrename_Member {
   excluded: boolean
@@ -2142,11 +2148,13 @@ export interface Dirrename_DraftRequest {
   schema_version?: number
 }
 export interface Dirrename_DraftRequest_Dirrename_Common {
-  strip_book_title?: boolean
-  strip_bracketed_title?: boolean
-  strip_tilde_title?: boolean
   template?: string
+  title_filters?: Dirrename_DraftRequest_Dirrename_TitleFilter[]
   voice_actor_separator?: string
+}
+export interface Dirrename_DraftRequest_Dirrename_TitleFilter {
+  end?: string
+  start?: string
 }
 export interface Dirrename_DraftRequest_Dirrename_Member {
   excluded?: boolean

@@ -13,6 +13,10 @@ func (s *serviceImpl) GetDraft(ctx context.Context, worksetID, operationType str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	task, err := s.requireTask(operationType)
+	if err != nil {
+		return nil, err
+	}
 	op, err := s.loadOperation(worksetID, operationType)
 	if err != nil {
 		return nil, err
@@ -24,12 +28,20 @@ func (s *serviceImpl) GetDraft(ctx context.Context, worksetID, operationType str
 	if doc == nil {
 		return nil, NewError(ErrKindNotFound, "DRAFT_NOT_FOUND", "operation has no draft", nil)
 	}
+	document := json.RawMessage(doc.DraftJSON)
+	if projector, ok := task.(DraftReadTask); ok {
+		projected, projErr := projector.ProjectDraft([]byte(doc.DraftJSON))
+		if projErr != nil {
+			return nil, projErr
+		}
+		document = json.RawMessage(projected)
+	}
 	return &Draft{
 		WorksetID:     worksetID,
 		OperationType: operationType,
 		Version:       op.Version,
 		SchemaVersion: doc.SchemaVersion,
-		Document:      json.RawMessage(doc.DraftJSON),
+		Document:      document,
 		UpdatedAt:     doc.UpdatedAt,
 	}, nil
 }

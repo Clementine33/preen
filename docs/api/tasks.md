@@ -16,8 +16,10 @@ value is 404 `UNKNOWN_OPERATION_TYPE`.
 
 `settings` is the task's common section ([conversion_CommonSettings](schema/conversion_CommonSettings.json),
 [dirrename_Common](schema/dirrename_Common.json), or [refresh_Common](schema/refresh_Common.json)).
-The `ETag` is the canonical-JSON hash of that object (a quoted string), so equal
-settings have equal tags. An unreadable or invalid payload is 400
+The `ETag` is the canonical-JSON hash of the stored object (a quoted string), so equal
+stored settings have equal tags; when an older stored spelling is normalized on read,
+`ETag` tracks the stored payload so the next `PUT` succeeds and writes the canonical
+payload with its new `ETag`. An unreadable or invalid payload is 400
 (`INVALID_SETTINGS`, or the task's own `INVALID_DRAFT`).
 
 A save is all-or-nothing and runs in one transaction: it stores the set and
@@ -57,16 +59,32 @@ control characters and none of `<>:"/\|?*`, else `INVALID_DRAFT`. No other
 placeholder has more than one value, so none has a separator.
 Unknown placeholders, unmatched braces, duplicate/unknown members and overrides
 are `INVALID_DRAFT` (400); unknown versions are `UNSUPPORTED_SCHEMA_VERSION`
-(400). Metadata text stays literal. Optional `strip_bracketed_title`, `strip_tilde_title` and `strip_book_title`
-(default false, omitted when false) filter only the `{title}` value. Brackets
-match `【…】`; tildes match same-kind `~…~` or `～…～`; book-title brackets match `《…》`.
-U+301C `〜` stays literal to avoid removing words. All complete
-segments are removed, including delimiters, using the nearest terminator rather
-than nesting: `【a【b】` is removed in full. Mixed/unclosed pairs remain. Brackets
-run first, then tildes, then book-title brackets. Internal spaces stay unchanged (`Title 【特典】 Vol.2`
-becomes `Title  Vol.2`). An empty used title is still `METADATA_MISSING`. Old
-plans decode absent switches as off; schema version and old off-state hashes remain
-compatible.
+(400). Metadata text stays literal. Optional `title_filters` (omitted when
+empty; `null` is `INVALID_DRAFT`) is an ordered list of up to 32 `{start, end}`
+pairs that filter only `{title}`. Each `start` and `end` is at most 16 runes,
+carries no control characters (`< 32`), and remains nonempty and non-whitespace
+after removing Emoji variation selectors (`U+FE0E`, `U+FE0F`); surrounding
+spaces around non-whitespace characters (e.g. `" - "`) and filename-reserved
+characters are preserved. Duplicate rules comparing `(start, end)` without
+`U+FE0E`/`U+FE0F` are deduplicated in order, keeping the first literal pair
+(the 32-rule limit applies before deduplication). Rules run in list order: each
+removes complete segments (including delimiters) using the nearest terminator
+rather than nesting (`【a【b】` is removed in full) while leaving unclosed pairs
+literal. Matching ignores `U+FE0E`/`U+FE0F` and consumes trailing variation
+selectors immediately after a matched `end` (so `♥`/`♥️` and `☑`/`☑️` match
+interchangeably without orphan selectors), while strictly distinguishing other
+characters such as `~`, `～` and U+301C `〜`. If applying a rule would make the
+remaining `{title}` empty or whitespace-only, that rule is skipped atomically;
+otherwise, when at least one rule removed content, runs of Unicode whitespace
+(including full-width spaces) collapse to a single ASCII space and ends are
+trimmed (`Title 【特典】 Vol.2` becomes `Title Vol.2`). An originally empty
+catalog `{title}` still blocks as `METADATA_MISSING`. Legacy drafts, stored
+settings and frozen plans using `strip_bracketed_title`, `strip_tilde_title` or
+`strip_book_title` (and legacy `member.name` fields) are compatibly decoded and
+projected to `title_filters` on read in order `【…】`, `～…～`, `~…~`, `《…》`
+ahead of any explicit entries, preserving `schema_version` 1 and old off-state
+hashes; frozen plans affected by collapsed spaces or reordered tildes evaluate as
+stale.
 
 Each participating member produces one frozen component
 ([dirrename_Outcome](schema/dirrename_Outcome.json)) without modifying disk or

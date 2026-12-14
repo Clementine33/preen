@@ -404,18 +404,27 @@ describe('task operation page', () => {
 
   it('saves all title filters and executes rename', async () => {
     const { wrapper, api } = await mountPage('/worksets/lib-1/rename')
-    expect((wrapper.get('[data-testid="rename-strip-bracketed"]').element as HTMLInputElement).checked).toBe(false)
-    expect((wrapper.get('[data-testid="rename-strip-tilde"]').element as HTMLInputElement).checked).toBe(false)
-    expect((wrapper.get('[data-testid="rename-strip-book"]').element as HTMLInputElement).checked).toBe(false)
-    await wrapper.get('[data-testid="rename-strip-bracketed"]').setValue(true)
-    await wrapper.get('[data-testid="rename-strip-tilde"]').setValue(true)
-    await wrapper.get('[data-testid="rename-strip-book"]').setValue(true)
+    expect(wrapper.get('[data-testid="rename-filter-preset-bracketed"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="rename-filter-preset-full-tilde"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="rename-filter-preset-half-tilde"]').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.get('[data-testid="rename-filter-preset-book"]').attributes('aria-pressed')).toBe('false')
+    await wrapper.get('[data-testid="rename-filter-preset-bracketed"]').trigger('click')
+    await wrapper.get('[data-testid="rename-filter-preset-full-tilde"]').trigger('click')
+    await wrapper.get('[data-testid="rename-filter-preset-half-tilde"]').trigger('click')
+    await wrapper.get('[data-testid="rename-filter-preset-book"]').trigger('click')
     expect(wrapper.get('[data-testid="task-settings"]').text()).not.toContain('〜')
     await wrapper.get('[data-testid="settings-apply"]').trigger('click')
     await flushPromises()
     expect(vi.mocked(api.saveTaskSettings).mock.calls[0]).toMatchObject([
       'rename',
-      { strip_bracketed_title: true, strip_tilde_title: true, strip_book_title: true },
+      {
+        title_filters: [
+          { start: '【', end: '】' },
+          { start: '～', end: '～' },
+          { start: '~', end: '~' },
+          { start: '《', end: '》' },
+        ],
+      },
       '"e1"',
     ])
     await wrapper.get('[data-testid="start-execution"]').trigger('click')

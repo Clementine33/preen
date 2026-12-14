@@ -3,17 +3,14 @@
     "dirrename_Common": {
       "additionalProperties": false,
       "properties": {
-        "strip_book_title": {
-          "type": "boolean"
-        },
-        "strip_bracketed_title": {
-          "type": "boolean"
-        },
-        "strip_tilde_title": {
-          "type": "boolean"
-        },
         "template": {
           "type": "string"
+        },
+        "title_filters": {
+          "items": {
+            "$ref": "#/$defs/dirrename_TitleFilter"
+          },
+          "type": "array"
         },
         "voice_actor_separator": {
           "type": "string"
@@ -21,6 +18,22 @@
       },
       "required": [
         "template"
+      ],
+      "type": "object"
+    },
+    "dirrename_TitleFilter": {
+      "additionalProperties": false,
+      "properties": {
+        "end": {
+          "type": "string"
+        },
+        "start": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "start",
+        "end"
       ],
       "type": "object"
     }

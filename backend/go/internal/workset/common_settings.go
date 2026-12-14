@@ -78,7 +78,16 @@ func (s *serviceImpl) seedCommonSettings(
 		return nil, NewError(ErrKindInternal, "INTERNAL", "failed to load the common settings", err)
 	}
 	if stored != nil {
-		return json.RawMessage(stored.Settings), nil
+		normalized, normErr := normalizeSettings(task, json.RawMessage(stored.Settings))
+		if normErr != nil {
+			return nil, NewError(
+				ErrKindConflict,
+				"COMMON_SETTINGS_UNREADABLE",
+				"the stored settings cannot be read",
+				normErr,
+			)
+		}
+		return normalized, nil
 	}
 	if currentWorksetID == "" {
 		return nil, nil

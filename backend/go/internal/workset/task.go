@@ -140,6 +140,12 @@ type ExecutionDecisionTask interface {
 	KeptDecisions(outcome json.RawMessage) (json.RawMessage, error)
 }
 
+// DraftReadTask optionally projects a stored draft document to its current
+// wire shape on read without mutating the persisted draft, hash or version.
+type DraftReadTask interface {
+	ProjectDraft(raw []byte) ([]byte, error)
+}
+
 // PreparedUnit is one frozen unit that passed its business precheck and wrote
 // nothing yet. The session drives it in three steps: every encode task is
 // delivered exactly once — possibly concurrently with other units' tasks —

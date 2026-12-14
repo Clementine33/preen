@@ -55,8 +55,7 @@ func writeScanAdmissionError(w http.ResponseWriter, err error) {
 	writeInternal(w, err, "failed to admit the scan")
 }
 
-// scanRootPath is the root a scan walks: the library's own, or the explicitly
-// named one when it is that same root. Anything else is answered 400.
+// Admission and session creation must use the same stored root for equivalent paths.
 func scanRootPath(w http.ResponseWriter, libraryRoot string, requested *string) (string, bool) {
 	if requested == nil {
 		return libraryRoot, true
@@ -72,7 +71,7 @@ func scanRootPath(w http.ResponseWriter, libraryRoot string, requested *string) 
 		)
 		return "", false
 	}
-	return *requested, true
+	return libraryRoot, true
 }
 
 // postLibraryScan streams a scan of the library root over SSE. The handler

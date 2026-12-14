@@ -25,6 +25,8 @@ type Request struct {
 	// Automatic marks an Automatic Scan: the media-facts backfill its merge
 	// triggers stays inside this library's root (ADR 0022). Internal only.
 	Automatic bool
+	// BeforeStat rechecks automatic scan eligibility after the blocking root query.
+	BeforeStat func() error
 	// SelectedRoots narrows the scan to these library-relative directories,
 	// merged as a selected range; nil scans the whole library and an explicit
 	// empty list is rejected. Internal only.
@@ -247,6 +249,12 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 
 	if err := ctx.Err(); err != nil {
 		return s.canceled(req, emit, err)
+	}
+
+	if req.BeforeStat != nil {
+		if err := req.BeforeStat(); err != nil {
+			return s.canceled(req, emit, err)
+		}
 	}
 
 	// Classify validation failures so a missing root, a non-directory root,

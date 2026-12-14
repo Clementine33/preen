@@ -206,14 +206,20 @@ func TestScanSSESameRootSessionConflictEmitsErrorEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	w := doRequest(t, engine, http.MethodPost, "/api/v1/libraries/"+libID+"/scans",
-		map[string]any{}, map[string]string{"Accept": "text/event-stream"})
-	if w.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+	requests := []map[string]any{{}, {"root_path": root + "/"}, {"root_path": root + "/."}}
+	if filepath.VolumeName(root) != "" {
+		requests = append(requests, map[string]any{"root_path": strings.ToUpper(root)})
 	}
-	body := w.Body.String()
-	if !strings.Contains(body, "event: error") || !strings.Contains(body, `"code":"SCAN_IN_PROGRESS"`) {
-		t.Errorf("body missing error event with SCAN_IN_PROGRESS (body=%s)", body)
+	for _, request := range requests {
+		w := doRequest(t, engine, http.MethodPost, "/api/v1/libraries/"+libID+"/scans",
+			request, map[string]string{"Accept": "text/event-stream"})
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200 (body=%s)", w.Code, w.Body.String())
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, "event: error") || !strings.Contains(body, `"code":"SCAN_IN_PROGRESS"`) {
+			t.Errorf("body missing error event with SCAN_IN_PROGRESS (body=%s)", body)
+		}
 	}
 
 	lib, err := repo.GetLibrary(libID)

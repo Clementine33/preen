@@ -21,8 +21,10 @@ import (
 // disk moves, the answer names the new dir_id, and a name without exactly one
 // work code is refused before anything is touched.
 func TestRenameMemberFolder(t *testing.T) {
+	wakes := &wakeRecorder{}
 	var repo *sqlite.Repository
 	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
+		d.AutoScan = wakes
 		repo = fixture
 		gate := admission.NewGate(fixture.HasActiveSession)
 		testGate(d, fixture, gate)
@@ -46,6 +48,9 @@ func TestRenameMemberFolder(t *testing.T) {
 	w := doRequest(t, engine, http.MethodPost, path, map[string]any{"name": "RJ000001 new"}, nil)
 	if w.Code != http.StatusOK {
 		t.Fatalf("rename = %d %s", w.Code, w.Body.String())
+	}
+	if len(wakes.ids) != 1 || wakes.ids[0] != libID {
+		t.Fatalf("rename wakes = %v", wakes.ids)
 	}
 	var out struct {
 		DirID      string `json:"dir_id"`

@@ -16,6 +16,7 @@ import (
 )
 
 type ports struct {
+	entry                                  inventory.Service
 	lib                                    *library.Library
 	watch                                  autoscan.Watch
 	scope                                  autoscan.Scope
@@ -66,6 +67,9 @@ func (p *ports) Scan(ctx context.Context, req inventory.Request, emit func(inven
 	if req.Full || req.RootPath != "/music" || req.LibraryID != "a" || emit != nil ||
 		!req.Automatic {
 		panic("expected automatic whole-library scan without stream")
+	}
+	if p.entry != nil {
+		return p.entry.Scan(ctx, req, emit)
 	}
 	if p.block {
 		<-ctx.Done()
@@ -379,6 +383,40 @@ func TestHourlyReloadLateTickAndShutdown(t *testing.T) {
 		advance(s, 5*time.Hour)
 		if p.admits != 3 || p.releases != 3 {
 			t.Fatalf("shutdown: %+v", p)
+		}
+	})
+}
+
+type blockingRootStore struct {
+	inventory.Store
+
+	started, release chan struct{}
+}
+
+func (s blockingRootStore) CheckScanRoot(string) error {
+	close(s.started)
+	<-s.release
+	return nil
+}
+
+func TestChangeExpiresDuringInventoryRootCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageSSD)
+		defer cancel()
+		_, finish := s.Manual("a")
+		finish(nil)
+		store := blockingRootStore{started: make(chan struct{}), release: make(chan struct{})}
+		p.entry = inventory.NewService(nil, store, nil, p.RecordScanState)
+		l.emit("A")
+		<-store.started
+		wall := *autoscan.WallNow
+		defer func() { *autoscan.WallNow = wall }()
+		*autoscan.WallNow = func() time.Time { return wall().Add(time.Hour) }
+		close(store.release)
+		synctest.Wait()
+		dirty, _ := s.Manual("a")
+		if p.lib.LastScanStatus != "canceled" || !s.Pending("a") || !slices.Equal(dirty, []string{"A"}) {
+			t.Fatalf("expired before stat: status=%q dirty=%v", p.lib.LastScanStatus, dirty)
 		}
 	})
 }

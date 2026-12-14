@@ -204,6 +204,9 @@ func (s *Server) renameMemberFolder(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, err, "failed to rename the folder")
 		return
 	}
+	if s.deps.AutoScan != nil {
+		s.deps.AutoScan.Wake(lib.ID)
+	}
 	writeJSON(w, http.StatusOK, folderRenameResponse{
 		DirID: library.DirID(lib.ID, lib.RootPath, rel), MemberPath: rel,
 	})

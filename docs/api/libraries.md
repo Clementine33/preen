@@ -117,9 +117,9 @@ deleting the library cancels its automatic work and discards the flag.
 Disabling automatic scanning leaves manual scans alone.
 
 An explicit Member Files refresh (including opening that view), a file
-operation returning item results, or the end of actual workset execution
-(including rename and batch execution) provides one Wake Opportunity for its
-library. A cached tree read, admission refusal or preparation failure provides
+operation returning item results, a successful member folder rename, or the end
+of actual workset execution (including rename and batch execution) provides
+one Wake Opportunity for its library. A cached tree read, admission refusal or preparation failure provides
 none. For an HDD or Remote Library that is still pending, Preen attempts one
 ordinary whole-library scan after the operation releases its resources.
 Local SSD libraries skip Wake Opportunities and use the hourly timer for
@@ -360,8 +360,10 @@ folder is `COVER_DELIVERY_PENDING` (409). The rename moves inventory paths,
 conversion credentials, copy bindings and workset member paths in one
 transaction, like an executed rename plan, and binds the copy to the name's
 work code: a different code rebinds it, and an unbound folder becomes bound
-(a missing work is created as a scan would). Media facts are kept and nothing
-is rescanned. When the records cannot move the disk is renamed back
+(a missing work is created as a scan would). Media facts are kept. The
+rename itself performs no rescan. After release, a pending HDD or Remote
+Library can use this Wake Opportunity for catch-up. When the records cannot
+move the disk is renamed back
 (`RENAME_STATE_SYNC_FAILED`, 500; `RENAME_ROLLBACK_FAILED` when that also
 fails). The answer names the new `dir_id` and `member_path`; the old `dir_id`
 no longer resolves (ADR 0003). Rename plans frozen from the old path become

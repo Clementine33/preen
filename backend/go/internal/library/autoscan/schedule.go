@@ -203,7 +203,9 @@ func (s *Scheduler) arm(id string, st *state) {
 func (s *Scheduler) Wake(id string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.try(id, s.enabled[id], wake)
+	st := s.enabled[id]
+	s.expireWindow(st, wallNow())
+	s.try(id, st, wake)
 }
 
 type trigger int
@@ -258,6 +260,8 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 		if why == change && (st.window != w || w.expired(wallNow())) {
 			current = false
 		}
+		admissionFailed := err != nil && !busy(err)
+		pendingChanged := false
 		ran := current && err == nil
 		if ran {
 			narrow := why == change && !st.pending()
@@ -266,13 +270,15 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 			b.whole, err = s.scan(ctx, id, st, b, why, narrow)
 			s.mu.Lock()
 			if s.enabled[id] == st {
+				before := st.pending()
 				s.finish(id, st, b, err)
+				pendingChanged = before != st.pending()
 			}
-		} else if current && err != nil && !busy(err) {
+		} else if current && admissionFailed {
 			st.lost()
 		}
 		s.mu.Unlock()
-		if !ran && ctx.Err() == nil && err != nil && !busy(err) {
+		if admissionFailed && ctx.Err() == nil {
 			slog.Error("automatic scan admission failed", "library_id", id, "err", err)
 		}
 		if release != nil {
@@ -281,7 +287,7 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 		}
 		s.mu.Lock()
 		st.cancel = nil
-		notify := current && !busy(err)
+		notify := pendingChanged || current && !busy(err)
 		if s.enabled[id] == st && st.window != nil {
 			notify = s.resume(id, st, st.idle > idle || ran && !busy(err)) || notify
 		}
@@ -324,6 +330,7 @@ func (s *Scheduler) scan(ctx context.Context, id string, st *state, b batch, why
 	if err := check(); err != nil {
 		return false, err
 	}
+	req.BeforeStat = check
 	_, err := s.scanner.Scan(ctx, req, nil)
 	return req.SelectedRoots == nil, err
 }

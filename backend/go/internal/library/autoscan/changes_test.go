@@ -142,6 +142,7 @@ func TestBusyBatchPreservesNewWindow(t *testing.T) {
 		defer cancel()
 		_, finish := s.Manual("a")
 		finish(nil)
+		before := p.notifications
 		p.scanErr = inventory.NewError(inventory.ErrKindConflict, "SCAN_IN_PROGRESS", "busy", nil)
 		p.onScan = func() {
 			time.Sleep(6 * time.Second)
@@ -151,7 +152,7 @@ func TestBusyBatchPreservesNewWindow(t *testing.T) {
 		l.emit("A")
 		s.DelayCallback("a", false, 10*time.Minute-time.Second)
 		advance(s, 10*time.Minute+6*time.Second)
-		if p.scans != 1 || p.releases != 1 || !s.Pending("a") {
+		if p.scans != 1 || p.releases != 1 || !s.Pending("a") || p.notifications == before {
 			t.Fatalf("expired busy batch: %+v", p)
 		}
 		p.onScan, p.scanErr = nil, nil
@@ -488,4 +489,68 @@ func TestCanceledListenerSkipsWatch(t *testing.T) {
 		t.Error("started canceled watch")
 		return nil
 	})
+}
+
+func TestBusyBatchKeepsFirstDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageSSD)
+		defer cancel()
+		p.scanErr = inventory.NewError(inventory.ErrKindConflict, "SCAN_IN_PROGRESS", "busy", nil)
+		p.onScan = func() {
+			time.Sleep(time.Second)
+			l.emit("B")
+			time.Sleep(time.Second)
+		}
+		for range 18 {
+			l.emit("A")
+			advance(s, 30*time.Second)
+		}
+		advance(s, 32*time.Second)
+		p.onScan, p.scanErr = nil, nil
+		advance(s, time.Second)
+		s.Idle()
+		advance(s, 26*time.Second)
+		if p.scans != 1 {
+			t.Fatal("retried before the original deadline")
+		}
+		advance(s, time.Second)
+		slices.Sort(p.dirty)
+		if p.scans != 2 || !slices.Equal(p.dirty, []string{"A", "B"}) {
+			t.Fatalf("missed original deadline: %+v", p)
+		}
+	})
+}
+
+func TestWakeBeforeDelayedChangeTimer(t *testing.T) {
+	for _, order := range []string{"wake", "idle then wake"} {
+		t.Run(order, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p, l, s, cancel := watching(t, library.StorageHDD)
+				defer cancel()
+				s.Wake("a")
+				synctest.Wait()
+				l.emit("late")
+				advance(s, 10*time.Second)
+				wall := *autoscan.WallNow
+				defer func() { *autoscan.WallNow = wall }()
+				*autoscan.WallNow = func() time.Time { return wall().Add(time.Hour) }
+				if order == "idle then wake" {
+					s.Idle()
+					synctest.Wait()
+					if !s.Pending("a") || p.admits != 1 {
+						t.Fatal("idle should expire the window without scanning")
+					}
+				}
+				s.Wake("a")
+				synctest.Wait()
+				if p.scans != 2 || s.Pending("a") || !slices.Equal(p.dirty, []string{"late"}) {
+					t.Fatalf("missed wake: %+v", p)
+				}
+				advance(s, time.Minute)
+				if p.admits != 2 {
+					t.Fatal("replayed delayed timer")
+				}
+			})
+		})
+	}
 }

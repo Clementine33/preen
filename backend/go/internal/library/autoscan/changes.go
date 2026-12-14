@@ -25,12 +25,16 @@ func (st *state) clearWindow() {
 	}
 }
 
-func (s *Scheduler) changed(id string, st *state, dir string) {
-	now := wallNow()
-	if st.window != nil && st.window.expired(now) {
+func (s *Scheduler) expireWindow(st *state, now time.Time) {
+	if st != nil && st.window != nil && st.window.expired(now) {
 		st.lost()
 		s.notify()
 	}
+}
+
+func (s *Scheduler) changed(id string, st *state, dir string) {
+	now := wallNow()
+	s.expireWindow(st, now)
 	if st.dirty == nil {
 		st.dirty = make(map[string]struct{})
 	}
@@ -82,11 +86,13 @@ func (s *Scheduler) armChange(id string, st *state, w *window, target time.Time)
 	w.timer = timer
 }
 
-// Idle is a hint only for changes previously blocked by admission.
+// Idle expires stale windows and retries only changes blocked by admission.
 func (s *Scheduler) Idle() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	now := wallNow()
 	for id, st := range s.enabled {
+		s.expireWindow(st, now)
 		if st.cancel != nil {
 			st.idle++
 			continue
@@ -194,10 +200,17 @@ func (s *Scheduler) finish(id string, st *state, b batch, err error) {
 		return
 	}
 	if b.window != nil && b.loss == st.loss {
-		if b.window.expired(wallNow()) {
+		switch {
+		case !wallNow().Before(b.window.end):
 			st.success = time.Time{}
-		} else if st.window == nil {
+		case st.window == nil:
 			st.window = b.window
+		case b.window.end.Before(st.window.end):
+			// The latest change sets quiet time, the first sets the hard deadline.
+			st.window.end = b.window.end
+			if st.window.due.After(st.window.end) {
+				st.window.due = st.window.end
+			}
 		}
 	}
 }

@@ -18,7 +18,8 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/admission"
 	"github.com/Clementine33/preen/backend/internal/fileops"
-	inventory "github.com/Clementine33/preen/backend/internal/inventory"
+	"github.com/Clementine33/preen/backend/internal/inventory"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 )
 
 // blockingScan is a scan double that holds the scanning slot until released,
@@ -74,15 +75,16 @@ func (b *blockingScan) RefreshMember(ctx context.Context, _, _ string) error {
 func fileOpsServer(t *testing.T) (http.Handler, string, *blockingScan) {
 	t.Helper()
 	var repo *sqlite.Repository
-	scan := newBlockingScan()
+	entry := newBlockingScan()
 	root := t.TempDir()
 	var gate *admission.Gate
 	handler := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
 		repo = fixture
 		gate = admission.NewGate(fixture.HasActiveSession)
-		scan.gate = gate
-		d.Inventory = scan
-		d.AutoScan = &scan.wakes
+		entry.gate = gate
+		d.Inventory = entry
+		d.ManualScan = scan.New(entry, nil).Manual(nil)
+		d.AutoScan = &entry.wakes
 		testGate(d, fixture, gate)
 		d.FileOps = fileops.NewService(
 			gate,
@@ -99,7 +101,7 @@ func fileOpsServer(t *testing.T) (http.Handler, string, *blockingScan) {
 	if err := os.WriteFile(filepath.Join(root, "albumA", "01.flac"), []byte("audio"), 0o644); err != nil {
 		t.Fatalf("write member file: %v", err)
 	}
-	return handler, root, scan
+	return handler, root, entry
 }
 
 // TestFileOperationRefusedWhileAScanRuns is the API-level half of the

@@ -17,9 +17,10 @@ import (
 
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/admission"
-	"github.com/Clementine33/preen/backend/internal/intake"
+
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 	"github.com/Clementine33/preen/backend/internal/testutil/inventoryfixture"
 )
 
@@ -187,7 +188,7 @@ func TestScanSSESameRootSessionConflictEmitsErrorEvent(t *testing.T) {
 	var repo *sqlite.Repository
 	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
 		repo = fixture
-		d.Inventory = inventory.NewService(
+		entry := inventory.NewService(
 			inventory.NewPipeline(
 				sqlite.NewScanStaging(fixture),
 				filesystem.WalkRootEntriesParallel,
@@ -198,6 +199,7 @@ func TestScanSSESameRootSessionConflictEmitsErrorEvent(t *testing.T) {
 			nil,
 			fixture.UpdateLibraryScanState,
 		)
+		d.ManualScan = scan.New(entry, nil).Manual(nil)
 	})
 	libID := createLibraryViaAPI(t, engine, "Music", root)
 	if err := repo.CreateScanSession(&inventory.ScanSession{
@@ -477,19 +479,16 @@ func TestLegacyLibraryOverlapScanAdmissionIsJSON(t *testing.T) {
 	}
 }
 
-// dispatchProbe is the intake entry the scan route dispatches to. Dispatch
-// tries to admit a scan of its own: that only works once the finished scan
-// released its slot.
+// BeginManual refuses while any scan still holds a slot.
 type dispatchProbe struct {
-	inventory inventory.Service
-	root      string
-	got       []string
-	admitErr  error
+	gate     *admission.Gate
+	got      []string
+	admitErr error
 }
 
 func (p *dispatchProbe) Dispatch(libraryID string) {
 	p.got = append(p.got, libraryID)
-	release, err := p.inventory.AdmitLibraryScan(p.root)
+	release, err := p.gate.BeginManual()
 	if err != nil {
 		p.admitErr = err
 		return
@@ -497,15 +496,13 @@ func (p *dispatchProbe) Dispatch(libraryID string) {
 	release()
 }
 
-func (*dispatchProbe) LastRun(string) (*intake.Run, error) { return nil, nil }
-
 func TestScanDispatchesIntakeOnlyAfterSuccessAndSlotRelease(t *testing.T) {
 	root := seedScanTree(t)
-	probe := &dispatchProbe{root: root}
+	probe := &dispatchProbe{}
 	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
-		wireInventory(d, fixture, admission.NewGate(fixture.HasActiveSession))
-		probe.inventory = d.Inventory
-		d.Intake = probe
+		probe.gate = admission.NewGate(fixture.HasActiveSession)
+		entry := wireInventory(d, fixture, probe.gate)
+		d.ManualScan = scan.New(entry, probe.Dispatch).Manual(nil)
 	})
 	libID := createLibraryViaAPI(t, engine, "Music", root)
 	scan := func() *httptest.ResponseRecorder {

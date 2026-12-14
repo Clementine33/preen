@@ -21,6 +21,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/conversion"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 )
 
 // newTestServer builds a router with a fresh temp repository and the given
@@ -47,8 +48,8 @@ func newTestServer(t *testing.T, mutate func(d *httpapi.Dependencies, fixture *s
 // staging adapter, the filesystem traversal and the library row the outcome is
 // recorded on. gate may be nil, which is the state of a process without file
 // management.
-func wireInventory(d *httpapi.Dependencies, fixture *sqlite.Repository, gate *admission.Gate) {
-	d.Inventory = inventory.NewService(
+func wireInventory(d *httpapi.Dependencies, fixture *sqlite.Repository, gate *admission.Gate) inventory.Service {
+	entry := inventory.NewService(
 		inventory.NewPipeline(
 			sqlite.NewScanStaging(fixture),
 			filesystem.WalkRootEntriesParallel,
@@ -59,6 +60,9 @@ func wireInventory(d *httpapi.Dependencies, fixture *sqlite.Repository, gate *ad
 		gate,
 		fixture.UpdateLibraryScanState,
 	)
+	d.Inventory = entry
+	d.ManualScan = scan.New(entry, nil).Manual(nil)
+	return entry
 }
 
 // testGate installs one gate into every path that takes a slot — the library

@@ -14,6 +14,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 	"github.com/Clementine33/preen/backend/internal/librarypath"
 )
 
@@ -52,7 +53,7 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		scan := inventory.NewService(
+		entry := inventory.NewService(
 			inventory.NewPipeline(
 				sqlite.NewScanStaging(repo), filesystem.WalkRootEntriesParallel, filesystem.WalkFolderEntries, nil,
 			),
@@ -67,7 +68,7 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		s, err := autoscan.Start(ctx, libs, scan, watch,
+		s, err := autoscan.Start(ctx, libs, scan.New(entry, nil), watch,
 			autoscan.Scope{WorkRoots: repo.ListLibraryWorkRoots, Resolve: filesystem.ResolveMember}, func() {})
 		if err != nil {
 			t.Fatal(err)

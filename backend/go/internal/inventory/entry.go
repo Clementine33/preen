@@ -117,10 +117,9 @@ type Store interface {
 // crosses as a one-method seam the library module implements.
 type RecordScanState func(libraryID, status, message string, at time.Time) error
 
-// Service is the shared entry for manual and automatic scans. Admission is a separate,
-// explicit step: it must happen before the response is committed, so a refusal
-// is still a JSON envelope rather than an error inside a stream that already
-// started (ADR 0002).
+// Service supplies inventory admission and observation. The library scan use
+// case owns the slot lifetime across both manual and automatic attempts.
+// Member refreshes have their own admission rules (ADR 0002).
 type Service interface {
 	// AdmitLibraryScan takes the admission slot for a full library scan. It
 	// answers the execution conflict first: a scan rewrites the inventory a

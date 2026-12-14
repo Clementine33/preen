@@ -13,6 +13,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 )
 
 type ports struct {
@@ -82,7 +83,14 @@ func start(t *testing.T, p *ports) (*autoscan.Scheduler, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(t.Context())
 	var mu sync.Mutex
-	s, err := autoscan.Start(ctx, p, p, p.watch, p.scope, func() { mu.Lock(); p.notifications++; mu.Unlock() })
+	s, err := autoscan.Start(
+		ctx,
+		p,
+		scan.New(p, nil),
+		p.watch,
+		p.scope,
+		func() { mu.Lock(); p.notifications++; mu.Unlock() },
+	)
 	if err != nil {
 		cancel()
 		t.Fatal(err)

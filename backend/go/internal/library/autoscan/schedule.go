@@ -1,4 +1,5 @@
-// Package autoscan tracks process-local catch-up needs and attempts ordinary
+// Package autoscan owns process-local catch-up needs, dirty batches and the
+// eligibility checks for automatic attempts. It requests ordinary
 // library scans after use or local changes, plus an hourly scan
 // of each local SSD library (ADR 0022). A debounced change batch confined to
 // known Work Roots scans only those roots; catch-up and hourly scans, and any
@@ -15,6 +16,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/admission"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 )
 
 type Libraries interface {
@@ -23,8 +25,7 @@ type Libraries interface {
 }
 
 type Scanner interface {
-	AdmitLibraryScan(string) (func(), error)
-	Scan(context.Context, inventory.Request, func(inventory.Event)) (inventory.Result, error)
+	Automatic(context.Context, scan.Target, scan.Prepare) (admitted bool, err error)
 }
 
 type state struct {
@@ -246,48 +247,52 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 	st.cancel = cancel
 	st.attempted = wallNow()
 	why = st.coalesce(why)
-	idle := st.idle
-	w := st.window
+	idle, w := st.idle, st.window
+	// Revalidate under mu after admission, including a refused admission.
+	current := func() bool {
+		return s.enabled[id] == st && ctx.Err() == nil && st.eligible(why) &&
+			(why != change || st.window == w && !w.expired(wallNow()))
+	}
 	s.workers.Go(func() {
 		defer cancel()
-		var release func()
-		err := ctx.Err()
-		if err == nil {
-			release, err = s.scanner.AdmitLibraryScan(st.root)
-		}
-		s.mu.Lock()
-		current := s.enabled[id] == st && ctx.Err() == nil && st.eligible(why)
-		if why == change && (st.window != w || w.expired(wallNow())) {
-			current = false
-		}
-		admissionFailed := err != nil && !busy(err)
-		pendingChanged := false
-		ran := current && err == nil
-		if ran {
+		var ran, pendingChanged bool
+		target := scan.Target{LibraryID: id, RootPath: st.root}
+		admitted, err := s.scanner.Automatic(ctx, target, func() (scan.Batch, error) {
+			s.mu.Lock()
+			if !current() {
+				s.mu.Unlock()
+				return scan.Batch{}, context.Canceled
+			}
+			ran = true
 			narrow := why == change && !st.pending()
 			b := st.take()
 			s.mu.Unlock()
-			b.whole, err = s.scan(ctx, id, st, b, why, narrow)
-			s.mu.Lock()
-			if s.enabled[id] == st {
-				before := st.pending()
-				s.finish(id, st, b, err)
-				pendingChanged = before != st.pending()
+
+			prepared, prepareErr := s.prepare(ctx, id, st, b, why, narrow)
+			b.whole = prepareErr == nil && prepared.Selected == nil
+			prepared.Finish = func(scanErr error) {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.enabled[id] == st {
+					before := st.pending()
+					s.finish(id, st, b, scanErr)
+					pendingChanged = before != st.pending()
+				}
 			}
-		} else if current && admissionFailed {
-			st.lost()
-		}
-		s.mu.Unlock()
-		if admissionFailed && ctx.Err() == nil {
+			return prepared, prepareErr
+		})
+		if admitted {
+			idle++ // Ignore the synchronous Gate hint from our own release.
+		} else if !busy(err) && ctx.Err() == nil {
 			slog.Error("automatic scan admission failed", "library_id", id, "err", err)
 		}
-		if release != nil {
-			release()
-			idle++ // Ignore the synchronous Gate hint from our own release.
-		}
 		s.mu.Lock()
+		failedAdmission := !admitted && current() && !busy(err)
+		if failedAdmission {
+			st.lost()
+		}
 		st.cancel = nil
-		notify := pendingChanged || current && !busy(err)
+		notify := pendingChanged || failedAdmission || ran && !busy(err)
 		if s.enabled[id] == st && st.window != nil {
 			notify = s.resume(id, st, st.idle > idle || ran && !busy(err)) || notify
 		}
@@ -298,8 +303,15 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 	})
 }
 
-// scan narrows a change batch to its Work Roots when allowed, else scans the whole library.
-func (s *Scheduler) scan(ctx context.Context, id string, st *state, b batch, why trigger, narrow bool) (bool, error) {
+// prepare narrows a change batch to its Work Roots when allowed, else scans the whole library.
+func (s *Scheduler) prepare(
+	ctx context.Context,
+	id string,
+	st *state,
+	b batch,
+	why trigger,
+	narrow bool,
+) (scan.Batch, error) {
 	check := func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -311,28 +323,24 @@ func (s *Scheduler) scan(ctx context.Context, id string, st *state, b batch, why
 		}
 		return ctx.Err()
 	}
-	root, dirty := st.root, b.paths
-	req := inventory.Request{LibraryID: id, RootPath: root, Automatic: true, DirtyDirectories: dirty}
-	if narrow {
-		var err error
-		if req.SelectedRoots, err = s.scope.selected(check, root, dirty); err != nil {
-			if stopped := check(); stopped != nil {
-				return false, stopped
-			}
-			failure := inventory.ScanFailure(err)
-			if recordErr := s.libs.RecordScanState(id, "failed", failure.Message, time.Now()); recordErr != nil {
-				slog.Error("scan outcome recording failed", "library_id", id, "err", recordErr)
-			}
-			slog.Error("automatic scan work root rejected", "library_id", id, "code", failure.Code, "err", err)
-			return false, failure
+	prepared := scan.Batch{Dirty: b.paths, Check: check}
+	if !narrow {
+		return prepared, nil
+	}
+	selected, err := s.scope.selected(check, st.root, b.paths)
+	if err != nil {
+		if stopped := check(); stopped != nil {
+			return scan.Batch{}, stopped
 		}
+		failure := inventory.ScanFailure(err)
+		if recordErr := s.libs.RecordScanState(id, "failed", failure.Message, time.Now()); recordErr != nil {
+			slog.Error("scan outcome recording failed", "library_id", id, "err", recordErr)
+		}
+		slog.Error("automatic scan work root rejected", "library_id", id, "code", failure.Code, "err", err)
+		return scan.Batch{}, failure
 	}
-	if err := check(); err != nil {
-		return false, err
-	}
-	req.BeforeStat = check
-	_, err := s.scanner.Scan(ctx, req, nil)
-	return req.SelectedRoots == nil, err
+	prepared.Selected = selected
+	return prepared, nil
 }
 
 func busy(err error) bool {

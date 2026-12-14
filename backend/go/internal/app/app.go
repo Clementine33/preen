@@ -39,6 +39,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 	"github.com/Clementine33/preen/backend/internal/notify"
 	"github.com/Clementine33/preen/backend/internal/works/coverdelivery"
 	"github.com/Clementine33/preen/backend/internal/works/refresh"
@@ -398,11 +399,16 @@ func startUpdateCheck(ctx context.Context, service *updatecheck.Service) <-chan 
 	return done
 }
 
-func startAutomaticScans(ctx context.Context, svc services, repo *sqlite.Repository) *autoscan.Scheduler {
+func startAutomaticScans(
+	ctx context.Context,
+	svc services,
+	repo *sqlite.Repository,
+	scans *scan.Service,
+) *autoscan.Scheduler {
 	auto, err := autoscan.Start(
 		ctx,
 		svc.library,
-		svc.scan,
+		scans,
 		filesystem.Watch(repo.ListInventoryDirectories),
 		autoscan.Scope{WorkRoots: repo.ListLibraryWorkRoots, Resolve: filesystem.ResolveMember},
 		svc.worksChanged.Notify,
@@ -460,7 +466,8 @@ func runServer(
 	// anything: nothing else is alive yet, so it is the cheapest pass the
 	// process will ever run, and no client can be refused by it.
 	maintenanceLoop.Pass(ctx)
-	auto := startAutomaticScans(ctx, services, repo)
+	scans := scan.New(services.scan, services.intake.Dispatch)
+	auto := startAutomaticScans(ctx, services, repo, scans)
 	services.workset.DispatcherHandle().Start()
 	coversDone := startCoverWorkers(ctx, services.covers)
 	maintenanceDone := startMaintenance(ctx, maintenanceLoop)
@@ -470,6 +477,7 @@ func runServer(
 	handlers := newActiveHandlers(httpapi.NewServer(httpapi.Dependencies{
 		Library:        services.library,
 		AutoScan:       auto,
+		ManualScan:     scans.Manual(auto.Manual),
 		RootCheck:      filesystem.CheckLibraryRoot,
 		Catalog:        services.catalog,
 		Token:          server.Token,

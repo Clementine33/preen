@@ -9,6 +9,7 @@ import (
 
 	"github.com/Clementine33/preen/backend/internal/admission"
 	"github.com/Clementine33/preen/backend/internal/inventory"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 	"github.com/Clementine33/preen/backend/internal/librarypath"
 )
 
@@ -78,7 +79,7 @@ func scanRootPath(w http.ResponseWriter, libraryRoot string, requested *string) 
 // stays synchronous over the request lifecycle: the scan runs with
 // r.Context(), so a client disconnect cancels the scan.
 //
-// Admission is taken here, before the stream is committed: a refusal is a 409
+// Admission precedes Start, before the stream is committed: a refusal is a 409
 // envelope, never an event inside a response that already answered 200.
 func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 	lib, ok := s.library(w, r)
@@ -106,87 +107,58 @@ func (s *Server) postLibraryScan(w http.ResponseWriter, r *http.Request) {
 	// The scanning entry is optional in Dependencies (nil until wired); guard
 	// before streaming so an unwired server reports a terminal error and a
 	// failed scan state instead of panicking mid-stream.
-	if s.deps.Inventory == nil {
+	if s.deps.ManualScan == nil {
 		_ = s.deps.Library.RecordScanState(lib.ID, "failed", "scan service not configured", time.Now())
 		writeError(w, http.StatusInternalServerError, "INTERNAL", "scan service not configured")
 		return
 	}
 
-	// Registered before release so it runs after it: the intake run must not
-	// start while this scan still holds the admission slot (ADR 0021).
-	scanCompleted := false
-	defer func() {
-		if scanCompleted && s.deps.Intake != nil {
-			s.deps.Intake.Dispatch(lib.ID)
-		}
-	}()
-	release, err := s.deps.Inventory.AdmitLibraryScan(lib.RootPath)
-	if err != nil {
+	target := scan.Target{LibraryID: lib.ID, RootPath: rootPath}
+	if err := s.deps.ManualScan(r.Context(), target, req.Mode != nil, scanStream(w, rootPath)); err != nil {
 		writeScanAdmissionError(w, err)
-		return
 	}
-	defer release()
+}
 
-	sw, err := newSSEWriter(w)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL", "streaming not supported")
-		return
-	}
-
-	// SSE response headers. WriteHeader commits the 200 with the stream headers
-	// before the first event is written.
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("X-Accel-Buffering", "no")
-	w.WriteHeader(http.StatusOK)
-
-	if sendErr := sw.Send("started", scanEventData{Stage: "scan", Message: "Scanning " + rootPath}); sendErr != nil {
-		return
-	}
-
-	var finish func(error)
-	var dirty []string
-	if s.deps.AutoScan != nil {
-		dirty, finish = s.deps.AutoScan.Manual(lib.ID)
-	}
-	result, err := s.deps.Inventory.Scan(
-		r.Context(),
-		inventory.Request{LibraryID: lib.ID, RootPath: rootPath, Full: req.Mode != nil, DirtyDirectories: dirty},
-		func(ev inventory.Event) {
-			// The entry emits started/progress/completed internally; only
-			// progress is forwarded, the handler owns the terminal events.
+func scanStream(w http.ResponseWriter, rootPath string) scan.Stream {
+	var sw *SSEWriter
+	return scan.Stream{
+		Start: func() error {
+			var err error
+			sw, err = newSSEWriter(w)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "INTERNAL", "streaming not supported")
+				return err
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.Header().Set("Cache-Control", "no-cache")
+			w.Header().Set("X-Accel-Buffering", "no")
+			w.WriteHeader(http.StatusOK)
+			return sw.Send("started", scanEventData{Stage: "scan", Message: "Scanning " + rootPath})
+		},
+		Progress: func(ev inventory.Event) {
 			if ev.Type == "progress" {
 				_ = sw.Send("progress", scanEventData{
-					Stage:        "scan",
-					FilesScanned: ev.FilesScanned,
-					DirsScanned:  ev.DirsScanned,
+					Stage: "scan", FilesScanned: ev.FilesScanned, DirsScanned: ev.DirsScanned,
 				})
 			}
 		},
-	)
-	if finish != nil {
-		finish(err)
+		End: func(result inventory.Result, err error) {
+			if err != nil {
+				sendScanError(sw, err)
+				return
+			}
+			_ = sw.Send("completed", scanEventData{
+				Stage:                   "scan",
+				ScanID:                  result.ScanID,
+				RootPath:                result.RootPath,
+				FilesScanned:            result.FilesScanned,
+				DirsWithMultipleNumbers: result.DirsWithMultipleNumbers,
+				ExampleDirs:             result.ExampleDirs,
+				ExamplesTruncated:       result.ExamplesTruncated,
+				UnaddressableNames:      result.Unaddressable,
+			})
+		},
 	}
-	if err != nil {
-		sendScanError(sw, err)
-		return
-	}
-
-	scanCompleted = true
-
-	// The scanned inventory is the overview's whole input: there is no separate
-	// derived folder table to rebuild, which is why a rescan cannot renumber
-	// anything the workbench navigates by.
-	_ = sw.Send("completed", scanEventData{
-		Stage:                   "scan",
-		ScanID:                  result.ScanID,
-		RootPath:                result.RootPath,
-		FilesScanned:            result.FilesScanned,
-		DirsWithMultipleNumbers: result.DirsWithMultipleNumbers,
-		ExampleDirs:             result.ExampleDirs,
-		ExamplesTruncated:       result.ExamplesTruncated,
-		UnaddressableNames:      result.Unaddressable,
-	})
 }
 
 func sendScanError(sw *SSEWriter, err error) {

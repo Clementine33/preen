@@ -14,6 +14,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 )
 
 type wakeRecorder struct {
@@ -21,9 +22,8 @@ type wakeRecorder struct {
 	reason string
 }
 
-func (w *wakeRecorder) Wake(id string)                      { w.ids = append(w.ids, id) }
-func (w *wakeRecorder) Status(string) (bool, string)        { return false, w.reason }
-func (*wakeRecorder) Manual(string) ([]string, func(error)) { return nil, nil }
+func (w *wakeRecorder) Wake(id string)               { w.ids = append(w.ids, id) }
+func (w *wakeRecorder) Status(string) (bool, string) { return false, w.reason }
 
 func TestLibraryCatchUpLifecycle(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
@@ -31,9 +31,9 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	changed := make(chan struct{}, 1)
 	var scheduler *autoscan.Scheduler
 	engine := newTestServer(t, func(d *httpapi.Dependencies, repo *sqlite.Repository) {
-		wireInventory(d, repo, nil)
+		scans := scan.New(wireInventory(d, repo, nil), nil)
 		var err error
-		scheduler, err = autoscan.Start(ctx, d.Library, d.Inventory, nil, autoscan.Scope{}, func() {
+		scheduler, err = autoscan.Start(ctx, d.Library, scans, nil, autoscan.Scope{}, func() {
 			select {
 			case changed <- struct{}{}:
 			default:
@@ -43,6 +43,7 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		d.AutoScan = scheduler
+		d.ManualScan = scans.Manual(scheduler.Manual)
 		d.Library.OnChange = scheduler.Reload
 	})
 	root := filepath.Join(t.TempDir(), "music")

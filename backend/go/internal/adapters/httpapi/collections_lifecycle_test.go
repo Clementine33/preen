@@ -14,7 +14,6 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/collections"
-	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
 )
 
@@ -48,16 +47,12 @@ func TestCollectionsPersistAcrossRepositoryReopen(t *testing.T) {
 
 func TestCollectionsSurviveScanAndLibraryRemoval(t *testing.T) {
 	_, repo := collectionServer(t)
-	server := wirecheck.Handler(t, httpapi.NewServer(httpapi.Dependencies{
+	deps := httpapi.Dependencies{
 		Collections: collections.NewService(repo),
 		Library:     library.NewService(repo, nil, repo, filesystem.ResolveMember),
-		Inventory: inventory.NewService(inventory.NewPipeline(
-			sqlite.NewScanStaging(repo),
-			filesystem.WalkRootEntriesParallel,
-			filesystem.WalkFolderEntries,
-			nil,
-		), repo, nil, repo.UpdateLibraryScanState),
-	}))
+	}
+	wireInventory(&deps, repo, nil)
+	server := wirecheck.Handler(t, httpapi.NewServer(deps))
 	collection := newCollectionPath(t, server, "Across libraries")
 	for _, rj := range []string{"RJ00000001", "RJ00000002"} {
 		root := t.TempDir()

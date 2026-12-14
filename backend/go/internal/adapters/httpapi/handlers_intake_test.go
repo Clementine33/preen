@@ -162,7 +162,6 @@ func TestIntakeLedgerIgnore(t *testing.T) {
 
 type stubRuns struct{ run *intake.Run }
 
-func (stubRuns) Dispatch(string)                       {}
 func (s stubRuns) LastRun(string) (*intake.Run, error) { return s.run, nil }
 
 func TestIntakeLedgerReadCarriesTheLatestRun(t *testing.T) {

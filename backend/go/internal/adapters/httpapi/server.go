@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"path"
@@ -15,6 +16,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/intake"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/library"
+	"github.com/Clementine33/preen/backend/internal/library/scan"
 	"github.com/Clementine33/preen/backend/internal/notify"
 	"github.com/Clementine33/preen/backend/internal/thumbnail"
 	"github.com/Clementine33/preen/backend/internal/updatecheck"
@@ -23,10 +25,8 @@ import (
 	"github.com/Clementine33/preen/backend/internal/workset"
 )
 
-// Dependencies carries the wiring for the HTTP API. Inventory is used by the
-// scan and refresh routes; WorksetService by the workset routes; Catalog by the
-// settings routes that hold the classifier tag library. Any
-// may be nil until wired, and the handlers guard against that.
+// Dependencies carries the wiring for the HTTP API. ManualScan runs library
+// scans and Inventory refreshes members. Handlers guard optional services.
 type Dependencies struct {
 	// Library is the media-library business entry: creation, edits and
 	// deletions go through it, so a deletion takes the admission slot without
@@ -35,7 +35,6 @@ type Dependencies struct {
 	AutoScan interface {
 		Wake(string)
 		Status(string) (bool, string)
-		Manual(string) ([]string, func(error))
 	}
 	// RootCheck optionally verifies at creation that a library root exists as
 	// a directory; nil skips it.
@@ -50,7 +49,11 @@ type Dependencies struct {
 	DiagnosticLog func() []byte
 	// WebRoot optionally serves the built application, confined to this directory.
 	WebRoot    *os.Root
-	Inventory  inventory.Service
+	ManualScan scan.Manual
+	Inventory  interface {
+		AdmitMemberRefresh(string) (func(), error)
+		RefreshMember(context.Context, string, string) error
+	}
 	MediaFacts *inventory.MediaEnricher
 	// WorksChanged signals committed catalog changes on the same root stream
 	// as MediaFacts; LocalCovers adds each listed work's on-disk cover.
@@ -72,15 +75,12 @@ type Dependencies struct {
 	Cleanup *cleanup.Service
 	// UpdateCheck is the process's one release check; nil reads as none.
 	UpdateCheck *updatecheck.Service
-	// Intake dispatches the Automation Run after a successful scan and reports
-	// each library's latest run; nil means no intake is wired.
+	// Intake reports the latest run for each library.
 	Intake IntakeRuns
 }
 
-// IntakeRuns is the intake service as the scan and intake routes use it.
+// IntakeRuns is the intake read port.
 type IntakeRuns interface {
-	// Dispatch starts a run for the library in the background.
-	Dispatch(libraryID string)
 	// LastRun returns the library's latest run, nil when it has none.
 	LastRun(libraryID string) (*intake.Run, error)
 }

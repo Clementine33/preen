@@ -1,4 +1,4 @@
-import type { Library } from '@/lib/api/types'
+import type { Library, UpdateLibraryInput } from '@/lib/api/types'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -285,5 +285,62 @@ describe('worksets page: library settings save', () => {
     await submit()
 
     expect(updateLibrary).not.toHaveBeenCalled()
+  })
+
+  it('after a committed PATCH and a failed default write, a retry sends only the flipped-back setting', async () => {
+    const listLibraries = vi.fn(async () => [
+      library('lib-a', 'Archive', { auto_scan: false }),
+    ])
+    const updateLibrary = vi.fn(async (id: string, input: UpdateLibraryInput) => library(id, 'Archive', { auto_scan: input.auto_scan ?? false }))
+    const putPreferences = vi.fn()
+      .mockRejectedValueOnce(new Error('preferences write failed'))
+      .mockImplementation(async input => input)
+    await mountPage(apiStub({ listLibraries, updateLibrary, putPreferences }))
+    document.querySelector<HTMLButtonElement>('[data-testid="edit-lib-a"]')!.click()
+    await flushPromises()
+    const autoScan = () => document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!
+
+    autoScan().click()
+    document.querySelector<HTMLInputElement>('[data-testid="library-default"]')!.click()
+    await submit()
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-a', { auto_scan: true })
+    expect(document.querySelector('form')).not.toBeNull()
+
+    autoScan().click()
+    await submit()
+    expect(updateLibrary).toHaveBeenCalledTimes(2)
+    expect(updateLibrary).toHaveBeenLastCalledWith('lib-a', { auto_scan: false })
+    expect(putPreferences).toHaveBeenLastCalledWith({ default_library_id: 'lib-a' })
+    expect(document.querySelector('form')).toBeNull()
+  })
+
+  it('keeps the chosen settings of a new library when its follow-up PATCH fails, and retries them', async () => {
+    const createLibrary = vi.fn(async () => library('lib-new', 'New'))
+    const updateLibrary = vi.fn()
+      .mockRejectedValueOnce(new Error('patch failed'))
+      .mockImplementation(async (id: string) => library(id, 'New'))
+    await mountPage(apiStub({
+      listLibraries: vi.fn(async () => []),
+      createLibrary,
+      updateLibrary,
+    }))
+    document.querySelector<HTMLButtonElement>('[data-testid="empty-add-library"]')!.click()
+    await flushPromises()
+    nameInput().value = 'New'
+    nameInput().dispatchEvent(new Event('input'))
+    const root = document.querySelector<HTMLInputElement>('[data-testid="library-root"]')!
+    root.value = '/lib-new'
+    root.dispatchEvent(new Event('input'))
+    document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.click()
+    document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!.click()
+    await submit()
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-new', { storage_class: 'hdd', remote: true, auto_scan: false })
+    expect(document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.checked).toBe(true)
+    expect(document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!.checked).toBe(false)
+
+    await submit()
+    expect(createLibrary).toHaveBeenCalledOnce()
+    expect(updateLibrary).toHaveBeenLastCalledWith('lib-new', { remote: true, auto_scan: false })
+    expect(document.querySelector('form')).toBeNull()
   })
 })

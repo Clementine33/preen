@@ -70,19 +70,20 @@ function openEdit(libraryId: string) {
 }
 
 async function saveLibrary(
-  { storage_class, remote, auto_scan, is_default, changes, ...input }: CreateLibraryInput & {
+  { storage_class, remote, auto_scan, is_default, changes, committed, ...input }: CreateLibraryInput & {
     storage_class: StorageClass
     remote: boolean
     auto_scan: boolean
     is_default?: boolean
     changes?: UpdateLibraryInput
+    committed?: (fields: UpdateLibraryInput) => void
   },
 ) {
   saving.value = true
   try {
     if (editing.value && editingLibrary.value) {
       // Partial PATCH: untouched settings stay as the server has them.
-      await edit.save(editingLibrary.value.id, { ...changes, is_default })
+      await edit.save(editingLibrary.value.id, { ...changes, is_default }, committed)
     }
     else {
       const created = await createMutation.mutateAsync(input)

@@ -440,14 +440,15 @@ function openManager() {
   managerOpen.value = true
 }
 
-async function saveLibrary({ is_default, changes }: CreateLibraryInput & {
+async function saveLibrary({ is_default, changes, committed }: CreateLibraryInput & {
   is_default?: boolean
   changes?: UpdateLibraryInput
+  committed?: (fields: UpdateLibraryInput) => void
 }) {
   if (!activeLibrary.value)
     return
   try {
-    await libraryEdit.save(activeLibrary.value.id, { ...changes, is_default })
+    await libraryEdit.save(activeLibrary.value.id, { ...changes, is_default }, committed)
     managerOpen.value = false
   }
   catch {

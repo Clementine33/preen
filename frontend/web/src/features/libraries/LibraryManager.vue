@@ -21,12 +21,15 @@ const emit = defineEmits<{
   // names one that exists, so a new library is set default by editing it.
   // `changes` likewise: only the settings edited since the form opened, so a
   // save never re-sends values another client may have changed meanwhile.
+  // The host reports each written PATCH through `committed`, so a retry after
+  // a later failure diffs against what the server now holds.
   save: [value: CreateLibraryInput & {
     storage_class: StorageClass
     remote: boolean
     auto_scan: boolean
     is_default?: boolean
     changes?: UpdateLibraryInput
+    committed?: (fields: UpdateLibraryInput) => void
   }]
   remove: [id: string]
 }>()
@@ -55,9 +58,21 @@ watch(
     () => props.open,
     () => props.library?.id,
   ],
-  () => {
-    if (!props.open)
+  ([open, id], [wasOpen, oldId]) => {
+    if (!open)
       return
+    // A create just became an edit: keep the user's settings for the follow-up
+    // PATCH (and its retry), diffing them against the new library's defaults.
+    if (wasOpen && !oldId && id && props.library) {
+      const created = props.library
+      initial = {
+        name: created.name,
+        storage_class: created.storage_class,
+        remote: created.remote,
+        auto_scan: created.auto_scan,
+      }
+      return
+    }
     name.value = props.library?.name ?? ''
     rootPath.value = props.library?.root_path ?? ''
     ssd.value = props.library?.storage_class === 'ssd'
@@ -88,6 +103,7 @@ function submit() {
           changes: Object.fromEntries(
             Object.entries(current).filter(([key, value]) => value !== initial[key as keyof typeof initial]),
           ) as UpdateLibraryInput,
+          committed: (fields: UpdateLibraryInput) => Object.assign(initial, fields),
         }
       : {}),
   })

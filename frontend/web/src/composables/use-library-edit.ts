@@ -33,11 +33,20 @@ export function useLibraryEdit() {
       : null
   })
 
-  /** Throws on failure. Only the fields given are written. */
-  async function save(id: string, input: UpdateLibraryInput & { is_default?: boolean }) {
+  /**
+   * Throws on failure. Only the fields given are written; `committed` hears
+   * them once the PATCH lands, even if the default-library write then fails.
+   */
+  async function save(
+    id: string,
+    input: UpdateLibraryInput & { is_default?: boolean },
+    committed?: (fields: UpdateLibraryInput) => void,
+  ) {
     const { is_default, ...fields } = input
-    if (Object.keys(fields).length > 0)
+    if (Object.keys(fields).length > 0) {
       await updateMutation.mutateAsync({ id, input: fields })
+      committed?.(fields)
+    }
     if (is_default !== undefined && is_default !== (defaultLibraryId.value === id))
       await setDefault.mutateAsync(is_default ? id : null)
   }

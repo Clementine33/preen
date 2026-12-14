@@ -71,6 +71,7 @@ describe('libraryManager storage class', () => {
           auto_scan: true,
           is_default: false,
           changes: { storage_class: 'hdd' },
+          committed: expect.any(Function),
         },
       ],
     ])
@@ -160,6 +161,7 @@ describe('libraryManager default library', () => {
           auto_scan: true,
           is_default: false,
           changes: {},
+          committed: expect.any(Function),
         },
       ],
     ])

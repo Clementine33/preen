@@ -14,6 +14,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/library/autoscan"
+	"github.com/Clementine33/preen/backend/internal/testutil/wirecheck"
 )
 
 type wakeRecorder struct {
@@ -62,13 +63,13 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	scheduler.Wake(id)
 	select {
 	case <-changed:
+		check(true)
 		w := doRequest(t, engine, http.MethodGet, path, nil, nil)
 		var lib libraryBody
 		if err := json.Unmarshal(
 			w.Body.Bytes(),
 			&lib,
-		); err != nil || lib.LastScanStatus != "failed" ||
-			!scheduler.Pending(id) {
+		); err != nil || lib.LastScanStatus != "failed" {
 			t.Fatalf("notification before failure recorded: %s", w.Body.String())
 		}
 	case <-time.After(5 * time.Second):
@@ -91,6 +92,15 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	req := httptest.NewRequestWithContext(requestCtx, http.MethodPost, path+"/scans", strings.NewReader("{}"))
 	response := httptest.NewRecorder()
 	engine.ServeHTTP(response, req)
+	wirecheck.AssertHTTP(
+		t,
+		req.Method,
+		req.URL.Path,
+		response.Code,
+		map[string]string{},
+		response.Body.Bytes(),
+		response.Header().Get("Content-Type"),
+	)
 	if !strings.Contains(response.Body.String(), "event: cancelled") {
 		t.Fatal(response.Body.String())
 	}
@@ -107,11 +117,11 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	scan(map[string]string{"mode": "full"}, "completed")
 	check(false)
 	other := createLibraryViaAPI(t, engine, "Other", t.TempDir())
-	if !scheduler.Pending(other) {
+	if pending, _ := scheduler.Status(other); !pending {
 		t.Fatal("new library should be pending")
 	}
 	w := doRequest(t, engine, http.MethodDelete, "/api/v1/libraries/"+other, nil, nil)
-	if w.Code != http.StatusNoContent || scheduler.Pending(other) {
+	if pending, _ := scheduler.Status(other); w.Code != http.StatusNoContent || pending {
 		t.Fatalf("delete: %s", w.Body.String())
 	}
 }

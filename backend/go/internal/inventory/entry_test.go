@@ -428,3 +428,14 @@ func TestAutomaticScanKeepsItsMergeToItsRoot(t *testing.T) {
 		t.Errorf("merge scopes = %q, want manual \"\" then automatic %q", merged, root)
 	}
 }
+
+func TestCanceledScanSkipsRootStat(t *testing.T) {
+	svc, recorded, _ := newEntry(t, &fakeScanStore{})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	req := inventory.Request{LibraryID: "a", RootPath: filepath.Join(t.TempDir(), "missing"), Automatic: true}
+	_, err := svc.Scan(ctx, req, nil)
+	if !errors.Is(err, context.Canceled) || len(*recorded) != 1 || (*recorded)[0] != "canceled:" {
+		t.Fatalf("expected cancellation before missing root validation: %v %v", err, *recorded)
+	}
+}

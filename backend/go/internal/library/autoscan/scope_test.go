@@ -116,17 +116,55 @@ func TestChangeBatchScope(t *testing.T) {
 			t.Fatal("failed selected scan cleared pending")
 		}
 		p.scanErr = nil
-		s.Wake("a")
-		synctest.Wait()
+		advance(s, 56*time.Minute)
 		slices.Sort(p.dirty)
 		if p.scans != 5 || p.selected != nil || !slices.Equal(p.dirty, []string{"音乐/RJ1", "音乐/RJ2/x"}) {
 			t.Fatalf("failure lost the batch: dirty %q selected %q", p.dirty, p.selected)
 		}
-		rejected = &fileops.PathError{Code: fileops.CodeSymlink}
+		rejected = &fileops.PathError{Code: fileops.CodeSymlink, Message: "symbolic link"}
+		before := p.notifications
 		l.emit("音乐/RJ1")
 		advance(s, time.Minute)
+		if p.records != 1 || p.lib.LastScanStatus != "failed" ||
+			p.lib.LastScanError != "Scan failed: "+rejected.Error() {
+			t.Fatalf("unexpected scan state: %+v", p.lib)
+		}
+		if p.notifiedAtRecord != before || p.notifications != before+1 {
+			t.Fatalf("failure not recorded before notification: %+v %+v", p, p.lib)
+		}
 		if p.scans != 5 || !s.Pending("a") {
 			t.Fatalf("rejected root was scanned or hidden: %d %v %q", p.scans, s.Pending("a"), p.selected)
+		}
+	})
+}
+
+func TestDisableDuringWorkRootQuery(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		l := &listener{}
+		p := &ports{
+			lib:   &library.Library{ID: "a", RootPath: "/music", AutoScan: true, StorageClass: library.StorageSSD},
+			watch: l.watch,
+		}
+		started, release := make(chan struct{}), make(chan struct{})
+		p.scope.WorkRoots = func(string) ([]string, error) {
+			close(started)
+			<-release
+			return []string{"A"}, nil
+		}
+		p.scope.Resolve = func(string, string) (string, error) { t.Error("resolved after disable"); return "", nil }
+		s, cancel := start(t, p)
+		defer cancel()
+		_, finish := s.Manual("a")
+		finish(nil)
+		synctest.Wait()
+		l.emit("A")
+		<-started
+		p.lib.AutoScan = false
+		s.Reload("a")
+		close(release)
+		synctest.Wait()
+		if p.scans != 0 || p.records != 0 || p.releases != 1 {
+			t.Fatalf("disabled during query: %+v", p)
 		}
 	})
 }

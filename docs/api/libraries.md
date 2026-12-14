@@ -120,9 +120,11 @@ An explicit Member Files refresh (including opening that view), a file
 operation returning item results, or the end of actual workset execution
 (including rename and batch execution) provides one Wake Opportunity for its
 library. A cached tree read, admission refusal or preparation failure provides
-none. If still pending, Preen attempts one ordinary whole-library scan after
-the operation releases its resources. Directory reuse and the in-place rewrite
-limits below apply. Automatic scans never request Full Rescan or open a scan
+none. For an HDD or Remote Library that is still pending, Preen attempts one
+ordinary whole-library scan after the operation releases its resources.
+Local SSD libraries skip Wake Opportunities and use the hourly timer for
+catch-up unless a change batch or manual scan covers it first. Directory reuse
+and the in-place rewrite limits below apply. Automatic scans never request Full Rescan or open a scan
 stream. Busy admission, active execution or planning, and `SCAN_IN_PROGRESS`
 at admission or session creation skip the opportunity without queuing work,
 changing `last_scan_*` or clearing the flag.
@@ -135,13 +137,15 @@ with no timer, disk access or notification at expiry. Automatic scans record
 their terminal status and then signal [works_changed](works.md), including
 on failure and cancellation.
 
-An enabled `ssd` library that is not `remote` also gets the same ordinary
+An enabled `ssd` library that is not `remote` gets an ordinary
 whole-library scan every hour, even without known changes, counted from process
 start, enablement or the edit that switched it into that combination; the
-interval is fixed, not a setting. A busy tick is skipped without a make-up run
-and leaves the flag set, and a tick that arrives clearly late (such as after
-system suspend) only schedules the next. Switching `storage_class` or `remote`
-starts or cancels the hourly timer at once without affecting a scan already
+interval is fixed, not a setting. A busy tick leaves `catch_up_pending` unchanged
+and waits for the next hourly tick without queuing a retry. A tick that arrives
+clearly late (such as after system suspend) only schedules the next. An hourly
+scan includes all known changed directories and closes their debounce window,
+even if the window is still open or expires at the same time.
+Switching `storage_class` or `remote` starts or cancels the hourly timer at once without affecting a scan already
 running. Remote and `hdd` libraries have no periodic scans.
 
 ### Local change signals

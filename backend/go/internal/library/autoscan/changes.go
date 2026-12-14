@@ -120,13 +120,14 @@ type batch struct {
 	window    *window
 	loss      uint64
 	needsSync bool
+	whole     bool
 	started   time.Time
 }
 
-func (st *state) take(catchUp bool) batch {
+func (st *state) take() batch {
 	b := batch{
 		paths: slices.Collect(maps.Keys(st.dirty)), window: st.window, loss: st.loss,
-		needsSync: st.needsSync || catchUp && st.initialSync,
+		needsSync: st.needsSync,
 		started:   wallNow(),
 	}
 	st.needsSync = false
@@ -143,7 +144,8 @@ func (s *Scheduler) Manual(id string) ([]string, func(error)) {
 	if st == nil {
 		return nil, nil
 	}
-	b := st.take(true)
+	b := st.take()
+	b.whole = true
 	return b.paths, func(err error) {
 		s.mu.Lock()
 		changed := false
@@ -167,7 +169,7 @@ func (s *Scheduler) finish(id string, st *state, b batch, err error) {
 		st.success = time.Now().UTC()
 		if st.syncDirs == nil {
 			s.listen(id, st, b.started)
-		} else if b.needsSync {
+		} else if b.needsSync || b.whole && st.initialSync {
 			st.initialSync = false
 			// A queued refresh will read the latest committed inventory.
 			select {

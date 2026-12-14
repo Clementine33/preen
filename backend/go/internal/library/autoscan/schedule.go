@@ -21,6 +21,7 @@ import (
 type Libraries interface {
 	List() ([]*library.Library, error)
 	Get(string) (*library.Library, error)
+	RecordScanState(id, status, message string, at time.Time) error
 }
 
 type Scanner interface {
@@ -33,6 +34,7 @@ type state struct {
 	remote      bool
 	success     time.Time
 	attempted   time.Time
+	hourlyDue   time.Time
 	cancel      context.CancelFunc
 	timer       *time.Timer
 	watchCtx    context.Context
@@ -134,6 +136,7 @@ func (s *Scheduler) Reload(id string) {
 	lib, err := s.libs.Get(id)
 	if err != nil && !errors.Is(err, library.ErrLibraryNotFound) {
 		slog.Error("automatic scan configuration reload failed", "library_id", id, "err", err)
+		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -160,9 +163,7 @@ func (s *Scheduler) Reload(id string) {
 		if old.remote != lib.Remote {
 			old.stopWatch()
 			old.remote = lib.Remote
-			if !lib.Remote || len(old.dirty) > 0 {
-				old.lost()
-			}
+			old.lost()
 			old.reason = ""
 		}
 		// Only a switch into or out of local SSD restarts or cancels the hour.
@@ -189,7 +190,7 @@ func (s *Scheduler) enable(lib *library.Library) {
 // arm schedules hourly ticks; the caller holds mu or owns st exclusively. A
 // busy or late tick is skipped rather than made up.
 func (s *Scheduler) arm(id string, st *state) {
-	due := wallNow().Add(time.Hour)
+	st.hourlyDue = wallNow().Add(time.Hour)
 	var t *time.Timer
 	t = time.AfterFunc(time.Hour, func() {
 		s.mu.Lock()
@@ -199,20 +200,14 @@ func (s *Scheduler) arm(id string, st *state) {
 		}
 		now := wallNow()
 		// A simultaneous change may already have completed before this callback.
-		skip := now.Sub(due) > time.Minute || !st.attempted.Before(due)
-		due = now.Add(time.Hour)
+		skip := now.Sub(st.hourlyDue) > time.Minute || !st.attempted.Before(st.hourlyDue)
+		st.hourlyDue = now.Add(time.Hour)
 		t.Reset(time.Hour)
 		if !skip {
 			s.try(id, st, tick)
 		}
 	})
 	st.timer = t
-}
-
-func (s *Scheduler) Pending(id string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.enabled[id].pending()
 }
 
 func (s *Scheduler) Wake(id string) {
@@ -232,13 +227,22 @@ const (
 func (st *state) eligible(why trigger) bool {
 	switch why {
 	case wake:
-		return st.pending() && st.window == nil
+		return st.timer == nil && st.pending() && st.window == nil
 	case tick:
-		return st.timer != nil && (st.window == nil || !wallNow().Before(st.window.due))
+		return st.timer != nil
 	case change:
-		return st.window != nil && !wallNow().Before(st.window.due)
+		return !st.remote && st.window != nil && !wallNow().Before(st.window.due)
 	}
 	return false
+}
+
+// The change callback can win the lock before the hourly timer.
+func (st *state) coalesce(why trigger) trigger {
+	late := st.attempted.Sub(st.hourlyDue)
+	if why == change && st.timer != nil && late >= 0 && late <= time.Minute {
+		return tick
+	}
+	return why
 }
 
 // try starts at most one attempt per library. The caller holds mu.
@@ -249,6 +253,7 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 	ctx, cancel := context.WithCancel(s.ctx)
 	st.cancel = cancel
 	st.attempted = wallNow()
+	why = st.coalesce(why)
 	idle := st.idle
 	w := st.window
 	s.workers.Go(func() {
@@ -265,9 +270,9 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 		ran := current && err == nil
 		if ran {
 			narrow := why == change && !st.pending()
-			batch := st.take(why != change)
+			batch := st.take()
 			s.mu.Unlock()
-			err = s.scan(ctx, id, st.root, batch.paths, narrow)
+			batch.whole, err = s.scan(ctx, id, st.root, batch.paths, narrow)
 			s.mu.Lock()
 			if s.enabled[id] == st {
 				s.finish(id, st, batch, err)
@@ -297,17 +302,27 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 }
 
 // scan narrows a change batch to its Work Roots when allowed, else scans the whole library.
-func (s *Scheduler) scan(ctx context.Context, id, root string, dirty []string, narrow bool) error {
+func (s *Scheduler) scan(ctx context.Context, id, root string, dirty []string, narrow bool) (bool, error) {
 	req := inventory.Request{LibraryID: id, RootPath: root, Automatic: true, DirtyDirectories: dirty}
 	if narrow {
 		var err error
-		if req.SelectedRoots, err = s.scope.selected(root, dirty); err != nil {
-			slog.Error("automatic scan work root rejected", "library_id", id, "err", err)
-			return err
+		if req.SelectedRoots, err = s.scope.selected(ctx, root, dirty); err != nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			failure := inventory.ScanFailure(err)
+			if recordErr := s.libs.RecordScanState(id, "failed", failure.Message, time.Now()); recordErr != nil {
+				slog.Error("scan outcome recording failed", "library_id", id, "err", recordErr)
+			}
+			slog.Error("automatic scan work root rejected", "library_id", id, "code", failure.Code, "err", err)
+			return false, failure
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
 	_, err := s.scanner.Scan(ctx, req, nil)
-	return err
+	return req.SelectedRoots == nil, err
 }
 
 func busy(err error) bool {

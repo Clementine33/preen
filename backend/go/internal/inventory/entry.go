@@ -245,6 +245,10 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 		return s.fail(req, scanErr, emit)
 	}
 
+	if err := ctx.Err(); err != nil {
+		return s.canceled(req, emit, err)
+	}
+
 	// Classify validation failures so a missing root, a non-directory root,
 	// and an inaccessible root (e.g. EACCES) are not conflated, and report each
 	// as a terminal `error` event per the scan lifecycle contract.
@@ -290,20 +294,14 @@ func (s *service) Scan(ctx context.Context, req Request, emit func(Event)) (Resu
 	scanID, err := s.runPipeline(ctx, req, folders, opts)
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
-			s.recordOutcome(req, "canceled", "")
-			emit(Event{Type: "error", Stage: "scan", Message: "scan canceled"})
-			return Result{}, err
+			return s.canceled(req, emit, err)
 		}
-		if scanErr, ok := AsError(err); ok {
-			if scanErr.Code == "SCAN_IN_PROGRESS" {
-				// Another scan of this root opened its session first: this one
-				// never ran, so the library row keeps that scan's state.
-				emit(Event{Type: "error", Stage: "scan", Message: scanErr.Message})
-				return Result{}, scanErr
-			}
-			return s.fail(req, scanErr, emit)
+		scanErr := ScanFailure(err)
+		if scanErr.Code == "SCAN_IN_PROGRESS" {
+			// Another scan opened its session first, so the row keeps that scan's state.
+			emit(Event{Type: "error", Stage: "scan", Message: scanErr.Message})
+			return Result{}, scanErr
 		}
-		scanErr := NewError(ErrKindInternal, "SCAN_FAILED", fmt.Sprintf("Scan failed: %v", err), err)
 		return s.fail(req, scanErr, emit)
 	}
 
@@ -362,6 +360,20 @@ func selectedFolders(req Request) ([]string, *Error) {
 		folders = append(folders, librarypath.JoinRel(req.RootPath, rel))
 	}
 	return folders, nil
+}
+
+// ScanFailure classifies failures from scope resolution and the scan pipeline.
+func ScanFailure(err error) *Error {
+	if e, ok := AsError(err); ok {
+		return e
+	}
+	return NewError(ErrKindInternal, "SCAN_FAILED", fmt.Sprintf("Scan failed: %v", err), err)
+}
+
+func (s *service) canceled(req Request, emit func(Event), err error) (Result, error) {
+	s.recordOutcome(req, "canceled", "")
+	emit(Event{Type: "error", Stage: "scan", Message: "scan canceled"})
+	return Result{}, err
 }
 
 // fail emits the terminal error event and records the outcome.

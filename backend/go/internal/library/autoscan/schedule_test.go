@@ -22,8 +22,9 @@ type ports struct {
 	onRelease, onScan, onAdmit             func()
 	dirty                                  []string
 	admits, releases, scans, notifications int
-	admitErr, scanErr                      error
+	getErr, admitErr, scanErr              error
 	block                                  bool
+	records, notifiedAtRecord              int
 }
 
 func (p *ports) List() ([]*library.Library, error) { return []*library.Library{p.lib}, nil }
@@ -31,7 +32,16 @@ func (p *ports) Get(string) (*library.Library, error) {
 	if p.lib == nil {
 		return nil, library.ErrLibraryNotFound
 	}
-	return p.lib, nil
+	return p.lib, p.getErr
+}
+func (p *ports) RecordScanState(id, status, message string, at time.Time) error {
+	if id != p.lib.ID || at.IsZero() {
+		panic("invalid scan state")
+	}
+	p.records++
+	p.notifiedAtRecord = p.notifications
+	p.lib.LastScanStatus, p.lib.LastScanError = status, message
+	return nil
 }
 func (p *ports) AdmitLibraryScan(root string) (func(), error) {
 	p.admits++
@@ -233,6 +243,8 @@ func TestHourlyLocalSSD(t *testing.T) {
 		}}
 		s, cancel := start(t, p)
 		defer cancel()
+		s.Wake("a")
+		synctest.Wait()
 		p.admitErr = &admission.BusyError{}
 		advance(s, 59*time.Minute)
 		if p.admits != 0 {
@@ -252,6 +264,27 @@ func TestHourlyLocalSSD(t *testing.T) {
 			if s.Pending("a") || p.scans != i || p.notifications != i {
 				t.Fatalf("tick %d: %+v", i, p)
 			}
+		}
+		p.admitErr = &admission.BusyError{}
+		advance(s, time.Minute)
+		s.Idle()
+		synctest.Wait()
+		if s.Pending("a") || p.admits != 5 || p.scans != 3 {
+			t.Fatalf("busy tick changed clean state: %+v", p)
+		}
+	})
+}
+
+func TestReloadReadFailure(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageSSD)
+		defer cancel()
+		l.emit("A")
+		p.getErr = errors.New("temporary read error")
+		s.Reload("a")
+		advance(s, time.Hour)
+		if l.stops != 0 || p.scans != 2 {
+			t.Fatalf("reload lost window or timer: %+v", p)
 		}
 	})
 }

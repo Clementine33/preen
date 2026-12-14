@@ -335,21 +335,110 @@ func TestSyncDirectoriesAfterCoveredScan(t *testing.T) {
 
 func TestStartupInventorySync(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		_, l, s, cancel := watching(t, library.StorageSSD)
+		l := &listener{}
+		inventoryDirs := []string{"A"}
+		p := &ports{
+			lib:   &library.Library{ID: "a", RootPath: "/music", AutoScan: true, StorageClass: library.StorageSSD},
+			watch: l.watch,
+			scope: fakeScope(inventoryDirs, nil),
+		}
+		s, cancel := start(t, p)
 		defer cancel()
-		l.emit("ordinary")
+		synctest.Wait()
+		watched := inventoryDirs
+		p.onScan = func() {
+			if p.selected == nil {
+				inventoryDirs = []string{"A", "B"}
+			}
+		}
+		l.emit("A")
 		advance(s, time.Minute)
-		if len(l.events.SyncDirs) != 0 {
-			t.Fatal("ordinary write reloaded startup inventory")
+		select {
+		case <-l.events.SyncDirs:
+			watched = inventoryDirs
+		default:
+			t.Fatal("startup catch-up did not refresh the watch list")
+		}
+		if !slices.Contains(watched, "B") {
+			t.Fatal("offline addition missing")
 		}
 		advance(s, 59*time.Minute)
-		if len(l.events.SyncDirs) != 1 {
-			t.Fatal("first tick missed previously unknown directories")
-		}
-		<-l.events.SyncDirs
-		advance(s, time.Hour)
 		if len(l.events.SyncDirs) != 0 {
 			t.Fatal("repeated startup sync")
 		}
 	})
+}
+
+func TestRemoteSwitchDuringBusyBatch(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageSSD)
+		defer cancel()
+		_, finish := s.Manual("a")
+		finish(nil)
+		p.onScan = func() {
+			p.lib.Remote = true
+			s.Reload("a")
+		}
+		p.scanErr = inventory.NewError(inventory.ErrKindConflict, "SCAN_IN_PROGRESS", "busy", nil)
+		l.emit("A")
+		advance(s, time.Minute)
+		p.scanErr = nil
+		p.onScan = nil
+		advance(s, time.Minute)
+		go s.Idle()
+		synctest.Wait()
+		advance(s, time.Hour)
+		if p.admits != 1 || p.scans != 1 || !s.Pending("a") {
+			t.Fatalf("remote change retried: %+v", p)
+		}
+		dirty, _ := s.Manual("a")
+		if !slices.Equal(dirty, []string{"A"}) {
+			t.Fatal(dirty)
+		}
+	})
+}
+
+func TestHourlyMergesChanges(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		remaining  time.Duration
+		hourlyLast bool
+	}{
+		{"window still open", 30 * time.Second, false},
+		{"hourly first", time.Minute, false},
+		{"change first", time.Minute, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				l := &listener{}
+				p := &ports{
+					lib: &library.Library{
+						ID:           "a",
+						RootPath:     "/music",
+						AutoScan:     true,
+						StorageClass: library.StorageSSD,
+					},
+					watch: l.watch,
+					scope: fakeScope([]string{"A"}, nil),
+				}
+				s, cancel := start(t, p)
+				defer cancel()
+				_, finish := s.Manual("a")
+				finish(nil)
+				advance(s, time.Hour-tc.remaining)
+				l.emit("A")
+				if tc.remaining == time.Minute {
+					s.DelayCallback("a", tc.hourlyLast, time.Minute+time.Millisecond)
+				}
+				advance(s, tc.remaining)
+				if p.scans != 1 || p.selected != nil || !slices.Equal(p.dirty, []string{"A"}) {
+					t.Fatalf("expected one whole-library scan: %+v", p)
+				}
+				advance(s, time.Minute)
+				if p.admits != 1 {
+					t.Fatal("duplicate scan")
+				}
+			})
+		})
+	}
 }

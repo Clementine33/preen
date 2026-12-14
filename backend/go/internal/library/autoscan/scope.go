@@ -1,6 +1,7 @@
 package autoscan
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"path"
@@ -23,11 +24,14 @@ type Scope struct {
 // Classification Directory may add or remove works, and unknown or ambiguous
 // identity cannot be narrowed safely. A root that fails containment for any
 // reason other than having vanished is an error, never a silently smaller scope.
-func (sc Scope) selected(root string, dirs []string) ([]string, error) {
+func (sc Scope) selected(ctx context.Context, root string, dirs []string) ([]string, error) {
 	if sc.WorkRoots == nil || sc.Resolve == nil || len(dirs) == 0 {
 		return nil, nil
 	}
 	rels, err := sc.WorkRoots(root)
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if err != nil {
 		slog.Warn("automatic scan work roots unavailable", "root_path", root, "err", err)
 		return nil, nil
@@ -64,6 +68,9 @@ func (sc Scope) selected(root string, dirs []string) ([]string, error) {
 		}
 	}
 	for _, rel := range picked {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if _, err := sc.Resolve(root, rel); err != nil {
 			if e, ok := errors.AsType[*fileops.PathError](err); ok && e.Code == fileops.CodeMemberMissing {
 				return nil, nil

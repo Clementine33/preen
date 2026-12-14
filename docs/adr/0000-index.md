@@ -27,4 +27,4 @@
 | [0019](0019-outbound-proxy-follows-the-system.md) | 出站代理：跟随系统、手动或直连（Windows WinHTTP 含 PAC；Linux KDE／GNOME／环境变量） | Accepted |
 | [0020](0020-wire-contract-schema.md) | 线格式契约：Go 类型生成 JSON Schema（请求、响应、错误信封、SSE 与各 Task kind 载荷）、后端按 schema 校验、前端 wire 类型与事件联合由 schema 生成、AJV 运行时校验只在开发和测试中按需编译启用，生产构建检查剔除 | Accepted |
 | [0021](0021-task-automation-and-intake.md) | Task 自动化与入库整理：固定顺序的自动化运行、Task 无人值守判定、扫描触发的入库整理与台账、共用每库唯一工作集（忙或超上限即拒绝） | Draft |
-| [0022](0022-automatic-scan-never-wakes-storage.md) | 自动扫描：变化监听只标脏、醒盘时机补扫、`hdd` 库无定时、用户标记远程库 | Draft |
+| [0022](0022-automatic-scan-never-wakes-storage.md) | 自动扫描：变化监听只标脏、醒盘时机补扫、`hdd` 库无定时、用户标记远程库（符号链接文件为已知边界） | Draft |

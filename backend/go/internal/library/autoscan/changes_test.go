@@ -136,6 +136,37 @@ func TestBusyChanges(t *testing.T) {
 	})
 }
 
+func TestBusyBatchPreservesNewWindow(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		p, l, s, cancel := watching(t, library.StorageSSD)
+		defer cancel()
+		_, finish := s.Manual("a")
+		finish(nil)
+		p.scanErr = inventory.NewError(inventory.ErrKindConflict, "SCAN_IN_PROGRESS", "busy", nil)
+		p.onScan = func() {
+			time.Sleep(6 * time.Second)
+			l.emit("B")
+			time.Sleep(time.Second)
+		}
+		l.emit("A")
+		s.DelayCallback("a", false, 10*time.Minute-time.Second)
+		advance(s, 10*time.Minute+6*time.Second)
+		if p.scans != 1 || p.releases != 1 || !s.Pending("a") {
+			t.Fatalf("expired busy batch: %+v", p)
+		}
+		p.onScan, p.scanErr = nil, nil
+		advance(s, 58*time.Second)
+		if p.admits != 1 {
+			t.Fatal("retried before B's quiet deadline")
+		}
+		advance(s, time.Second)
+		slices.Sort(p.dirty)
+		if p.scans != 2 || !slices.Equal(p.dirty, []string{"A", "B"}) || s.Pending("a") {
+			t.Fatalf("lost new window or dirty directories: %+v", p)
+		}
+	})
+}
+
 func TestWatchLossAndShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p, l, s, cancel := watching(t, library.StorageHDD)

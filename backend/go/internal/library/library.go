@@ -38,6 +38,7 @@ type Library struct {
 // Service applies the library use cases.
 type Service struct {
 	// OnChange receives the committed row, or nil after deletion.
+	// It runs synchronously under the write lock and must not reenter configuration writes.
 	OnChange      func(string, *Library)
 	writes        sync.Mutex // Publish configuration changes in commit order.
 	store         Store

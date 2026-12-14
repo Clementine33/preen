@@ -139,7 +139,7 @@ func TestChangeBatchScope(t *testing.T) {
 }
 
 func TestConfigurationChangeDuringWorkRootQuery(t *testing.T) {
-	for _, change := range []string{"disable", "remote", "gap"} {
+	for _, change := range []string{"disable", "remote", "gap", "expired"} {
 		t.Run(change, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				l := &listener{}
@@ -171,6 +171,10 @@ func TestConfigurationChangeDuringWorkRootQuery(t *testing.T) {
 					p.lib.AutoScan = false
 				case "remote":
 					p.lib.Remote = true
+				case "expired":
+					wall := *autoscan.WallNow
+					defer func() { *autoscan.WallNow = wall }()
+					*autoscan.WallNow = func() time.Time { return wall().Add(time.Hour) }
 				case "gap":
 					l.events.Gap()
 				}

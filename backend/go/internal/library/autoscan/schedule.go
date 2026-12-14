@@ -263,7 +263,7 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 			narrow := why == change && !st.pending()
 			b := st.take()
 			s.mu.Unlock()
-			b.whole, err = s.scan(ctx, id, st, b, narrow)
+			b.whole, err = s.scan(ctx, id, st, b, why, narrow)
 			s.mu.Lock()
 			if s.enabled[id] == st {
 				s.finish(id, st, b, err)
@@ -293,11 +293,14 @@ func (s *Scheduler) try(id string, st *state, why trigger) {
 }
 
 // scan narrows a change batch to its Work Roots when allowed, else scans the whole library.
-func (s *Scheduler) scan(ctx context.Context, id string, st *state, b batch, narrow bool) (bool, error) {
+func (s *Scheduler) scan(ctx context.Context, id string, st *state, b batch, why trigger, narrow bool) (bool, error) {
 	check := func() error {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		if s.enabled[id] != st || st.loss != b.loss || narrow && st.remote {
+			return context.Canceled
+		}
+		if why == change && b.window != nil && b.window.expired(wallNow()) {
 			return context.Canceled
 		}
 		return ctx.Err()

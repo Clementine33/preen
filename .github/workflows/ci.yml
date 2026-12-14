@@ -314,7 +314,7 @@ jobs:
         run: go test ./internal/adapters/settings -count=1
       - name: Check conversion handles, strict moves and library watching on Windows
         working-directory: backend/go
-        run: go test ./internal/adapters/filesystem -run "TestConversion(SourceHandleKeepsPlatformIdentity|Probe)|TestWindowsLongPath|TestWindowsWatch|TestWatchNotify" -count=1 -v
+        run: go test ./internal/adapters/filesystem -run "TestConversion(SourceHandleKeepsPlatformIdentity|Probe)|TestWindowsLongPath|TestWindowsWatch|TestWatchNotify|TestCanceledWatchSkipsRootOpen|TestWalkRootParallel_ContextCanceledReturnsError" -count=1 -v
       - name: Check SQLite connections, scan lifecycle and temp spills on Windows
         working-directory: backend/go
         # Platform-dependent paths only: connections, scan staging and merges, temp

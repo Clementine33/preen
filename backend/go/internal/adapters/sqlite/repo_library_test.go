@@ -91,9 +91,6 @@ func TestCreateAndGetLibrary(t *testing.T) {
 	}
 }
 
-// TestLibrarySettingsEditOnlyTheirOwnField covers the remote and auto-scan
-// settings: a new library takes the defaults, an explicit false applies, and an
-// edit of one field leaves another field's earlier edit in place.
 func TestLibraryEditRollsBackUnreadableRow(t *testing.T) {
 	repo := newTestRepository(t)
 	lib, err := repo.CreateLibrary("Music", "/music")
@@ -115,6 +112,9 @@ func TestLibraryEditRollsBackUnreadableRow(t *testing.T) {
 	}
 }
 
+// TestLibrarySettingsEditOnlyTheirOwnField covers the remote and auto-scan
+// settings: a new library takes the defaults, an explicit false applies, and an
+// edit of one field leaves another field's earlier edit in place.
 func TestLibrarySettingsEditOnlyTheirOwnField(t *testing.T) {
 	repo := newTestRepository(t)
 	lib, err := repo.CreateLibrary("Music", "/music")

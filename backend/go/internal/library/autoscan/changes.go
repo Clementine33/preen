@@ -194,14 +194,10 @@ func (s *Scheduler) finish(id string, st *state, b batch, err error) {
 		return
 	}
 	if b.window != nil && b.loss == st.loss {
-		if w := st.window; w != nil {
-			b.window.blocked = false
-			b.window.due = w.due
-			if b.window.due.After(b.window.end) {
-				b.window.due = b.window.end
-			}
-			st.clearWindow()
+		if b.window.expired(wallNow()) {
+			st.success = time.Time{}
+		} else if st.window == nil {
+			st.window = b.window
 		}
-		st.window = b.window
 	}
 }

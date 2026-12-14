@@ -70,6 +70,7 @@ describe('libraryManager storage class', () => {
           remote: false,
           auto_scan: true,
           is_default: false,
+          changes: { storage_class: 'hdd' },
         },
       ],
     ])
@@ -125,7 +126,11 @@ describe('libraryManager remote and automatic scan', () => {
     autoScanInput().click()
     document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
-    expect(wrapper.emitted('save')![0]![0]).toMatchObject({ remote: false, auto_scan: true })
+    expect(wrapper.emitted('save')![0]![0]).toMatchObject({
+      remote: false,
+      auto_scan: true,
+      changes: { remote: false, auto_scan: true },
+    })
   })
 
   it('defaults a new library to local with automatic scans', async () => {
@@ -154,6 +159,7 @@ describe('libraryManager default library', () => {
           remote: false,
           auto_scan: true,
           is_default: false,
+          changes: {},
         },
       ],
     ])
@@ -170,6 +176,7 @@ describe('libraryManager default library', () => {
     document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
     expect(wrapper.emitted('save')![0]![0]).not.toHaveProperty('is_default')
+    expect(wrapper.emitted('save')![0]![0]).not.toHaveProperty('changes')
   })
 })
 

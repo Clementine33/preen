@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { TaskTarget } from '@/features/libraries/BatchPlanBar.vue'
-import type { CreateLibraryInput, LibraryDir, ScanMode, SkippedFolder, SkippedReason, StorageClass } from '@/lib/api/types'
+import type { CreateLibraryInput, LibraryDir, ScanMode, SkippedFolder, SkippedReason, UpdateLibraryInput } from '@/lib/api/types'
 import { AlertTriangle, RefreshCw, ScanLine, SlidersHorizontal, Square } from '@lucide/vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, watchEffect } from 'vue'
@@ -440,22 +440,14 @@ function openManager() {
   managerOpen.value = true
 }
 
-async function saveLibrary({ storage_class, remote, auto_scan, is_default, name }: CreateLibraryInput & {
-  storage_class: StorageClass
-  remote: boolean
-  auto_scan: boolean
+async function saveLibrary({ is_default, changes }: CreateLibraryInput & {
   is_default?: boolean
+  changes?: UpdateLibraryInput
 }) {
   if (!activeLibrary.value)
     return
   try {
-    await libraryEdit.save(activeLibrary.value.id, {
-      name,
-      storage_class,
-      remote,
-      auto_scan,
-      is_default,
-    })
+    await libraryEdit.save(activeLibrary.value.id, { ...changes, is_default })
     managerOpen.value = false
   }
   catch {

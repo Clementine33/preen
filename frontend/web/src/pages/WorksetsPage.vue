@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CreateLibraryInput, StorageClass } from '@/lib/api/types'
+import type { CreateLibraryInput, StorageClass, UpdateLibraryInput } from '@/lib/api/types'
 import { AlertTriangle, Plus, RefreshCw } from '@lucide/vue'
 import { useMutation, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref } from 'vue'
@@ -70,23 +70,19 @@ function openEdit(libraryId: string) {
 }
 
 async function saveLibrary(
-  { storage_class, remote, auto_scan, is_default, ...input }: CreateLibraryInput & {
+  { storage_class, remote, auto_scan, is_default, changes, ...input }: CreateLibraryInput & {
     storage_class: StorageClass
     remote: boolean
     auto_scan: boolean
     is_default?: boolean
+    changes?: UpdateLibraryInput
   },
 ) {
   saving.value = true
   try {
     if (editing.value && editingLibrary.value) {
-      await edit.save(editingLibrary.value.id, {
-        name: input.name,
-        storage_class,
-        remote,
-        auto_scan,
-        is_default,
-      })
+      // Partial PATCH: untouched settings stay as the server has them.
+      await edit.save(editingLibrary.value.id, { ...changes, is_default })
     }
     else {
       const created = await createMutation.mutateAsync(input)

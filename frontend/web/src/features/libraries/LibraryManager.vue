@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { CreateLibraryInput, Library, StorageClass } from '@/lib/api/types'
+import type { CreateLibraryInput, Library, StorageClass, UpdateLibraryInput } from '@/lib/api/types'
 import { FolderOpen } from '@lucide/vue'
 import { ref, watch } from 'vue'
 import { Button } from '@/components/ui/button'
@@ -19,11 +19,14 @@ const emit = defineEmits<{
   close: []
   // `is_default` rides along only for an existing library: the Default Library
   // names one that exists, so a new library is set default by editing it.
+  // `changes` likewise: only the settings edited since the form opened, so a
+  // save never re-sends values another client may have changed meanwhile.
   save: [value: CreateLibraryInput & {
     storage_class: StorageClass
     remote: boolean
     auto_scan: boolean
     is_default?: boolean
+    changes?: UpdateLibraryInput
   }]
   remove: [id: string]
 }>()
@@ -35,6 +38,16 @@ const ssd = ref(false)
 const remote = ref(false)
 const autoScan = ref(true)
 const makeDefault = ref(false)
+
+function settings() {
+  return {
+    name: name.value,
+    storage_class: (ssd.value ? 'ssd' : 'hdd') as StorageClass,
+    remote: remote.value,
+    auto_scan: autoScan.value,
+  }
+}
+let initial = settings()
 
 // Keyed by id, not object: a library refetch (e.g. after a scan) must not wipe unsaved edits.
 watch(
@@ -51,6 +64,7 @@ watch(
     remote.value = props.library?.remote ?? false
     autoScan.value = props.library?.auto_scan ?? true
     makeDefault.value = props.isDefault ?? false
+    initial = settings()
   },
   { immediate: true },
 )
@@ -64,15 +78,16 @@ async function pickFolder() {
 function submit() {
   if (!name.value || !rootPath.value)
     return
+  const current = settings()
   emit('save', {
-    name: name.value,
+    ...current,
     root_path: rootPath.value,
-    storage_class: ssd.value ? 'ssd' : 'hdd',
-    remote: remote.value,
-    auto_scan: autoScan.value,
     ...(props.library
       ? {
           is_default: makeDefault.value,
+          changes: Object.fromEntries(
+            Object.entries(current).filter(([key, value]) => value !== initial[key as keyof typeof initial]),
+          ) as UpdateLibraryInput,
         }
       : {}),
   })

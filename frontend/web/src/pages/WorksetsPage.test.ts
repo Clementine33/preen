@@ -6,6 +6,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { useToast } from '@/composables/use-toast'
 import { apiClientKey, ApiError } from '@/lib/api/client'
 import { desktopAdapterKey } from '@/lib/desktop/desktop-adapter'
+import { queryKeys } from '@/queries/query-keys'
 import { apiStub } from '@/test/api-stub'
 import { installTestQueryPlugin } from '@/test/query-client'
 import WorksetsPage from './WorksetsPage.vue'
@@ -34,7 +35,7 @@ function library(id: string, name: string, over: Partial<Library> = {}): Library
   }
 }
 
-async function mountPage(api: ReturnType<typeof apiStub>) {
+async function mountPage(api: ReturnType<typeof apiStub>, queryPlugin = installTestQueryPlugin()) {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
@@ -58,7 +59,7 @@ async function mountPage(api: ReturnType<typeof apiStub>) {
       plugins: [
         createPinia(),
         router,
-        installTestQueryPlugin(),
+        queryPlugin,
       ],
       provide: {
         [apiClientKey as symbol]: api,
@@ -227,5 +228,62 @@ describe('worksets page: card intake switches and scan', () => {
     await wrapper.get('[data-testid="scan-lib-a"]').trigger('click')
     await flushPromises()
     expect(scanLibrary).toHaveBeenCalledWith('lib-a', expect.any(AbortSignal), undefined, undefined)
+  })
+})
+
+describe('worksets page: library settings save', () => {
+  const nameInput = () => document.querySelector<HTMLInputElement>('#library-name')!
+  const submit = async () => {
+    document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await flushPromises()
+  }
+
+  async function openSettings() {
+    const listLibraries = vi.fn(async () => [
+      library('lib-a', 'Archive'),
+    ])
+    const updateLibrary = vi.fn(async (id: string) => library(id, 'x'))
+    const queryPlugin = installTestQueryPlugin()
+    const wrapper = await mountPage(apiStub({ listLibraries, updateLibrary }), queryPlugin)
+    await wrapper.get('[data-testid="edit-lib-a"]').trigger('click')
+    await flushPromises()
+    return { queryClient: queryPlugin[1].queryClient, listLibraries, updateLibrary }
+  }
+
+  it('sends only the renamed field, leaving a setting another client changed meanwhile', async () => {
+    const { queryClient, listLibraries, updateLibrary } = await openSettings()
+    // Another client turned automatic scans off; the list refetches.
+    listLibraries.mockResolvedValueOnce([
+      {
+        ...library('lib-a', 'Archive'),
+        auto_scan: false,
+      },
+    ])
+    await queryClient.invalidateQueries({
+      queryKey: queryKeys.libraries.list(),
+    })
+    await flushPromises()
+    expect(listLibraries).toHaveBeenCalledTimes(2)
+
+    nameInput().value = 'Renamed'
+    nameInput().dispatchEvent(new Event('input'))
+    await submit()
+
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-a', { name: 'Renamed' })
+  })
+
+  it('sends only the toggled remote flag', async () => {
+    const { updateLibrary } = await openSettings()
+    document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.click()
+    await submit()
+
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-a', { remote: true })
+  })
+
+  it('writes nothing when nothing changed', async () => {
+    const { updateLibrary } = await openSettings()
+    await submit()
+
+    expect(updateLibrary).not.toHaveBeenCalled()
   })
 })

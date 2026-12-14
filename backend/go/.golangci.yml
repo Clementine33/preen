@@ -97,7 +97,7 @@ linters:
         - (*github.com/Clementine33/preen/backend/internal/adapters/sqlite.Repository).UpdateScanSessionStatus
 
     exhaustive:
-      check: [ switch, map ]
+      check: [ switch, mapliteral ]
 
     forbidigo:
       analyze-types: true

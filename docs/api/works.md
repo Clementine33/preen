@@ -320,9 +320,10 @@ this signal, debounced by 1 second with a 5 second ceiling.
 
 The stream emits `event: intake_run` with only `{"library_id":"..."}`
 ([intakeRunEvent](schema/intakeRunEvent.json)) after saving the initial
-`running` summary of an [Automation Run](intake.md#automation-run) and again
-after saving its terminal summary, including `refused`. Progress updates and
-unstored refusals emit nothing. Each subscriber coalesces pending signals per
+`running` summary of an [Automation Run](intake.md#automation-run), after
+saving the replacement Workset's ID in that summary and after saving the
+terminal summary, including `refused`. Other progress updates and writes that
+save no summary emit nothing. Each subscriber coalesces pending signals per
 library, so a fast run can produce one delivery. A slow reader never blocks
 Intake or drops another library's signal. There is no initial `intake_run`
 or replay. Clients read the latest run and current Workset on connection

@@ -142,7 +142,7 @@ func (s *Service) replaceWorkset(
 		return nil, nil, err
 	}
 	r.sum.WorksetID = res.Workset.WorksetID
-	s.save(r.sum)
+	s.saveAndNotify(r.sum)
 	byRel := make(map[string]string, len(res.Workset.Members))
 	for _, m := range res.Workset.Members {
 		byRel[m.RelPath] = m.MemberID

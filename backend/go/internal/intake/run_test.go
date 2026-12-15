@@ -248,42 +248,71 @@ func TestRunStopsWhenTheWorksetIsReplacedMidRun(t *testing.T) {
 	}
 }
 
-// fakeStore serves a library with an enormous ledger, remembers the summary and
-// refuses everything else.
-type fakeStore struct {
-	intake.Store
+type oversizedLedger struct{ intake.Store }
 
-	candidates int
-	saved      *intake.Run
+func (oversizedLedger) IntakeCandidates(string) ([]intake.Candidate, error) {
+	return make([]intake.Candidate, workset.MaxMembers+1), nil
 }
-
-func (s *fakeStore) GetLibrary(string) (*library.Library, error) {
-	return &library.Library{ID: "lib", Intake: library.Intake{MetadataRefresh: true}}, nil
-}
-
-func (s *fakeStore) IntakeCandidates(string) ([]intake.Candidate, error) {
-	return make([]intake.Candidate, s.candidates), nil
-}
-
-func (s *fakeStore) SaveIntakeRun(run intake.Run) error { s.saved = &run; return nil }
 
 func TestRunRefusesMoreCandidatesThanWorksetMembers(t *testing.T) {
-	store := &fakeStore{candidates: workset.MaxMembers + 1}
-	svc := intake.NewService(t.Context(), store, nil)
+	f := newFixture(t, []string{passDir}, nil, nil)
+	svc := intake.NewService(t.Context(), oversizedLedger{f.repo}, nil)
 	var events []intake.Result
 	svc.OnRunChanged = func(id string) {
-		if id != "lib" || store.saved == nil {
-			t.Errorf("notification for %q before save or wrong library", id)
+		run, err := svc.LastRun(id)
+		if id != f.libID || err != nil || run == nil {
+			t.Errorf("notification for %q: run = %+v, err = %v", id, run, err)
 			return
 		}
-		events = append(events, store.saved.Result)
+		events = append(events, run.Result)
 	}
-	svc.Dispatch("lib")
+	svc.Dispatch(f.libID)
 	svc.Wait()
 	if !slices.Equal(events, []intake.Result{intake.ResultRunning, intake.ResultRefused}) {
 		t.Errorf("saved refusal notifications = %v", events)
 	}
-	wantRun(t, store.saved, intake.ResultRefused, intake.ReasonTooManyCandidates)
+	got, err := svc.LastRun(f.libID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRun(t, got, intake.ResultRefused, intake.ReasonTooManyCandidates)
+}
+
+func TestUnsavedRefusalDoesNotNotify(t *testing.T) {
+	for _, cause := range []string{"deleted library", "write failure"} {
+		t.Run(cause, func(t *testing.T) {
+			f := newFixture(t, []string{passDir}, nil, nil)
+			svc := intake.NewService(t.Context(), oversizedLedger{f.repo}, nil)
+			events := 0
+			svc.OnRunChanged = func(id string) {
+				events++
+				if events != 1 {
+					return
+				}
+				if cause == "deleted library" {
+					if err := f.repo.DeleteLibrary(id); err != nil {
+						t.Fatal(err)
+					}
+					return
+				}
+				if _, err := f.repo.DB().Exec(`CREATE TRIGGER fail_run BEFORE INSERT ON intake_run
+					BEGIN SELECT RAISE(ABORT, 'write failed'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			svc.Dispatch(f.libID)
+			svc.Wait()
+			if events != 1 {
+				t.Errorf("got %d notifications, want only the start", events)
+			}
+			saved, err := f.repo.SaveIntakeRun(intake.Run{
+				LibraryID: f.libID, Result: intake.ResultRefused, StartedAt: time.Now(),
+			})
+			if saved || (err != nil) != (cause == "write failure") {
+				t.Fatalf("saved = %v, err = %v", saved, err)
+			}
+		})
+	}
 }
 
 func TestRecoverMarksARunningSummaryInterrupted(t *testing.T) {
@@ -294,7 +323,7 @@ func TestRecoverMarksARunningSummaryInterrupted(t *testing.T) {
 	); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.repo.SaveIntakeRun(intake.Run{
+	if _, err := f.repo.SaveIntakeRun(intake.Run{
 		LibraryID: f.libID, Result: intake.ResultRunning, Step: refresh.Kind, Phase: intake.PhaseExecuting,
 		StartedAt: time.Now(),
 	}); err != nil {
@@ -340,14 +369,14 @@ func TestDispatchReadsCandidatesUnderTheLibraryClaim(t *testing.T) {
 	f := newFixture(t, []string{passDir}, nil, nil)
 	gate := &claimGate{Store: f.repo, entered: make(chan struct{}), release: make(chan struct{})}
 	svc := intake.NewService(t.Context(), gate, f.worksets)
-	var events []intake.Result
+	var events []intake.Run
 	svc.OnRunChanged = func(id string) {
 		run, err := svc.LastRun(id)
 		if err != nil || run == nil || id != f.libID {
 			t.Errorf("notification for %q: run = %+v, err = %v", id, run, err)
 			return
 		}
-		events = append(events, run.Result)
+		events = append(events, *run)
 	}
 	svc.SetPoll(5 * time.Millisecond)
 	done := make(chan struct{})
@@ -360,7 +389,10 @@ func TestDispatchReadsCandidatesUnderTheLibraryClaim(t *testing.T) {
 	close(gate.release)
 	<-done
 	svc.Wait()
-	if !slices.Equal(events, []intake.Result{intake.ResultRunning, intake.ResultSucceeded}) {
+	if len(events) != 3 ||
+		events[0].Result != intake.ResultRunning || events[0].WorksetID != "" ||
+		events[1].Result != intake.ResultRunning || events[1].WorksetID == "" || events[1].Phase != "" ||
+		events[2].Result != intake.ResultSucceeded || events[2].WorksetID != events[1].WorksetID {
 		t.Errorf("notifications including concurrent dispatch = %v", events)
 	}
 	if reads != 1 {
@@ -383,7 +415,7 @@ func TestDispatchRunsInTheBackgroundOnlyWhenAStepIsEnabled(t *testing.T) {
 		Patch(f.libID, library.PatchRequest{MetadataRefresh: &off, Rename: &off}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.repo.SaveIntakeRun(
+	if _, err := f.repo.SaveIntakeRun(
 		intake.Run{LibraryID: f.libID, Result: intake.ResultFailed, StartedAt: time.Now()},
 	); err != nil {
 		t.Fatal(err)

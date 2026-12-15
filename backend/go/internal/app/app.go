@@ -491,7 +491,7 @@ func runServer(
 		Inventory:      services.scan,
 		MediaFacts:     services.mediaFacts,
 		WorksChanged:   services.worksChanged,
-		IntakeChanged:  intakeRuns,
+		WatchIntake:    intakeRuns.Subscribe,
 		LocalCovers:    repo,
 		WorksetService: services.workset,
 		FileOps:        services.fileOps,

@@ -172,6 +172,9 @@ cover deliveries ended and queued while waiting) show the progress; once it ende
 Only the latest run per library is kept.
 
 The [media facts stream](works.md#background-media-facts-notifications)
-signals saved starts and terminal summaries with `intake_run`, including saved
-refusals. A refusal while another run is in flight sends no signal. Use the
-library ID to reread this ledger's `run` and the library's current Workset.
+signals `intake_run` after the initial `running` summary is saved, when a saved
+summary first records or changes `workset_id` after Workset replacement, and
+after the terminal summary is saved (including `refused`). Other progress
+updates, failed or skipped writes and refusals while another run is in flight
+send no signal. Use the library ID to reread this ledger's `run` and the
+library's current Workset.

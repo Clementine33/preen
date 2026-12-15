@@ -64,9 +64,9 @@ func (s *Server) mediaFactsEvents(w http.ResponseWriter, r *http.Request) {
 		defer release()
 	}
 	var intakeRuns <-chan notify.LibraryIDs
-	if s.deps.IntakeChanged != nil {
+	if s.deps.WatchIntake != nil {
 		var release func()
-		intakeRuns, release = s.deps.IntakeChanged.Subscribe()
+		intakeRuns, release = s.deps.WatchIntake()
 		defer release()
 	}
 	w.Header().Set("Content-Type", "text/event-stream")

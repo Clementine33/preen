@@ -77,9 +77,10 @@ func (s *Service) saveAndNotify(run Run) {
 }
 
 func (s *Service) save(run Run) bool {
-	if err := s.store.SaveIntakeRun(run); err != nil {
+	saved, err := s.store.SaveIntakeRun(run)
+	if err != nil {
 		slog.Warn("intake run summary not saved", "library_id", run.LibraryID, "err", err)
 		return false
 	}
-	return true
+	return saved
 }

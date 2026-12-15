@@ -84,7 +84,7 @@ func TestMediaFactsStreamSendsWorksChangedOnConnectAndAfterACommit(t *testing.T)
 		runs.Notify("before-connect")
 		h := wirecheck.Handler(t, httpapi.NewServer(httpapi.Dependencies{
 			Token: "test", MediaFacts: inventory.NewMediaEnricher(nil, nil, nil), WorksChanged: hub,
-			IntakeChanged: runs,
+			WatchIntake: runs.Subscribe,
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/inventory/media-facts/events", nil).WithContext(ctx)

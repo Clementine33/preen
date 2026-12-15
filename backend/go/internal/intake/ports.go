@@ -37,8 +37,8 @@ type Store interface {
 	SettleIntake(libraryID string, settlements []Settlement) error
 	// CoverReport counts the cover deliveries one execution queued by status.
 	CoverReport(ctx context.Context, executionID string) (coverdelivery.Report, error)
-	// SaveIntakeRun replaces the library's summary; a deleted library is no error.
-	SaveIntakeRun(run Run) error
+	// SaveIntakeRun reports whether it wrote the summary. A deleted library returns false, nil.
+	SaveIntakeRun(run Run) (bool, error)
 	// GetIntakeRun returns the library's summary, nil when it has none.
 	GetIntakeRun(libraryID string) (*Run, error)
 	// InterruptIntakeRuns marks every summary still running as interrupted and,

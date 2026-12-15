@@ -9,7 +9,7 @@ import (
 // Service runs and records intake runs. Runs live for the lifetime of the
 // context given to NewService.
 type Service struct {
-	// OnRunChanged signals a saved start or terminal summary. Set before dispatch.
+	// OnRunChanged signals a saved start, Workset replacement or terminal summary. Set before dispatch.
 	OnRunChanged func(libraryID string)
 
 	ctx      context.Context

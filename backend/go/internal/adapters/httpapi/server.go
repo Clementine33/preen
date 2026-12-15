@@ -58,7 +58,7 @@ type Dependencies struct {
 	// WorksChanged signals committed catalog changes on the same root stream
 	// as MediaFacts; LocalCovers adds each listed work's on-disk cover.
 	WorksChanged   *notify.Hub
-	IntakeChanged  *notify.LibraryHub
+	WatchIntake    func() (<-chan notify.LibraryIDs, func())
 	LocalCovers    works.LocalCovers
 	WorksetService workset.Service
 	// FileOps applies direct file management inside a member. It and every

@@ -57,20 +57,23 @@ func (r *Repository) SettleIntake(libraryID string, settlements []intake.Settlem
 	return tx.Commit()
 }
 
-// SaveIntakeRun replaces the library's one summary row. A library deleted
-// mid-run violates the foreign key; that run has nothing left to record.
-func (r *Repository) SaveIntakeRun(run intake.Run) error {
+// SaveIntakeRun skips the write if the library was deleted mid-run.
+func (r *Repository) SaveIntakeRun(run intake.Run) (bool, error) {
 	var finished any
 	if run.FinishedAt != nil {
 		finished = formatWorksTimestamp(*run.FinishedAt)
 	}
-	_, err := r.db.Exec(`
+	res, err := r.db.Exec(`
 		INSERT OR REPLACE INTO intake_run
 		(library_id, result, reason_code, workset_id, step, phase, done, total, passed, attention, deferred, started_at, finished_at)
 		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM libraries WHERE id = ?)
 	`, run.LibraryID, string(run.Result), run.ReasonCode, run.WorksetID, run.Step, run.Phase, run.Done, run.Total,
 		run.Passed, run.Attention, run.Deferred, formatWorksTimestamp(run.StartedAt), finished, run.LibraryID)
-	return err
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
 }
 
 // GetIntakeRun returns the library's summary, nil when it has none.

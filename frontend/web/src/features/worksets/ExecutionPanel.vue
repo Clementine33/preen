@@ -42,7 +42,7 @@ const props = defineProps<{
   embedded?: boolean
 }>()
 
-const { warning: WARN, danger: DANGER, success: SUCCESS, brand: BRAND, neutral: MUTED } = TONE_INK
+const { warning: WARN, danger: DANGER, info: INFO, brand: BRAND, neutral: MUTED } = TONE_INK
 
 const status = computed(() => {
   const state = props.view ? EXECUTION_STATUS[props.view.status] : null
@@ -51,10 +51,11 @@ const status = computed(() => {
     : null
 })
 
+// A plan is only an intention: success green is kept for what has actually run.
 const PLANNING: Record<PlanningState, { label: string, ink: string }> = {
   unplanned: { label: '待规划', ink: MUTED },
   planning: { label: '规划中', ink: BRAND },
-  planned: { label: '已规划', ink: SUCCESS },
+  planned: { label: '已规划', ink: INFO },
   needs_planning: { label: '需重新规划', ink: WARN },
   orphaned: { label: '媒体库已删除（只读）', ink: DANGER },
 }
@@ -66,7 +67,7 @@ const facts = computed(() => {
   const c = props.counts
   return c
     ? [
-        { label: '有变化', value: c.changed, ink: SUCCESS },
+        { label: '有变化', value: c.changed, ink: INFO },
         { label: '目标未满足', value: c.unmet, ink: `font-semibold ${WARN}` },
         { label: '阻塞', value: c.blocked, ink: `font-semibold ${DANGER}` },
         { label: '无变化', value: c.unchanged, ink: '' },

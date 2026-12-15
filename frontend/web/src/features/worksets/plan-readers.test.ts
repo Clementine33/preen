@@ -89,7 +89,7 @@ describe('member conclusion', () => {
     const input = frozenConclusion('changed')
     input.task!.matched.changes = true
     input.task!.unmatched.applicable = true
-    expect(memberConclusion(input)).toMatchObject({ label: '有变化', tone: 'success', filter: 'change' })
+    expect(memberConclusion(input)).toMatchObject({ label: '有变化', tone: 'info', filter: 'change' })
     expect(memberConclusion(input).detail).toBe('无音效：将转换；有音效：无需改动')
   })
 

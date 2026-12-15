@@ -51,7 +51,7 @@ function isOverride(unit: string): boolean {
  * every kept file names its own reason below, and the member row already
  * carries the warning.
  */
-function componentFacts(component: ComponentOutcome): { label: string, tone: 'success' | 'warning' | 'danger' | 'neutral' }[] {
+function componentFacts(component: ComponentOutcome): { label: string, tone: 'info' | 'warning' | 'danger' | 'neutral' }[] {
   if (component.status === 'blocked') {
     return [
       { label: '阻塞', tone: 'danger' },
@@ -59,7 +59,7 @@ function componentFacts(component: ComponentOutcome): { label: string, tone: 'su
   }
   return [
     componentOperationCount(component) > 0
-      ? { label: '有变化', tone: 'success' }
+      ? { label: '有变化', tone: 'info' }
       : { label: '无变化', tone: 'neutral' },
   ]
 }

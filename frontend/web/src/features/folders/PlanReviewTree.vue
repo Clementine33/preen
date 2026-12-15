@@ -270,10 +270,10 @@ function relativeTo(path: string, memberRoot: string): string {
     : ''
 }
 
-const RESOLUTION_TONES: Record<string, 'neutral' | 'success' | 'danger' | 'warning'> = {
+const RESOLUTION_TONES: Record<string, 'neutral' | 'info' | 'danger' | 'warning'> = {
   keep: 'neutral',
   delete: 'danger',
-  encode: 'success',
+  encode: 'info',
 }
 </script>
 

@@ -1,11 +1,12 @@
 import type { ExecutionStatus, MemberStatus } from '@/lib/api/types'
 
-type Tone = 'neutral' | 'brand' | 'success' | 'warning' | 'danger'
+type Tone = 'neutral' | 'brand' | 'info' | 'success' | 'warning' | 'danger'
 
 /** The text colour of a tone, for a status written as plain text rather than a badge. */
 export const TONE_INK: Record<Tone, string> = {
   neutral: 'text-[var(--text-secondary)]',
   brand: 'text-[var(--brand-ink)]',
+  info: 'text-[var(--info-ink)]',
   success: 'text-[var(--success-ink)]',
   warning: 'text-[var(--warning-ink)]',
   danger: 'text-[var(--danger-ink)]',

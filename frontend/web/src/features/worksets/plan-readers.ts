@@ -154,7 +154,7 @@ export const PARTITION_TEXT: Record<keyof MemberFacts, string> = {
 }
 
 export interface MemberConclusion {
-  tone: 'neutral' | 'success' | 'warning' | 'danger'
+  tone: 'neutral' | 'info' | 'warning' | 'danger'
   /** The row's main status; conversion scope belongs in the detail. */
   label: string
   /** The filter matching the main status shown in the badge. */
@@ -225,7 +225,7 @@ export function memberConclusion(input: FrozenMemberConclusion): MemberConclusio
       filter: 'warn',
     }
     case 'changed': return {
-      tone: 'success',
+      tone: 'info',
       label: '有变化',
       detail,
       filter: 'change',

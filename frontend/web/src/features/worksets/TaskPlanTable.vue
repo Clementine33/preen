@@ -39,8 +39,8 @@ const REASONS: Record<string, string> = {
   TARGET_COLLISION: '多个文件夹提议同一名称',
   CASE_ONLY_RENAME: '仅大小写不同（Windows 不支持）',
 }
-const ACTIONS: Record<string, { label: string, tone: 'success' | 'warning' }> = {
-  rename: { label: '重命名', tone: 'success' },
+const ACTIONS: Record<string, { label: string, tone: 'info' | 'warning' }> = {
+  rename: { label: '重命名', tone: 'info' },
   blocked: { label: '跳过', tone: 'warning' },
 }
 

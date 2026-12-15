@@ -7,14 +7,24 @@ import { refreshOrRemoveQueries } from '@/queries/cache-sync'
 import { queryKeys } from '@/queries/query-keys'
 import { sweepWorkCaches } from '@/queries/works'
 import { useMediaFactsStore } from '@/stores/media-facts'
+import { useIntakeRunWatch } from './use-intake-run-watch'
 import { refreshScanListings } from './use-library-scan'
 
 /** A burst of commits reloads once: quiet for this long, or never later than the ceiling. */
 export const WORKS_DEBOUNCE_MS = 1000
 export const WORKS_MAX_WAIT_MS = 5000
 
-/** One root-owned notification connection; cache coordination stays here. */
-export async function syncMediaFacts(api: ApiClientContract, client: QueryClient, signal: AbortSignal): Promise<void> {
+/**
+ * One root-owned notification connection; cache coordination stays here.
+ * `onIntakeRun` receives each `intake_run` signal's library. The stream replays
+ * no run, so each connection rereads the current records instead.
+ */
+export async function syncMediaFacts(
+  api: ApiClientContract,
+  client: QueryClient,
+  signal: AbortSignal,
+  onIntakeRun?: (libraryId: string) => void,
+): Promise<void> {
   const store = useMediaFactsStore()
   let delay = 1
   let timer: ReturnType<typeof setTimeout> | null = null
@@ -42,12 +52,23 @@ export async function syncMediaFacts(api: ApiClientContract, client: QueryClient
   }, { once: true })
   while (!signal.aborted) {
     try {
+      let connected = false
       for await (const event of api.streamMediaFactsEvents(signal)) {
         if (signal.aborted)
           return
+        if (!connected) {
+          connected = true
+          // A run may have replaced a library's record while no stream was open.
+          void refreshOrRemoveQueries(client, queryKeys.worksets.currentsPrefix())
+        }
         if (event.type === 'status') {
           delay = 1
           store.status = event.data
+          continue
+        }
+        if (event.type === 'intake_run') {
+          delay = 1
+          onIntakeRun?.(event.data.library_id)
           continue
         }
         if (event.type === 'works_changed') {
@@ -84,7 +105,8 @@ export async function syncMediaFacts(api: ApiClientContract, client: QueryClient
 export function useMediaFactsSync(): void {
   const api = useApiClient()
   const client = useQueryClient()
+  const intake = useIntakeRunWatch()
   const controller = new AbortController()
-  onMounted(() => { void syncMediaFacts(api, client, controller.signal) })
+  onMounted(() => { void syncMediaFacts(api, client, controller.signal, id => void intake.follow(id)) })
   onBeforeUnmount(() => controller.abort())
 }

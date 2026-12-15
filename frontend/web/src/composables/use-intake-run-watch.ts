@@ -1,11 +1,13 @@
+import type { QueryClient } from '@tanstack/vue-query'
 import type { IntakeRun, Library } from '@/lib/api/types'
 import type { TaskTone } from '@/stores/task-toast'
 import { useQueryClient } from '@tanstack/vue-query'
 import { useApiClient } from '@/lib/api/client'
 import { intakeReasonText } from '@/lib/intake-text'
+import { refreshOrRemoveQueries } from '@/queries/cache-sync'
 import { intakeQueryOptions } from '@/queries/libraries'
 import { queryKeys } from '@/queries/query-keys'
-import { syncAfterIntakeRun } from '@/queries/worksets'
+import { syncAfterIntakeRun, syncIntakeWorkset } from '@/queries/worksets'
 import { useTaskResultNotice } from './use-task-toast'
 
 /** How often a run is looked for and followed, and how long a scan waits for one to start. */
@@ -30,7 +32,7 @@ export function intakeRunNotice(run: IntakeRun): { text: string, tone: TaskTone 
       }
     }
     case 'refused':
-      return { text: `入库整理未运行：${reason}。副本仍留在入库整理中，下次扫描会重试`, tone: 'warning' }
+      return { text: `入库整理未运行：${reason}。副本仍留在入库整理中，手动扫描会重试，自动扫描发现新副本时重试`, tone: 'warning' }
     case 'stopped':
       return { text: `入库整理已停止：${reason}。剩余副本留待下次扫描`, tone: 'stopped' }
     case 'interrupted':
@@ -42,22 +44,24 @@ export function intakeRunNotice(run: IntakeRun): { text: string, tone: TaskTone 
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
+/** Per client, the start time of each library's last reported run: a run is reported once. */
+const reportedRuns = new WeakMap<QueryClient, Map<string, string>>()
+
 /**
  * Follows the Automation Run a successful scan may have started (ADR 0021) and
  * ends it with the result notice. A run exists only when an intake switch was on
  * at scan time; the baseline names the run already recorded before the scan, so
  * only a newer one is reported. Like the scan request, the watch outlives the page.
+ * `follow` handles the root stream's `intake_run` signal, which also covers runs
+ * after automatic scans; both paths report a run (library, `started_at`) once.
  */
 export function useIntakeRunWatch() {
   const api = useApiClient()
   const queryClient = useQueryClient()
   const notice = useTaskResultNotice(queryClient)
 
-  const ledger = (libraryId: string) =>
-    queryClient.fetchQuery({
-      ...intakeQueryOptions(api, libraryId, 1),
-      staleTime: 0,
-    })
+  // Read past the cache: a notification refreshing the displayed ledger cancels its requests.
+  const ledger = (libraryId: string) => intakeQueryOptions(api, libraryId, 1).queryFn({})
 
   /** The start time of the run recorded now, null for none, undefined when no run can follow. */
   async function baseline(library: Library | undefined): Promise<string | null | undefined> {
@@ -93,7 +97,33 @@ export function useIntakeRunWatch() {
     }
   }
 
-  function report(library: Library, run: IntakeRun): void {
+  /** Rereads one library's latest run after its `intake_run` signal. */
+  async function follow(libraryId: string): Promise<void> {
+    void refreshOrRemoveQueries(queryClient, queryKeys.libraries.intakePrefix(libraryId))
+    let run: IntakeRun | null
+    try {
+      ({ run } = await ledger(libraryId))
+    }
+    catch {
+      return // the card still shows the run
+    }
+    if (!run)
+      return
+    if (run.workset_id)
+      void syncIntakeWorkset(queryClient, libraryId, run.workset_id)
+    if (run.result !== 'running') {
+      const library = queryClient.getQueryData<Library[]>(queryKeys.libraries.list())
+        ?.find(candidate => candidate.id === libraryId)
+      report(library ?? { id: libraryId, name: libraryId }, run)
+    }
+  }
+
+  function report(library: Pick<Library, 'id' | 'name'>, run: IntakeRun): void {
+    const reported = reportedRuns.get(queryClient) ?? new Map<string, string>()
+    reportedRuns.set(queryClient, reported)
+    if (reported.get(library.id) === run.started_at)
+      return
+    reported.set(library.id, run.started_at)
     const { text, tone } = intakeRunNotice(run)
     void queryClient.invalidateQueries({
       queryKey: queryKeys.libraries.intakePrefix(library.id),
@@ -112,5 +142,5 @@ export function useIntakeRunWatch() {
     })
   }
 
-  return { baseline, watch }
+  return { baseline, watch, follow }
 }

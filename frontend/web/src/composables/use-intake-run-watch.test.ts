@@ -1,16 +1,18 @@
 import type { IntakeRun, Library } from '@/lib/api/types'
-import { useQueryClient } from '@tanstack/vue-query'
+import { QueryObserver, useQueryClient } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { apiClientKey } from '@/lib/api/client'
+import { intakeQueryOptions } from '@/queries/libraries'
 import { queryKeys } from '@/queries/query-keys'
 import { useTaskToastStore } from '@/stores/task-toast'
 import { apiStub } from '@/test/api-stub'
 import { installTestQueryPlugin } from '@/test/query-client'
 import { INTAKE_WATCH_POLL_MS, INTAKE_WATCH_START_GRACE_MS, intakeRunNotice, useIntakeRunWatch } from './use-intake-run-watch'
+import { refreshScanListings } from './use-library-scan'
 
 const library: Library = {
   id: 'lib-1',
@@ -152,6 +154,38 @@ describe('intake run watch', () => {
     await watcher.watch(library, null)
     await flushPromises()
     for (const key of keys) expect(queryClient.getQueryData(key)).toBeUndefined()
+  })
+
+  it.each([
+    ['the same library', 'lib-1'],
+    ['every library', undefined],
+  ] as const)('reports once when a refresh of %s lands during its reads', async (_, refreshed) => {
+    const replies: Array<(value: unknown) => void> = []
+    const getIntakeLedger = vi.fn(() => new Promise((resolve) => { replies.push(resolve) }))
+    const { watcher, queryClient, toast } = await setup(getIntakeLedger)
+    // The overview shows the same ledger page the tracker reads.
+    const display = new QueryObserver(queryClient, intakeQueryOptions(apiStub({ getIntakeLedger } as never), 'lib-1', 1))
+    const stop = display.subscribe(() => {})
+    await flushPromises()
+    replies.shift()!(ledger(null))
+    await flushPromises()
+
+    const baseline = watcher.baseline(library)
+    await flushPromises()
+    void refreshScanListings(queryClient, refreshed)
+    await flushPromises()
+    while (replies.length > 0) replies.shift()!(ledger(run({ result: 'succeeded', started_at: '2026-01-01T00:00:00Z' })))
+    expect(await baseline).toBe('2026-01-01T00:00:00Z')
+
+    const watching = watcher.watch(library, '2026-01-01T00:00:00Z')
+    await flushPromises()
+    void refreshScanListings(queryClient, refreshed)
+    await flushPromises()
+    while (replies.length > 0) replies.shift()!(ledger(run({ result: 'refused', reason_code: 'TOO_MANY_CANDIDATES' })))
+    await watching
+    expect(toast.queue).toHaveLength(1)
+    expect(toast.current).toMatchObject({ tone: 'warning' })
+    stop()
   })
 
   it('follows no run for a library with every intake switch off', async () => {

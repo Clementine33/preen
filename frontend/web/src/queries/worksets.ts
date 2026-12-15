@@ -6,6 +6,7 @@ import type {
   CoverReport,
   CreateRecordInput,
   CreateRecordResponse,
+  CurrentRecordResponse,
   ExecutionScope,
   ExecutionView,
   GenerationEvent,
@@ -195,16 +196,50 @@ function adoptCurrentRecord(
   queryClient.setQueryData(queryKeys.worksets.current(libraryId, operation), {
     workset: result.workset,
   })
-  if (replaced && replaced !== result.workset.workset_id) {
-    // The record that was replaced is gone: its detail, draft, sessions and
-    // plan are not stale, they no longer exist.
-    void refreshOrRemoveQueries(queryClient, queryKeys.worksets.detail(replaced))
-    void refreshOrRemoveQueries(queryClient, ['worksets', 'operation', replaced])
-    void refreshOrRemoveQueries(queryClient, ['worksets', 'draft', replaced])
-    void refreshOrRemoveQueries(queryClient, ['worksets', 'revisions', replaced])
-    void refreshOrRemoveQueries(queryClient, ['worksets', 'executions', replaced])
-  }
+  if (replaced && replaced !== result.workset.workset_id)
+    void dropRecordCaches(queryClient, replaced)
   return result
+}
+
+// A replaced record is gone: its detail, draft, sessions and plan are not
+// stale, they no longer exist.
+function dropRecordCaches(queryClient: QueryClient, worksetId: string): Promise<unknown> {
+  return Promise.all([
+    queryKeys.worksets.detail(worksetId),
+    ['worksets', 'operation', worksetId],
+    ['worksets', 'draft', worksetId],
+    ['worksets', 'revisions', worksetId],
+    ['worksets', 'executions', worksetId],
+  ].map(prefix => refreshOrRemoveQueries(queryClient, prefix)))
+}
+
+/**
+ * An Automation Run replaced the library's current record with `worksetId`
+ * (ADR 0021). When the cached current record names another, it is re-read and
+ * the replaced record's caches go, so open task pages leave the old ID.
+ */
+export async function syncIntakeWorkset(
+  queryClient: QueryClient,
+  libraryId: string,
+  worksetId: string,
+): Promise<void> {
+  const replaced = new Set<string | null>()
+  for (const [, data] of queryClient.getQueriesData<CurrentRecordResponse>({
+    queryKey: queryKeys.worksets.currentPrefix(libraryId),
+  })) {
+    const id = data
+      ? data.workset?.workset_id ?? null
+      : worksetId
+    if (id !== worksetId)
+      replaced.add(id)
+  }
+  if (replaced.size === 0)
+    return
+  await Promise.all([
+    refreshOrRemoveQueries(queryClient, queryKeys.worksets.currentPrefix(libraryId)),
+    refreshOrRemoveQueries(queryClient, queryKeys.worksets.listPrefix()),
+    ...[...replaced].filter(id => id !== null).map(id => dropRecordCaches(queryClient, id)),
+  ])
 }
 
 // Frozen plan summary with live member input facts. Revisit stale input even

@@ -51,6 +51,8 @@ function settings() {
   }
 }
 let initial = settings()
+// Bumped whenever the dialog opens, closes or changes library: a folder picked for an older flow is dropped.
+let flow = 0
 
 // Keyed by id, not object: a library refetch (e.g. after a scan) must not wipe unsaved edits.
 watch(
@@ -59,6 +61,7 @@ watch(
     () => props.library?.id,
   ],
   ([open, id], [wasOpen, oldId]) => {
+    flow++
     if (!open)
       return
     // A create just became an edit: keep the user's settings for the follow-up
@@ -87,8 +90,9 @@ watch(
 )
 
 async function pickFolder() {
+  const mine = flow
   const picked = await adapter.pickFolder?.()
-  if (picked)
+  if (picked && mine === flow)
     rootPath.value = picked
 }
 
@@ -143,7 +147,7 @@ function submit() {
           class="h-11 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 font-mono text-[length:var(--input-font)] focus-visible:border-[var(--wire-strong)] focus-visible:outline-none rail:h-9 rail:text-xs"
           placeholder="/home/me/music 或 D:\Music"
         >
-        <Button v-if="!library && adapter.pickFolder" class="h-11 shrink-0 rail:h-8" type="button" variant="outline" @click="pickFolder">
+        <Button v-if="!library && adapter.pickFolder" class="h-11 shrink-0 rail:h-8" type="button" variant="outline" :disabled="saving" @click="pickFolder">
           <FolderOpen class="size-4" />
           选择文件夹
         </Button>

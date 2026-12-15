@@ -104,6 +104,23 @@ describe('libraryManager storage class', () => {
     expect(document.querySelector<HTMLInputElement>('[data-testid="library-root"]')!.value).toBe('/picked')
   })
 
+  it('disables the picker while saving and drops a folder picked after the create became an edit', async () => {
+    let resolvePick!: (path: string) => void
+    const wrapper = await attach({ open: true }, {
+      pickFolder: () => new Promise<string>((resolve) => { resolvePick = resolve }),
+    })
+    const button = () => [
+      ...document.querySelectorAll('button'),
+    ].find(b => b.textContent?.includes('选择文件夹'))
+    button()!.click()
+    await wrapper.setProps({ saving: true })
+    expect(button()!.disabled).toBe(true)
+    await wrapper.setProps({ saving: false, library })
+    resolvePick('/late')
+    await flushPromises()
+    expect(document.querySelector<HTMLInputElement>('[data-testid="library-root"]')!.value).toBe('/m/a')
+  })
+
   it('defaults a new library to HDD', async () => {
     await attach({ open: true })
     expect(ssdInput().checked).toBe(false)

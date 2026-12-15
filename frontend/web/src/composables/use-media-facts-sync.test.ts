@@ -1,13 +1,17 @@
-import type { ApiClientContract } from '@/lib/api/types'
-import { QueryObserver } from '@tanstack/vue-query'
+import type { ApiClientContract, IntakeRun, Library, MediaFactsEvent } from '@/lib/api/types'
+import { QueryObserver, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter } from 'vue-router'
 import { apiClientKey, ApiError } from '@/lib/api/client'
+import { RENAME } from '@/lib/api/types'
 import { queryKeys } from '@/queries/query-keys'
 import { useMediaFactsStore } from '@/stores/media-facts'
+import { useTaskToastStore } from '@/stores/task-toast'
 import { apiStub } from '@/test/api-stub'
 import { createTestQueryClient, installTestQueryPlugin } from '@/test/query-client'
+import { useIntakeRunWatch } from './use-intake-run-watch'
 import { syncMediaFacts, useMediaFactsSync, WORKS_DEBOUNCE_MS } from './use-media-facts-sync'
 
 function untilAbort(signal: AbortSignal): Promise<void> {
@@ -164,6 +168,17 @@ describe('media facts synchronization', () => {
       global: {
         plugins: [
           installTestQueryPlugin(),
+          createRouter({
+            history: createMemoryHistory(),
+            routes: [
+              {
+                path: '/',
+                component: {
+                  render: () => null,
+                },
+              },
+            ],
+          }),
         ],
         provide: { [apiClientKey as symbol]: api },
       },
@@ -300,5 +315,173 @@ describe('status', () => {
     controller.abort()
     await run
     client.clear()
+  })
+})
+
+describe('intake_run', () => {
+  const library = {
+    id: 'lib-1',
+    name: 'Archive',
+    intake_metadata_refresh: true,
+    intake_rename: false,
+  } as Library
+  const run = (over: Partial<IntakeRun>): IntakeRun => ({
+    result: 'succeeded',
+    reason_code: null,
+    workset_id: 'ws-1',
+    step: null,
+    phase: null,
+    done: 0,
+    total: 0,
+    passed: 1,
+    attention: 0,
+    deferred: 0,
+    started_at: '2026-02-01T00:00:00Z',
+    finished_at: '2026-02-01T00:00:01Z',
+    ...over,
+  })
+  const ledger = (r: IntakeRun) => ({
+    pending: 0,
+    attention: 0,
+    items: [],
+    run: r,
+  })
+
+  // No overview is mounted: only the root stream and, when asked, a manual tracker.
+  async function mountRoot(api: ApiClientContract) {
+    const events: MediaFactsEvent[] = []
+    let wake = () => {}
+    api.streamMediaFactsEvents = async function* (signal) {
+      while (!signal.aborted) {
+        while (events.length > 0) yield events.shift()!
+        await new Promise<void>((resolve) => {
+          wake = resolve
+          signal.addEventListener('abort', () => resolve(), { once: true })
+        })
+      }
+    }
+    const client = createTestQueryClient()
+    client.setQueryData(queryKeys.libraries.list(), [library])
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/',
+          component: {
+            render: () => null,
+          },
+        },
+      ],
+    })
+    await router.push('/')
+    let watcher!: ReturnType<typeof useIntakeRunWatch>
+    mount({
+      setup() {
+        useMediaFactsSync()
+        watcher = useIntakeRunWatch()
+        return () => null
+      },
+    }, {
+      global: {
+        plugins: [
+          [
+            VueQueryPlugin,
+            { queryClient: client },
+          ],
+          router,
+        ],
+        provide: { [apiClientKey as symbol]: api },
+      },
+    })
+    await flushPromises()
+    const emit = async (event: MediaFactsEvent) => {
+      events.push(event)
+      wake()
+      await flushPromises()
+    }
+    return {
+      client,
+      watcher,
+      emit,
+      toast: useTaskToastStore(),
+    }
+  }
+  const signal = {
+    type: 'intake_run',
+    data: { library_id: 'lib-1' },
+  } as const
+
+  it('replays no run on connect, and reports a fast refusal once as a lasting warning', async () => {
+    const api = apiStub({
+      getIntakeLedger: vi.fn().mockResolvedValue(ledger(run({ result: 'refused', reason_code: 'TOO_MANY_CANDIDATES' }))),
+    })
+    const { emit, toast } = await mountRoot(api)
+    await emit({ type: 'changed', data: {} })
+    expect(api.getIntakeLedger).not.toHaveBeenCalled()
+    expect(toast.current).toBeNull()
+
+    await emit(signal)
+    await emit(signal)
+    expect(toast.queue).toHaveLength(1)
+    expect(toast.current).toMatchObject({ title: 'Archive · 入库整理', tone: 'warning' })
+    expect(toast.current!.text).toContain('超过工作集成员上限')
+    expect(toast.current!.text).toContain('手动扫描会重试')
+    expect(toast.current!.text).not.toContain('下次扫描会重试')
+  })
+
+  it('reports a run whose first read is already finished', async () => {
+    const api = apiStub({
+      getIntakeLedger: vi.fn().mockResolvedValue(ledger(run({ passed: 2 }))),
+    })
+    const { emit, toast } = await mountRoot(api)
+    await emit(signal)
+    expect(toast.queue).toHaveLength(1)
+    expect(toast.current).toMatchObject({ tone: 'success', text: '入库整理完成 · 已通过 2' })
+  })
+
+  it('moves an open task page to a workset the run replaced late, and drops the old one', async () => {
+    const getCurrentRecord = vi.fn().mockResolvedValue({
+      workset: { workset_id: 'ws-old' },
+    })
+    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ result: 'running', workset_id: 'ws-old', finished_at: null })))
+    const api = apiStub({ getCurrentRecord, getIntakeLedger })
+    const { client, emit, toast } = await mountRoot(api)
+    const page = new QueryObserver(client, {
+      queryKey: queryKeys.worksets.current('lib-1', RENAME),
+      queryFn: () => api.getCurrentRecord('lib-1', RENAME),
+    })
+    const stop = page.subscribe(() => {})
+    client.setQueryData(queryKeys.worksets.operation('ws-old', RENAME), 'old')
+    await flushPromises()
+    await emit({ type: 'changed', data: {} })
+    expect(getCurrentRecord).toHaveBeenCalledTimes(2) // reread on connect
+
+    await emit(signal)
+    expect(getCurrentRecord).toHaveBeenCalledTimes(2)
+    expect(toast.current).toBeNull()
+
+    getCurrentRecord.mockResolvedValue({
+      workset: { workset_id: 'ws-2' },
+    })
+    getIntakeLedger.mockResolvedValue(ledger(run({ result: 'running', workset_id: 'ws-2', finished_at: null })))
+    await emit(signal)
+    expect(page.getCurrentResult().data).toEqual({
+      workset: { workset_id: 'ws-2' },
+    })
+    expect(client.getQueryData(queryKeys.worksets.operation('ws-old', RENAME))).toBeUndefined()
+    expect(toast.current).toBeNull()
+    stop()
+  })
+
+  it('reports a manual scan\'s run once when its tracker also follows it', async () => {
+    const api = apiStub({
+      getIntakeLedger: vi.fn().mockResolvedValue(ledger(run({}))),
+    })
+    const { watcher, emit, toast } = await mountRoot(api)
+    const watching = watcher.watch(library, null)
+    await emit(signal)
+    await watching
+    await emit(signal)
+    expect(toast.queue).toHaveLength(1)
   })
 })

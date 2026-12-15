@@ -64,6 +64,16 @@
   @apply bg-[var(--invert-bg)] font-medium text-[var(--invert-fg)] transition-opacity hover:opacity-90 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50;
 }
 
+/*
+  A full-width row between a workbench page's header and its list (toolbars,
+  notices, the batch and edit-session bars): one 48px step, the height of the nav's 概览 row
+  and of the list toolbar, so each inserted row lands on the same grid. Pair it
+  with `substrate-panel`; a notice adds only its ink.
+*/
+@utility workbench-bar {
+  @apply flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] px-3 py-2 text-xs rail:px-4;
+}
+
 /* The one step Tailwind lacks: 10/12 telemetry labels. */
 @theme {
   --text-2xs: 0.625rem;

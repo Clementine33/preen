@@ -38,7 +38,7 @@ function stepText(item: IntakeLedgerItem): string {
   <div class="flex min-h-0 flex-1 flex-col overflow-hidden" data-testid="intake-attention-panel">
     <div
       v-if="attention > 0"
-      class="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--wire-fine)] bg-muted/25 px-4 py-2 text-xs"
+      class="workbench-bar substrate-panel justify-between"
     >
       <span class="text-[var(--text-secondary)]">
         {{ attention }} 个文件夹需要你处理；载入工作集后可在对应页面修复
@@ -73,7 +73,7 @@ function stepText(item: IntakeLedgerItem): string {
       </div>
     </div>
 
-    <p v-if="queryError" class="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive" role="alert">
+    <p v-if="queryError" class="workbench-bar substrate-panel text-[var(--danger-ink)]" role="alert">
       读取入库整理状态失败
     </p>
 

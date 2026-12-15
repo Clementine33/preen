@@ -576,7 +576,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
           <!-- Search, order and (below the wide tier) scan and cabin entry -->
           <div
             v-if="!lensEmpty || tier !== 'wide'"
-            class="flex min-h-12 shrink-0 items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-2"
+            class="workbench-bar substrate-panel flex-nowrap"
           >
             <template v-if="!lensEmpty">
               <input
@@ -652,6 +652,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
           <template v-if="tier !== 'wide'">
             <ScanProgressBar
               v-if="scan.libraryId === libraryId"
+              class="substrate-panel"
               :status="scan.status"
               :terminal="scan.terminal"
               :files-scanned="scan.filesScanned"
@@ -661,7 +662,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
             />
             <p
               v-if="mediaFactsLine"
-              class="border-b border-[var(--wire-fine)] px-4 py-1.5 text-xs text-[var(--text-muted)]"
+              class="workbench-bar substrate-panel text-[var(--text-muted)]"
               data-testid="media-facts-status"
             >
               {{ mediaFactsLine }}
@@ -670,7 +671,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
 
           <p
             v-if="createError"
-            class="border-b border-destructive/30 bg-destructive/10 px-4 py-2 text-xs text-destructive"
+            class="workbench-bar substrate-panel text-[var(--danger-ink)]"
             role="alert"
             data-testid="create-error"
           >
@@ -678,10 +679,10 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
           </p>
           <ul
             v-if="skipped.length"
-            class="space-y-0.5 border-b border-[var(--wire-fine)] bg-muted/20 px-4 py-2"
+            class="workbench-bar substrate-panel flex-col flex-nowrap items-start justify-center gap-0.5 text-[var(--text-secondary)]"
             data-testid="skipped-report"
           >
-            <li v-for="item in skipped" :key="item.dir_id" class="text-xs text-[var(--text-secondary)]">
+            <li v-for="item in skipped" :key="item.dir_id">
               <span>{{ dirPathOf.get(item.dir_id) ?? item.dir_id }}</span> — {{ SKIP_TEXT[item.reason] ?? item.reason }}
             </li>
           </ul>
@@ -711,7 +712,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
           <div v-else class="flex min-h-0 flex-1 flex-col overflow-hidden">
             <div
               v-if="lens === 'batch' && record && baseDirs.length > 0"
-              class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--wire-fine)] bg-muted/25 px-4 py-2 text-xs"
+              class="workbench-bar substrate-panel justify-between"
               data-testid="batch-lens-bar"
             >
               <span class="text-[var(--text-secondary)]">这些文件夹会一起处理</span>
@@ -727,14 +728,14 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
               </div>
             </div>
 
-            <p v-if="dirsPending" class="p-4 text-xs text-[var(--text-muted)]">正在读取文件夹…</p>
-            <p v-else-if="dirsError" class="flex items-center gap-1.5 p-4 text-xs text-destructive">
+            <p v-if="dirsPending" class="workbench-bar substrate-panel text-[var(--text-muted)]">正在读取文件夹…</p>
+            <p v-else-if="dirsError" class="workbench-bar substrate-panel text-[var(--danger-ink)]">
               <AlertTriangle class="size-3.5" />{{ dirsError.code }} {{ dirsError.message }}
               <Button size="xs" variant="outline" @click="dirsQuery.refetch()">
                 <RefreshCw class="size-3" />重试
               </Button>
             </p>
-            <p v-else-if="dirs.length === 0" class="p-4 text-xs text-[var(--text-muted)]" data-testid="no-dirs">
+            <p v-else-if="dirs.length === 0" class="workbench-bar substrate-panel text-[var(--text-muted)]" data-testid="no-dirs">
               还没有扫描结果。先扫描媒体库，这里会列出根目录下的所有文件夹。
             </p>
             <div

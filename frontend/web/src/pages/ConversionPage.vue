@@ -553,7 +553,7 @@ const parentLink = computed(() => {
                retried with a fresh key. -->
             <p
               v-if="executeError"
-              class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]"
+              class="workbench-bar substrate-panel text-[var(--danger-ink)]"
               role="alert"
               data-testid="execute-error"
             >
@@ -561,7 +561,7 @@ const parentLink = computed(() => {
             </p>
             <p
               v-if="overLimit"
-              class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]"
+              class="workbench-bar substrate-panel text-[var(--danger-ink)]"
               role="alert"
               data-testid="participation-count"
             >
@@ -569,7 +569,7 @@ const parentLink = computed(() => {
             </p>
             <p
               v-if="generateError"
-              class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]"
+              class="workbench-bar substrate-panel text-[var(--danger-ink)]"
               role="alert"
               data-testid="generate-error"
             >
@@ -578,11 +578,11 @@ const parentLink = computed(() => {
 
             <div
               v-if="ui.selectionCount > 0"
-              class="flex flex-wrap items-center gap-2 border-b border-border bg-[var(--brand-weak)] px-3 py-1.5"
+              class="workbench-bar substrate-panel"
               data-testid="batch-toolbar"
             >
-              <span class="text-xs font-medium">已选 {{ ui.selectionCount }} 个文件夹</span>
-              <Button size="xs" variant="secondary" data-testid="batch-edit" @click="startBatchEdit">
+              <span class="font-medium">已选 {{ ui.selectionCount }} 个文件夹</span>
+              <Button size="xs" variant="outline" data-testid="batch-edit" @click="startBatchEdit">
                 批量修改
               </Button>
               <!-- A scoped run still spends this revision. -->
@@ -601,15 +601,16 @@ const parentLink = computed(() => {
 
             <div
               v-if="editor.session && editor.isDirty && sessionMemberCount > 0"
-              class="flex flex-wrap items-center gap-2 border-b border-border bg-card px-3 py-1.5"
+              class="workbench-bar substrate-panel"
               data-testid="edit-session-bar"
             >
-              <span class="text-xs">
+              <span class="font-medium">
                 正在编辑：{{ sessionMemberCount }} 个文件夹
               </span>
               <Badge :tone="editor.isDirty ? 'warning' : 'neutral'">{{ editor.isDirty ? '有未应用修改' : '无修改' }}</Badge>
               <Button
                 size="xs"
+                variant="outline"
                 :disabled="!editor.isDirty || editor.session.applying"
                 data-testid="continue-editing"
                 @click="continueEditing"
@@ -646,7 +647,7 @@ const parentLink = computed(() => {
               @update:filter="setFilter"
               @update:search="ui.setSearch($event)"
             />
-            <p v-else-if="record" class="p-3 text-xs text-[var(--text-muted)]">加载中…</p>
+            <p v-else-if="record" class="workbench-bar substrate-panel text-[var(--text-muted)]">加载中…</p>
           </section>
         </div>
 

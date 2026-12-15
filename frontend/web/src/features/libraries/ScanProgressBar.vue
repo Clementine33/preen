@@ -14,26 +14,25 @@ defineProps<{
 <template>
   <div
     v-if="status !== 'idle'"
-    class="border-b border-border bg-muted/25 px-5 py-2.5"
-    :class="status === 'error' ? 'text-destructive' : ''"
+    class="relative workbench-bar"
+    :class="status === 'error' ? 'text-[var(--danger-ink)]' : ''"
     role="status"
     aria-live="polite"
   >
-    <div class="flex items-center gap-3 text-xs">
-      <span class="font-medium">
-        <template v-if="status === 'scanning'">正在扫描</template>
-        <template v-else-if="status === 'completed'">扫描完成</template>
-        <template v-else-if="status === 'cancelled'">{{ terminal === 'transport' ? '扫描停止已请求，结果尚未确认' : '已停止' }}</template>
-        <template v-else>{{ terminal === 'transport' ? '扫描结果尚未确认' : '扫描失败' }}</template>
-      </span>
-      <span v-if="status === 'scanning' || status === 'completed'" class="font-mono text-muted-foreground">
-        {{ filesScanned }} 个文件 · {{ dirsScanned }} 个目录
-      </span>
-      <span v-if="status === 'error'" class="truncate">
-        {{ errorCode }}<template v-if="errorCode && errorMessage"> · </template>{{ errorMessage }}
-      </span>
-    </div>
-    <div v-if="status === 'scanning'" class="mt-2 h-0.5 overflow-hidden bg-border" role="progressbar" aria-label="扫描进行中">
+    <span class="font-medium">
+      <template v-if="status === 'scanning'">正在扫描</template>
+      <template v-else-if="status === 'completed'">扫描完成</template>
+      <template v-else-if="status === 'cancelled'">{{ terminal === 'transport' ? '扫描停止已请求，结果尚未确认' : '已停止' }}</template>
+      <template v-else>{{ terminal === 'transport' ? '扫描结果尚未确认' : '扫描失败' }}</template>
+    </span>
+    <span v-if="status === 'scanning' || status === 'completed'" class="font-mono text-muted-foreground">
+      {{ filesScanned }} 个文件 · {{ dirsScanned }} 个目录
+    </span>
+    <span v-if="status === 'error'" class="min-w-0 truncate">
+      {{ errorCode }}<template v-if="errorCode && errorMessage"> · </template>{{ errorMessage }}
+    </span>
+    <!-- On the bar's own bottom line, so a running scan is no taller than its result. -->
+    <div v-if="status === 'scanning'" class="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden bg-border" role="progressbar" aria-label="扫描进行中">
       <div class="scan-progress h-full w-1/3 bg-[var(--ring)]" />
     </div>
   </div>

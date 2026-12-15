@@ -159,7 +159,7 @@ function hasOverride(member: WorksetMember): boolean {
     <!-- Filter & search bar matching the overview toolbar; the select-all control
          sits in the precision column header below so it aligns with every row. -->
     <div
-      class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-4 py-2"
+      class="workbench-bar substrate-panel"
       data-testid="member-toolbar"
     >
       <input

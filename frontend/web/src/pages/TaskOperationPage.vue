@@ -502,13 +502,13 @@ watch(
           </OperationHeader>
 
           <!-- One line per notice, as on the conversion page. -->
-          <p v-if="planNote" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--warning-ink)]" data-testid="plan-note">{{ planNote }}</p>
-          <p v-if="generateError" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]" role="alert">{{ generateError }}</p>
-          <p v-if="executeError" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]" role="alert">{{ executeError }}</p>
-          <p v-if="executionView?.error_message" class="border-b border-border bg-card px-3 py-1.5 text-xs text-[var(--danger-ink)]">{{ executionView.error_message }}</p>
+          <p v-if="planNote" class="workbench-bar substrate-panel text-[var(--warning-ink)]" data-testid="plan-note">{{ planNote }}</p>
+          <p v-if="generateError" class="workbench-bar substrate-panel text-[var(--danger-ink)]" role="alert">{{ generateError }}</p>
+          <p v-if="executeError" class="workbench-bar substrate-panel text-[var(--danger-ink)]" role="alert">{{ executeError }}</p>
+          <p v-if="executionView?.error_message" class="workbench-bar substrate-panel text-[var(--danger-ink)]">{{ executionView.error_message }}</p>
 
           <!-- The list's own 48px toolbar: its line meets the nav's at y = 88. -->
-          <div class="flex min-h-12 shrink-0 flex-wrap items-center gap-2 border-b border-[var(--wire-fine)] substrate-panel px-3 py-2 rail:px-4" data-testid="task-toolbar">
+          <div class="workbench-bar substrate-panel" data-testid="task-toolbar">
             <FilterTabs v-if="!executionView && !isMetadata && planCountTotal" v-model="planTab" :tabs="planTabs" />
             <span class="font-mono text-xs text-[var(--text-secondary)]" data-testid="folder-count">
               {{ record?.members.length ?? 0 }} 个文件夹
@@ -523,7 +523,7 @@ watch(
 
           <div class="min-h-0 flex-1 overflow-y-auto" data-testid="results-pane">
             <div v-if="executionView" data-testid="execution">
-              <p v-if="memberBlock && !memberBlock.attention.length" class="px-3 py-3 text-xs text-[var(--text-secondary)] rail:px-4">
+              <p v-if="memberBlock && !memberBlock.attention.length" class="workbench-bar substrate-panel text-[var(--text-secondary)]">
                 没有需注意的文件夹。
               </p>
               <RowList
@@ -565,8 +565,8 @@ watch(
               </p>
             </div>
             <div v-else data-testid="plan">
-              <p v-if="!planId && !generationProgress" class="px-3 py-3 text-xs text-[var(--text-secondary)] rail:px-4">尚未生成计划。</p>
-              <p v-else-if="isMetadata && planId" class="px-3 py-3 text-xs text-[var(--text-secondary)] rail:px-4">
+              <p v-if="!planId && !generationProgress" class="workbench-bar substrate-panel text-[var(--text-secondary)]">尚未生成计划。</p>
+              <p v-else-if="isMetadata && planId" class="workbench-bar substrate-panel text-[var(--text-secondary)]">
                 识别计划不逐个列出文件夹；执行后，这里列出需注意的文件夹。
               </p>
               <TaskPlanTable v-else-if="planCountTotal" :components="renameComponents" :members="record?.members" :tab="planTab" :hidden="planHidden" />

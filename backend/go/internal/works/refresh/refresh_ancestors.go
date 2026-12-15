@@ -142,7 +142,7 @@ func (r *refreshRun) refreshAncestor(ctx context.Context, req Request, id works.
 		}
 	}
 	if data.Relations == nil {
-		fallback, fetchErr := r.fetch(ctx, id, works.SourceASMRone, req.Locale)
+		fallback, fetchErr := r.fetch(ctx, id, works.SourceASMRone, req.Locale, false)
 		if fetchErr != nil {
 			issues = append(
 				issues,

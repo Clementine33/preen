@@ -1,0 +1,20 @@
+{
+  "$defs": {
+    "previewNameResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "previewNameResponse.json",
+  "$ref": "#/$defs/previewNameResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "previewNameResponse"
+}

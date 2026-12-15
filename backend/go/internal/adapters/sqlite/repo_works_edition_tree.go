@@ -22,6 +22,11 @@ func loadRelationDetail(tx *sql.Tx, detail *works.WorkDetail) error {
 	if err != nil {
 		return err
 	}
+	return fillRelationDetail(tx, detail, evidence)
+}
+
+// fillRelationDetail resolves the detail's relation fields from the given evidence.
+func fillRelationDetail(tx *sql.Tx, detail *works.WorkDetail, evidence works.Evidence) error {
 	resolution := works.Resolve(evidence)
 	children := map[works.WorkCode][]works.WorkCode{}
 	for child, relation := range resolution.Relations {

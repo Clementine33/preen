@@ -20,7 +20,9 @@ func (s *Service) refreshWork(
 	data := works.ImportRequest{}
 	rejected := make(rejections)
 	if want[works.GroupCore] || want[works.GroupEditions] {
-		snapshot, err := run.localized(ctx, item.WorkCode, works.SourceDLsite, req.Locale, dynamic.Relations)
+		// Static relations may be imported when the dynamic report has none, so they must be live.
+		kept := dynamic.Relations != nil || !want[works.GroupRelations]
+		snapshot, err := run.localized(ctx, item.WorkCode, works.SourceDLsite, req.Locale, dynamic.Relations, kept)
 		data = snapshot.ImportRequest
 		rejected.add(works.SourceDLsite, snapshot.Rejected)
 		item.MainURL = snapshot.MainURL
@@ -114,7 +116,7 @@ func (s *Service) supplyMissing(
 	if !missing[works.GroupCore] && !missing[works.GroupRelations] && !missing[works.GroupEditions] {
 		return data
 	}
-	fallback, err := run.localized(ctx, item.WorkCode, works.SourceASMRone, req.Locale, data.Relations)
+	fallback, err := run.localized(ctx, item.WorkCode, works.SourceASMRone, req.Locale, data.Relations, false)
 	if err != nil {
 		item.Issues = append(
 			item.Issues,

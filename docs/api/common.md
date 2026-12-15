@@ -160,6 +160,8 @@ The work catalog adds: `INVALID_PAGE` / `MATCH_MODE_REQUIRED` / `INVALID_TAG_NAM
 `INVALID_TIMESTAMP` / `INVALID_PREFERENCES` / `INVALID_OUTBOUND_PROXY` (400), `WORK_NOT_FOUND` / `USER_TAG_NOT_FOUND` (404),
 `WORK_IN_USE` / `USER_TAG_EXISTS` (409). A refusal may
 carry `details[]` naming the references that hold a work in place.
+A [source preview](works.md#source-preview) adds `SOURCE_WORK_NOT_FOUND` (404)
+and `SOURCE_UNAVAILABLE` (503).
 
 Work collections add `COLLECTION_NOT_FOUND` (404), `BUILTIN_COLLECTION` and
 `COLLECTION_MEMBER_CONFLICT` (409). Append reuses `WORK_NOT_FOUND` (404), with missing canonical work numbers in `details[]`.

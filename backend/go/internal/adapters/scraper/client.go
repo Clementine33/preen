@@ -23,6 +23,8 @@ type Client struct {
 	http   *http.Client
 	dlsite *sourceGate
 	asmr   *sourceGate
+	// throttleBudget bounds how long one logical GET waits out throttle windows.
+	throttleBudget time.Duration
 }
 
 // New accepts a transport for local tests. With nil it connects directly: the
@@ -49,7 +51,12 @@ func New(client *http.Client) *Client {
 		}
 		return nil
 	}
-	return &Client{http: &copyClient, dlsite: newSourceGate(8, time.Second/10), asmr: newSourceGate(2, time.Second/3)}
+	return &Client{
+		http:           &copyClient,
+		dlsite:         newSourceGate(8, time.Second/10),
+		asmr:           newSourceGate(2, time.Second/3),
+		throttleBudget: throttleBudget,
+	}
 }
 
 // NewProxied connects through the proxy that proxy reports for each request's
@@ -59,6 +66,14 @@ func NewProxied(proxy func(target *url.URL) (*url.URL, error)) *Client {
 	tr := directTransport()
 	tr.Proxy = func(r *http.Request) (*url.URL, error) { return proxy(r.URL) }
 	return New(&http.Client{Transport: tr})
+}
+
+// WithoutThrottleWait returns a client that shares this one's limits and
+// cooldown windows but fails at once while a source is rate limited.
+func (c *Client) WithoutThrottleWait() *Client {
+	impatient := *c
+	impatient.throttleBudget = 0
+	return &impatient
 }
 
 func directTransport() *http.Transport {
@@ -84,6 +99,9 @@ func (c *Client) FetchStatic(ctx context.Context, id works.WorkCode, locale stri
 	if err := c.get(ctx, "https://www.dlsite.com/maniax/api/=/product.json?"+query.Encode(), &items); err != nil {
 		return refresh.Snapshot{}, err
 	}
+	if items != nil && len(items) == 0 {
+		return refresh.Snapshot{}, refresh.ErrSourceWorkNotFound
+	}
 	if len(items) != 1 {
 		return refresh.Snapshot{}, fmt.Errorf("static work is unavailable")
 	}
@@ -102,7 +120,9 @@ func (c *Client) FetchStatic(ctx context.Context, id works.WorkCode, locale stri
 		main = *value
 	}
 	snap := dlsiteSnapshot(items[0], time.Now().UTC().Format(works.TimestampFormat))
-	c.resolveDuplicateEditions(ctx, id, scalar[string](items[0], "work_type"), snap.Editions, locale)
+	snap.Unsettled = !c.resolveDuplicateEditions(
+		ctx, id, scalar[string](items[0], "work_type"), snap.Editions, locale,
+	)
 	snap.MainURL = main
 	return validSnapshot(id, snap), nil
 }

@@ -89,6 +89,12 @@ const wireContracts = `{
         "200": "collectionDetailResponse"
       }
     },
+    "GET /api/v1/dlsite/{rj}": {
+      "request": "",
+      "responses": {
+        "200": "sourcePreviewResponse"
+      }
+    },
     "GET /api/v1/health": {
       "request": "",
       "responses": {

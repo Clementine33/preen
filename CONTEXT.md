@@ -66,6 +66,19 @@ relation reports; full refresh renews all groups. Necessary external Relation
 Reports may be retrieved without collecting their subjects.
 _Avoid_: Collecting sibling translations or following every language edition.
 
+**Source Preview** (来源预览):
+A look at what the source says about one Work Number, collected or not, as a
+Metadata Refresh would import it, with which editions are Held right now. It
+collects nothing: no Work, Relation Report or cover comes from it.
+_Avoid_: A temporary Work; an import; a refresh of a Work that does not exist yet.
+
+**Preview Snapshot** (预览快照):
+The source's answer a Source Preview kept for one Work Number and Tag Language.
+It is usable for 7 days from its retrieval, by later previews and by a
+missing-only Metadata Refresh, and keeps that retrieval time when imported.
+Its relations are never imported.
+_Avoid_: Treating it as stored metadata of a Work, or as freshly retrieved.
+
 **Tag Language**:
 The selected language for source tag names. It does not select a Work's title
 language or its circle: Chinese edition titles follow their own edition language,

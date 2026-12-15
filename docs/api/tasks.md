@@ -304,6 +304,17 @@ Chinese pages/translations take their circle from the Japanese original's
 without changing entity IDs. Missing localized titles or original circles leave
 Core unsubmitted and report issues; other complete groups still apply.
 
+`fill_missing` first looks for data kept by a [source preview](works.md#source-preview)
+of the same number and locale in the last 7 days. It uses it for `core` and
+`editions`, including the localized title and the original's circle, instead of a
+DLsite static request. The groups keep the preview's `fetched_at`. Sales and
+relations are never taken from a preview: when relations are wanted and the
+dynamic report has none, the static data for `core` and `editions` is fetched
+from DLsite, so that its relations are current. When only relations are missing,
+no DLsite static request is sent and ASMR.one is asked, with or without a
+preview. Edition pages are still checked by the refresh itself. `refresh_dynamic`
+and `refresh_all` never use kept previews, and no refresh writes them.
+
 Refresh follows only effective parent references upward, saving independent
 relation reports for those canonical numbers. It does not follow OriginalRJ
 alone, sibling IDs or language-edition lists. Ancestors receive no complete

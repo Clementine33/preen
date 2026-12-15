@@ -10,7 +10,9 @@ import (
 
 // refreshRun shares source responses and upstream imports within one refresh.
 type refreshRun struct {
-	service   *Service
+	service *Service
+	// previews is set only when the run may use Preview Snapshots.
+	previews  PreviewSnapshots
 	snapshots sync.Map
 	dynamic   map[works.WorkCode]works.ImportRequest
 	parents   map[works.WorkCode]parentReport
@@ -30,12 +32,20 @@ type snapshotFetch struct {
 	err   error
 }
 
+// fetch reads one static snapshot, shared within the run. With kept, a valid
+// Preview Snapshot answers instead of DLsite; its relations must not be imported.
 func (r *refreshRun) fetch(
 	ctx context.Context,
 	id works.WorkCode,
 	source works.Source,
 	locale string,
+	kept bool,
 ) (Snapshot, error) {
+	if kept && r.previews != nil && source == works.SourceDLsite {
+		if data, ok := keptSnapshot(ctx, r.previews, id, locale); ok {
+			return data, nil
+		}
+	}
 	key := snapshotKey{id: id, source: source, locale: locale}
 	call := &snapshotFetch{ready: make(chan struct{})}
 	actual, loaded := r.snapshots.LoadOrStore(key, call)
@@ -63,10 +73,16 @@ func (r *refreshRun) fetch(
 }
 
 // localized keeps the work's title independent of the requested tag language.
+// kept allows Preview Snapshots, as in fetch.
 func (r *refreshRun) localized(
-	ctx context.Context, id works.WorkCode, source works.Source, tagLocale string, report *works.ImportRelations,
+	ctx context.Context,
+	id works.WorkCode,
+	source works.Source,
+	tagLocale string,
+	report *works.ImportRelations,
+	kept bool,
 ) (Snapshot, error) {
-	data, err := r.fetch(ctx, id, source, tagLocale)
+	data, err := r.fetch(ctx, id, source, tagLocale, kept)
 	if err != nil {
 		return data, err
 	}
@@ -85,7 +101,7 @@ func (r *refreshRun) localized(
 		}
 	}
 	if locale != tagLocale {
-		localized, fetchErr := r.fetch(ctx, id, source, locale)
+		localized, fetchErr := r.fetch(ctx, id, source, locale, kept)
 		if fetchErr != nil {
 			data.Core = nil
 			return data, fetchErr
@@ -94,6 +110,9 @@ func (r *refreshRun) localized(
 			localized.Core.Tags = data.Core.Tags
 		} else {
 			localized.Core = nil
+		}
+		if localized.Relations == nil {
+			localized.Relations = data.Relations
 		}
 		data = localized
 	}
@@ -123,7 +142,7 @@ func (r *refreshRun) originalCircle(ctx context.Context, data works.ImportReques
 			return fmt.Errorf("invalid or cyclic original reference %s", *raw)
 		}
 		seen[id] = true
-		original, err := r.fetch(ctx, id, works.Source(data.Core.Source), "ja-jp")
+		original, err := r.fetch(ctx, id, works.Source(data.Core.Source), "ja-jp", true)
 		if err != nil {
 			return fmt.Errorf("original %s: %w", id, err)
 		}

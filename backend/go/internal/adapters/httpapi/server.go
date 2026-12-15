@@ -22,6 +22,7 @@ import (
 	"github.com/Clementine33/preen/backend/internal/updatecheck"
 	"github.com/Clementine33/preen/backend/internal/works"
 	"github.com/Clementine33/preen/backend/internal/works/coverdelivery"
+	"github.com/Clementine33/preen/backend/internal/works/refresh"
 	"github.com/Clementine33/preen/backend/internal/workset"
 )
 
@@ -67,7 +68,9 @@ type Dependencies struct {
 	FileOps *fileops.Service
 	// Works is the catalog entry: the ordinary listing, one work's detail, the
 	// source metadata imports and the single user's data about a work.
-	Works       *works.Service
+	Works *works.Service
+	// Previews answers Source Previews of numbers that need not be works.
+	Previews    *refresh.Previewer
 	Collections *collections.Service
 	// Thumbs renders and caches manifest image thumbnails (ADR 0013); a
 	// read-only path that takes no admission slot.
@@ -145,6 +148,7 @@ func NewServer(deps Dependencies) http.Handler {
 		"GET /api/v1/works/{rj}/thumbs/{copy}/{path...}",
 		mediaAuthMiddleware(deps.Token)(http.HandlerFunc(s.getWorkThumb)),
 	)
+	mux.Handle("GET /api/v1/dlsite/{rj}", protect(http.HandlerFunc(s.getSourcePreview)))
 	mux.Handle("PUT /api/v1/works/{rj}/metadata", protect(http.HandlerFunc(s.putWorkMetadata)))
 	mux.Handle("PATCH /api/v1/works/{rj}/user-data", protect(http.HandlerFunc(s.patchWorkUserData)))
 	s.listeningRoutes(mux, protect)

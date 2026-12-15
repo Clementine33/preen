@@ -1,0 +1,258 @@
+{
+  "$defs": {
+    "editionSlotResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "type": "boolean"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "type": "string"
+        },
+        "root": {
+          "$ref": "#/$defs/treeNodeResponse"
+        },
+        "translations": {
+          "items": {
+            "$ref": "#/$defs/treeNodeResponse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "language",
+        "label",
+        "held",
+        "root",
+        "translations"
+      ],
+      "type": "object"
+    },
+    "previewNameResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "relationResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "original_rj": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parent_rj": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "original",
+                "parent",
+                "child"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "role",
+        "language",
+        "original_rj",
+        "parent_rj"
+      ],
+      "type": "object"
+    },
+    "sourcePreviewResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "circle": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cover_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "edition_tree": {
+          "items": {
+            "$ref": "#/$defs/editionSlotResponse"
+          },
+          "type": "array"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relation": {
+          "$ref": "#/$defs/relationResponse"
+        },
+        "release_date": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rj": {
+          "type": "string"
+        },
+        "source_tags": {
+          "items": {
+            "$ref": "#/$defs/previewNameResponse"
+          },
+          "type": "array"
+        },
+        "title": {
+          "type": "string"
+        },
+        "voice_actors": {
+          "items": {
+            "$ref": "#/$defs/previewNameResponse"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "rj",
+        "title",
+        "circle",
+        "language",
+        "release_date",
+        "cover_url",
+        "voice_actors",
+        "source_tags",
+        "relation",
+        "edition_tree"
+      ],
+      "type": "object"
+    },
+    "treeNodeResponse": {
+      "additionalProperties": false,
+      "properties": {
+        "held": {
+          "type": "boolean"
+        },
+        "is_work": {
+          "type": "boolean"
+        },
+        "language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "relation": {
+          "$ref": "#/$defs/relationResponse"
+        },
+        "rj": {
+          "type": "string"
+        },
+        "role": {
+          "enum": [
+            "",
+            "original",
+            "parent",
+            "child",
+            "edition_page",
+            "translation"
+          ],
+          "type": "string"
+        },
+        "source_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "rj",
+        "role",
+        "is_work",
+        "held",
+        "language",
+        "relation",
+        "source_url"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "sourcePreviewResponse.json",
+  "$ref": "#/$defs/sourcePreviewResponse",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "sourcePreviewResponse"
+}

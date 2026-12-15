@@ -32,7 +32,7 @@ type sourceGate struct {
 // put a source into cooldown, so an unreachable network ends a batch quickly.
 const transportTrip = 5
 
-// throttleBudget bounds how long one logical GET waits out throttle windows.
+// throttleBudget is the default Client.throttleBudget.
 const throttleBudget = 10 * time.Minute
 
 // errThrottled marks an HTTP 429 that put the source into a throttle window.
@@ -46,6 +46,13 @@ func newSourceGate(concurrency int, interval time.Duration) *sourceGate {
 // *budget lasts; a throttle wait releases the slot and re-queues afterwards.
 func (g *sourceGate) acquire(ctx context.Context, budget *time.Duration) (func(), error) {
 	for {
+		// Fail before queueing for a slot: in-flight requests may hold them all.
+		g.mu.Lock()
+		_, err := g.cooling(*budget)
+		g.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
 		select {
 		case g.slots <- struct{}{}:
 		case <-ctx.Done():
@@ -183,7 +190,7 @@ func (c *Client) get(ctx context.Context, address string, out any) error {
 	if u.Scheme != "https" {
 		return fmt.Errorf("source requires HTTPS")
 	}
-	budget, throttled := throttleBudget, false
+	budget, throttled := c.throttleBudget, false
 	for attempt := range 3 {
 		body, retry, requestErr := c.request(ctx, address, gate, &budget)
 		if requestErr == nil {
@@ -196,6 +203,13 @@ func (c *Client) get(ctx context.Context, address string, out any) error {
 		}
 		if !retry || attempt == 2 {
 			return requestErr
+		}
+		// This failure may have opened a cooldown: do not back off just to find it.
+		gate.mu.Lock()
+		_, err := gate.cooling(budget)
+		gate.mu.Unlock()
+		if err != nil {
+			return err
 		}
 		if err := pause(
 			ctx,

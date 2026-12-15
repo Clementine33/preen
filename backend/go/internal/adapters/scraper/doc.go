@@ -8,6 +8,9 @@
 // the network: the operating system's proxy (including HTTP(S)_PROXY) is
 // consulted only while that setting says to follow the system.
 //
+// Refreshes wait out a source's rate limit; Source Previews use a client that
+// shares the same limits but fails at once instead.
+//
 // Language edition lists are read leniently: entries that are not RJ work
 // numbers (retired prefixes such as RE) are skipped and comma-joined languages
 // are split, so one legacy entry never costs the whole group.

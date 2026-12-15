@@ -108,7 +108,7 @@ func TestOpenCreatesAndReportsTheSchemaMarker(t *testing.T) {
 	).Scan(&marker); scanErr != nil {
 		t.Fatalf("read schema marker: %v", scanErr)
 	}
-	if version := migrationVersion(t, repo.DB()); version != 13 {
+	if version := migrationVersion(t, repo.DB()); version != 14 {
 		t.Fatalf("fresh migration version = %d", version)
 	}
 	if marker != "release" {

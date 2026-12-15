@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/Clementine33/preen/backend/internal/works"
 	"github.com/Clementine33/preen/backend/internal/works/refresh"
@@ -68,6 +69,12 @@ func (batchCatalog) ImportRelationReport(works.WorkCode, works.ImportRelations) 
 func (batchCatalog) RelationParent(context.Context, works.WorkCode) (*works.WorkCode, error) {
 	panic("cancelled refresh read relation")
 }
+func (batchCatalog) PreviewSnapshot(
+	context.Context, works.WorkCode, string, time.Time,
+) (refresh.Snapshot, bool, error) {
+	return refresh.Snapshot{}, false, nil
+}
+
 func (batchCatalog) ChineseEditionPages(context.Context, []works.WorkCode) ([]works.WorkCode, error) {
 	panic("cancelled refresh checked edition pages")
 }

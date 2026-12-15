@@ -947,6 +947,7 @@ export interface WireSchemas {
   planSummaryResponse: PlanSummaryResponse
   preferencesResponse: PreferencesResponse
   preferencesUpdateRequest: PreferencesUpdateRequest
+  previewNameResponse: PreviewNameResponse
   randomWorkResponse: RandomWorkResponse
   reconcile_ComponentOutcome: Reconcile_ComponentOutcome
   reconcile_FileDecision: Reconcile_FileDecision
@@ -993,6 +994,7 @@ export interface WireSchemas {
   sessionStatusEvent: SessionStatusEvent
   skippedFolderResponse: SkippedFolderResponse
   sourceEntityResponse: SourceEntityResponse
+  sourcePreviewResponse: SourcePreviewResponse
   sseError: ErrorResponse
   tagFacetsResponse: TagFacetsResponse
   taskClassifierSnapshot: TaskClassifierSnapshot
@@ -3666,6 +3668,9 @@ export interface PreferencesUpdateRequest {
   default_library_id?: string | null
   track_formats?: string[] | null
 }
+export interface PreviewNameResponse {
+  name: string
+}
 export interface RandomWorkResponse {
   index: number
   rj: string
@@ -3909,6 +3914,43 @@ export interface SourceEntityResponse {
   name: string
   source: string
   source_id: string | null
+}
+export interface SourcePreviewResponse {
+  circle: string | null
+  cover_url: string | null
+  edition_tree: SourcePreviewResponse_EditionSlotResponse[]
+  language: string | null
+  relation: SourcePreviewResponse_RelationResponse
+  release_date: string | null
+  rj: string
+  source_tags: SourcePreviewResponse_PreviewNameResponse[]
+  title: string
+  voice_actors: SourcePreviewResponse_PreviewNameResponse[]
+}
+export interface SourcePreviewResponse_EditionSlotResponse {
+  held: boolean
+  label: string | null
+  language: string
+  root: SourcePreviewResponse_TreeNodeResponse
+  translations: SourcePreviewResponse_TreeNodeResponse[]
+}
+export interface SourcePreviewResponse_TreeNodeResponse {
+  held: boolean
+  is_work: boolean
+  language: string | null
+  relation: SourcePreviewResponse_RelationResponse
+  rj: string
+  role: '' | 'original' | 'parent' | 'child' | 'edition_page' | 'translation'
+  source_url: string | null
+}
+export interface SourcePreviewResponse_RelationResponse {
+  language: string | null
+  original_rj: string | null
+  parent_rj: string | null
+  role: ('original' | 'parent' | 'child') | null
+}
+export interface SourcePreviewResponse_PreviewNameResponse {
+  name: string
 }
 export interface TagFacetsResponse {
   source_tags: TagFacetsResponse_FacetResponse[]

@@ -66,6 +66,7 @@ func (s *Service) RefreshWithProgress(
 		return result, parentErr
 	}
 	run := &refreshRun{service: s, dynamic: dynamic, parents: parents, finished: map[works.WorkCode][]Issue{}}
+	run.previews = s.usablePreviews(req.Mode)
 	jobs := make(chan int)
 	var workers sync.WaitGroup
 	for range min(8, len(result.Works)) {

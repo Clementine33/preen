@@ -19,4 +19,5 @@
 // owned by their respective records and filesystem adapters. Generated plans
 // stage in guarded batches and publish atomically; invisible retired plans and
 // staging left by terminal generations are deleted in single-table batches.
+// Each Preview Snapshot write deletes the expired ones; no other cleanup does.
 package sqlite

@@ -2,6 +2,7 @@ package scraper_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 	"sync"
@@ -214,6 +215,53 @@ func TestChallengeWakesAThrottleWaiterAndKeepsTheWindow(t *testing.T) {
 		}
 		if calls.Load() != 3 || time.Since(start) < 290*time.Second {
 			t.Fatalf("got %d requests after %s, want the 290s window kept", calls.Load(), time.Since(start))
+		}
+	})
+}
+
+// TestImpatientClientFailsAtOnceWhileEverySlotIsTaken: the window is seen
+// before queueing, so hung requests do not delay the failure.
+func TestImpatientClientFailsAtOnceWhileEverySlotIsTaken(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		hang := make(chan struct{})
+		client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+			if calls.Add(1) == 1 {
+				time.Sleep(time.Second)
+				return limited("60"), nil
+			}
+			<-hang
+			return response(http.StatusOK, `{}`), nil
+		})})
+		impatient := client.WithoutThrottleWait()
+		var wg sync.WaitGroup
+		for range 9 {
+			wg.Go(func() { _ = dynamic(client, context.Background()) })
+		}
+		time.Sleep(2 * time.Second) // the 429 landed and hung requests hold every slot it left
+		start := time.Now()
+		if err := dynamic(impatient, context.Background()); err == nil || time.Since(start) != 0 {
+			t.Fatalf("after %s: %v", time.Since(start), err)
+		}
+		close(hang)
+		wg.Wait()
+	})
+}
+
+// TestFailureThatOpensACooldownIsNotRetried: backing off would only delay the
+// cooldown's failure.
+func TestFailureThatOpensACooldownIsNotRetried(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var calls atomic.Int32
+		client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+			calls.Add(1)
+			return nil, errors.New("unreachable")
+		})})
+		_ = dynamic(client, t.Context()) // three failed attempts
+		start := time.Now()
+		err := dynamic(client.WithoutThrottleWait(), t.Context())
+		if elapsed := time.Since(start); err == nil || calls.Load() != 5 || elapsed >= 2*time.Second {
+			t.Fatalf("%d calls, %s, %v", calls.Load(), elapsed, err)
 		}
 	})
 }

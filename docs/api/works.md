@@ -16,6 +16,7 @@ work, while `RJ1657200` (7 digits) is refused.
 | GET | `/api/v1/works` | [workListResponse](schema/workListResponse.json) | 200; one numbered page and `total` matching works. Filters and paging below. |
 | GET | `/api/v1/works/random` | [randomWorkResponse](schema/randomWorkResponse.json) | 200; one random work of the current listing and its position (below). `WORK_NOT_FOUND` (404) when the filter lists nothing. |
 | GET | `/api/v1/works/{rj}` | [workDetailResponse](schema/workDetailResponse.json) | 200; the work in full. Only scanning creates a Work; an external relation number without a Work returns `WORK_NOT_FOUND` (404). `collection_ids` names the user collections holding the work (below). |
+| GET | `/api/v1/dlsite/{rj}` | [sourcePreviewResponse](schema/sourcePreviewResponse.json) | 200; DLsite's description of a number, collected or not. `SOURCE_WORK_NOT_FOUND` (404), `SOURCE_UNAVAILABLE` (503); never 429. See [Source preview](#source-preview). |
 | GET | `/api/v1/inventory/media-facts/events` | `sse.media` in [contracts.json](schema/contracts.json) | Bearer-authenticated SSE (`changed`, `status`, `works_changed`, `intake_run`). See below. |
 | GET | `/api/v1/works/{rj}/content` | [workContentResponse](schema/workContentResponse.json) | 200; the work's file manifest (ADR 0013): every bound copy's tree, below. |
 | GET | `/api/v1/works/{rj}/content/{copyId}/{path...}` | — | 200; one manifest file's bytes (ADR 0013): `path` is the copy-root-relative manifest path. See below. |
@@ -345,6 +346,44 @@ Scanning and file/library mutations also refresh or remove work lists, details
 and manifests. Rebinding a manifest preserves reading, lyric pairing and
 playback. Thumbnail blobs are keyed by copy, path and `thumb_v`; changed
 versions revoke the old blob and reload both thumbnail and original image.
+
+## Source preview
+
+`GET /api/v1/dlsite/{rj}` describes one DLsite number with the values a
+[metadata refresh](tasks.md#callable-metadata-refresh-service) would import. The
+number need not be a Work. DLsite is the only source; ASMR.one is not asked.
+
+- `title` is never empty. It follows the edition's own language. `source_tags`
+  use the `locale` of the stored `metadata_refresh`
+  [Task settings](tasks.md#task-settings), `ja-jp` when none is stored.
+- `circle` of a Chinese edition is the Japanese original's. It is `null` when the
+  original's circle cannot be obtained; the rest is still answered.
+- `language`, `release_date` and `cover_url` are `null` when unknown.
+  `cover_url` is DLsite's address; no cover is downloaded.
+- `voice_actors` and `source_tags` carry only `name`: they have no catalog ids.
+- `relation` and `edition_tree` have the shapes and rules of
+  [Work detail](#work-detail-relationships). They combine DLsite's report for this
+  number with the relation reports the catalog already holds. `is_work` and
+  `held` are read from the catalog on every request.
+- The tree's Chinese edition pages are checked with one request. Pages DLsite
+  does not have are left out, by the same rules as in Work detail. If the check
+  fails, they stay.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `INVALID_ARGUMENT` | `{rj}` is not a work number |
+| 404 | `SOURCE_WORK_NOT_FOUND` | DLsite answers that it has no such number |
+| 503 | `SOURCE_UNAVAILABLE` | DLsite cannot be reached, gives no usable answer in time, or is in a cooldown |
+
+A request takes at most 5 seconds. Previews share DLsite's rate limits and
+cooldowns with refreshes, but never wait for a cooldown to end: they answer 503 at
+once. A 429 from DLsite is also answered as 503; this route never returns 429.
+
+Preen keeps each static answer for 7 days from its fetch, per number and tag
+language, together with the page check. Another preview in that time sends no
+static request and does not repeat a successful check. A `fill_missing` refresh
+may use the kept answers too. A preview never creates a Work and never writes
+metadata, relation reports or edition lists.
 
 ## Source metadata import
 

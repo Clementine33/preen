@@ -201,6 +201,7 @@ type services struct {
 	worksChanged *notify.Hub
 	// Metadata execution belongs to worksets; cover delivery owns its background queue.
 	metadata *refresh.Service
+	previews *refresh.Previewer
 	covers   *coverdelivery.Service
 	rename   *dirrename.Task
 	// updates is the process's one release check (docs/api/update-check.md).
@@ -317,6 +318,7 @@ func buildServices(repo *sqlite.Repository, configDir, dataDir, version string) 
 		catalog:      conversion.NewCatalog(repo, appconfig.NewReader(configDir)),
 		works:        worksSvc,
 		metadata:     metadataSvc,
+		previews:     refresh.NewPreviewer(repo, scraperClient.WithoutThrottleWait()),
 		covers:       coverSvc,
 		mediaFacts:   mediaFacts,
 		worksChanged: worksChanged,
@@ -496,17 +498,13 @@ func runServer(
 		WorksetService: services.workset,
 		FileOps:        services.fileOps,
 		Works:          services.works,
+		Previews:       services.previews,
 		Collections:    collections.NewService(repo),
-		// A disposable cache (ADR 0013): one computation per CPU, a
-		// bounded queue behind them, about 512 MiB on disk.
-		Thumbs: thumbnail.New(
-			media.ThumbEngine{}, filepath.Join(cfg.DataDir, "thumbs"), 512<<20,
-			runtime.NumCPU(), 4*runtime.NumCPU(),
-		),
-		Covers:      services.covers,
-		Cleanup:     cleanupService,
-		UpdateCheck: services.updates,
-		Intake:      services.intake,
+		Thumbs:         newThumbnails(cfg.DataDir),
+		Covers:         services.covers,
+		Cleanup:        cleanupService,
+		UpdateCheck:    services.updates,
+		Intake:         services.intake,
 	}))
 	requestCtx, cancelRequests := context.WithCancel(context.Background())
 	defer cancelRequests()
@@ -541,6 +539,15 @@ func runServer(
 		"update check":    updatesDone,
 		"intake":          intakeDone,
 	}, repo.Close, os.Exit)
+}
+
+// newThumbnails builds the disposable thumbnail cache (ADR 0013): one
+// computation per CPU, a bounded queue behind them, about 512 MiB on disk.
+func newThumbnails(dataDir string) *thumbnail.Service {
+	return thumbnail.New(
+		media.ThumbEngine{}, filepath.Join(dataDir, "thumbs"), 512<<20,
+		runtime.NumCPU(), 4*runtime.NumCPU(),
+	)
 }
 
 // startCleanup recovers the cleanup service's interrupted work and ties its

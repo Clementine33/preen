@@ -12,17 +12,18 @@ import (
 // looking each candidate up: one still listed with the fetched work's type wins
 // (e.g. the audio release over a script-only PDF). Languages it cannot settle,
 // including those listing the fetched work itself, are left to
-// oneEditionPerLanguage.
+// oneEditionPerLanguage. It reports false when a lookup failed.
 func (c *Client) resolveDuplicateEditions(
 	ctx context.Context,
 	id works.WorkCode,
 	workType *string,
 	group *works.ImportEditions,
 	locale string,
-) {
+) bool {
 	if group == nil {
-		return
+		return true
 	}
+	settled := true
 	byLanguage := map[string][]int{}
 	for i, item := range group.Items {
 		byLanguage[item.Language] = append(byLanguage[item.Language], i)
@@ -36,7 +37,7 @@ func (c *Client) resolveDuplicateEditions(
 		for _, i := range candidates {
 			score, err := c.editionScore(ctx, group.Items[i].VersionRootRJ, workType, locale)
 			if err != nil {
-				best = -1
+				best, settled = -1, false
 				break
 			}
 			if score > bestScore {
@@ -57,6 +58,7 @@ func (c *Client) resolveDuplicateEditions(
 		}
 	}
 	group.Items = items
+	return settled
 }
 
 func listsWork(items []works.ImportEditionItem, candidates []int, id works.WorkCode) bool {

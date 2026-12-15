@@ -14,8 +14,10 @@ type Catalog interface {
 }
 
 // States reads group freshness and resolved parent links, including external
-// reports, and keeps whether the source has each declared edition page.
+// reports and Preview Snapshots, and keeps whether the source has each declared
+// edition page.
 type States interface {
+	PreviewSnapshots
 	MetadataStates(context.Context, []works.WorkCode) (map[works.WorkCode]map[works.DataGroup]works.SourceState, error)
 	RelationParent(context.Context, works.WorkCode) (*works.WorkCode, error)
 	ChineseEditionPages(context.Context, []works.WorkCode) ([]works.WorkCode, error)
@@ -30,10 +32,17 @@ type Snapshot struct {
 	// Rejected says why the source's report of a group was dropped, so an
 	// unavailable group can name its cause.
 	Rejected map[works.DataGroup]string
+	// Unsettled marks an edition list whose duplicates could not be looked up;
+	// another fetch may answer differently.
+	Unsettled bool `json:"-"`
+	// Listed says which Chinese edition pages the source has. Only a Preview
+	// Snapshot carries it, and only previews use it.
+	Listed map[works.WorkCode]bool
 }
 
 // DLsite exposes the two independent upstream channels. A number FetchDynamic
-// leaves out of a successful answer has no page on DLsite.
+// leaves out of a successful answer has no page on DLsite; FetchStatic answers
+// ErrSourceWorkNotFound for one.
 type DLsite interface {
 	FetchStatic(context.Context, works.WorkCode, string) (Snapshot, error)
 	FetchDynamic(context.Context, []works.WorkCode, string) (map[works.WorkCode]works.ImportRequest, error)

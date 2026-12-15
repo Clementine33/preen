@@ -29,6 +29,16 @@ type Draft struct {
 func defaults() Common {
 	return Common{Mode: FillMissing, Locale: "ja-jp", DownloadCover: false}
 }
+
+// commonFrom reads stored common settings; absent or unusable ones are the defaults.
+func commonFrom(raw json.RawMessage) Common {
+	c := defaults()
+	if len(raw) > 0 && json.Unmarshal(raw, &c) == nil && validateCommon(c) == nil {
+		return c
+	}
+	return defaults()
+}
+
 func validateCommon(c Common) error {
 	if c.Mode != FillMissing && c.Mode != RefreshAll && c.Mode != RefreshDynamic {
 		return invalid("unsupported mode")
@@ -65,13 +75,7 @@ func decode(raw []byte) (Draft, error) {
 	return d, validateCommon(d.Common)
 }
 func (*Task) SeedDraft(common json.RawMessage) ([]byte, string, int) {
-	d := Draft{SchemaVersion: 1, Common: defaults(), Members: []Member{}}
-	if len(common) > 0 {
-		c := defaults()
-		if json.Unmarshal(common, &c) == nil && validateCommon(c) == nil {
-			d.Common = c
-		}
-	}
+	d := Draft{SchemaVersion: 1, Common: commonFrom(common), Members: []Member{}}
 	if d.Common.Mode == RefreshDynamic {
 		d.Common.DownloadCover = false
 	}

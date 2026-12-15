@@ -240,7 +240,7 @@ func TestFailedInitialMigrationCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if version := migrationVersion(t, repo.DB()); version != 13 {
+	if version := migrationVersion(t, repo.DB()); version != 14 {
 		t.Fatalf("initial retry version = %d", version)
 	}
 }
@@ -274,7 +274,7 @@ func TestFrozenInitialUpgradeKeepsRowsWithDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if version := migrationVersion(t, repo.DB()); version != 13 {
+	if version := migrationVersion(t, repo.DB()); version != 14 {
 		t.Fatalf("upgraded version = %d", version)
 	}
 	lib, err := repo.GetLibrary("lib")

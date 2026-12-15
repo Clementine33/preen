@@ -1,4 +1,6 @@
 import type { ExecutionView, Operation, Workset } from '@/lib/api/types'
+import { QueryObserver } from '@tanstack/vue-query'
+import { flushPromises } from '@vue/test-utils'
 import { describe, expect, it, vi } from 'vitest'
 import { METADATA_REFRESH, RENAME } from '@/lib/api/types'
 import { apiStub } from '@/test/api-stub'
@@ -17,7 +19,7 @@ import {
   syncAfterIntakeRun,
 } from './worksets'
 
-const RUN = { workset_id: 'ws-1', started_at: '2026-01-01T00:00:00Z' }
+const RUN = { workset_id: 'ws-1', started_at: '2026-01-01T00:00:00Z', result: 'succeeded' } as const
 
 const operation: Operation = {
   workset_id: 'ws-1',
@@ -282,6 +284,22 @@ describe('execution cache synchronization', () => {
     await syncAfterIntakeRun(client, 'lib-a', RUN)
 
     for (const key of drafts) expect(client.getQueryData(key)).toBeUndefined()
+  })
+
+  it('re-reads member trees, which check the disk, only after a run that could have changed files', async () => {
+    const client = createTestQueryClient()
+    const tree = queryKeys.libraries.memberTree('lib-a', 'dir')
+    const treeRead = vi.fn().mockResolvedValue('read')
+    const stop = new QueryObserver(client, { queryKey: tree, queryFn: treeRead }).subscribe(() => {})
+    await flushPromises()
+    expect(treeRead).toHaveBeenCalledTimes(1)
+
+    await syncAfterIntakeRun(client, 'lib-a', { workset_id: null, started_at: '2026-01-01T00:00:00Z', result: 'refused' })
+    expect(treeRead).toHaveBeenCalledTimes(1)
+
+    await syncAfterIntakeRun(client, 'lib-a', { ...RUN, started_at: '2026-01-02T00:00:00Z' })
+    expect(treeRead).toHaveBeenCalledTimes(2)
+    stop()
   })
 
   it('an intake run terminal refreshes each prefix once, and one run only once however many callers see it', async () => {

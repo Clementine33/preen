@@ -209,6 +209,7 @@ function dropRecordCaches(queryClient: QueryClient, worksetId: string): Promise<
     ['worksets', 'operation', worksetId],
     ['worksets', 'draft', worksetId],
     ['worksets', 'revisions', worksetId],
+    ['worksets', 'planning-sessions', worksetId],
     ['worksets', 'executions', worksetId],
   ].map(prefix => refreshOrRemoveQueries(queryClient, prefix)))
 }
@@ -647,12 +648,14 @@ export async function syncAfterExecutionTerminal(
 // Infinity), so both drafts are refreshed. The prefixes below do not overlap:
 // each query is refreshed once. The watcher and the overview card both see a
 // run finish; the run's identity (library + start time) lets one of them sync.
+// Member trees check the disk, so they are re-read only after a run that built a
+// workset and was not refused: no other run can have moved a file.
 const syncedIntakeRuns = new WeakMap<QueryClient, Map<string, string>>()
 
 export async function syncAfterIntakeRun(
   queryClient: QueryClient,
   libraryId: string,
-  run: Pick<IntakeRun, 'workset_id' | 'started_at'>,
+  run: Pick<IntakeRun, 'workset_id' | 'started_at' | 'result'>,
 ): Promise<void> {
   const synced = syncedIntakeRuns.get(queryClient) ?? new Map<string, string>()
   syncedIntakeRuns.set(queryClient, synced)
@@ -665,7 +668,11 @@ export async function syncAfterIntakeRun(
     queryKeys.worksets.currentPrefix(libraryId),
     queryKeys.works.all(),
     queryKeys.libraries.dirs(libraryId),
-    queryKeys.libraries.memberTreesPrefix(libraryId),
+    ...(worksetId && run.result !== 'refused'
+      ? [
+          queryKeys.libraries.memberTreesPrefix(libraryId),
+        ]
+      : []),
     ...(worksetId
       ? [
           queryKeys.worksets.listPrefix(),

@@ -44,8 +44,24 @@ export function intakeRunNotice(run: IntakeRun): { text: string, tone: TaskTone 
 
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
-/** Per client, the start time of each library's last reported run: a run is reported once. */
-const reportedRuns = new WeakMap<QueryClient, Map<string, string>>()
+/**
+ * Per client and library, the newest run seen and whether its terminal state was
+ * seen. Every path reads the ledger through `admit`, so a late read of an older
+ * run, or of a run whose end was already handled, changes nothing; one run still
+ * goes from running to terminal.
+ */
+const seenRuns = new WeakMap<QueryClient, Map<string, { startedAt: number, terminal: boolean }>>()
+
+function admit(queryClient: QueryClient, libraryId: string, run: IntakeRun): boolean {
+  const seen = seenRuns.get(queryClient) ?? new Map()
+  seenRuns.set(queryClient, seen)
+  const last = seen.get(libraryId)
+  const startedAt = Date.parse(run.started_at)
+  if (last && (startedAt < last.startedAt || (startedAt === last.startedAt && last.terminal)))
+    return false
+  seen.set(libraryId, { startedAt, terminal: run.result !== 'running' })
+  return true
+}
 
 /**
  * Follows the Automation Run a successful scan may have started (ADR 0021) and
@@ -54,6 +70,8 @@ const reportedRuns = new WeakMap<QueryClient, Map<string, string>>()
  * only a newer one is reported. Like the scan request, the watch outlives the page.
  * `follow` handles the root stream's `intake_run` signal, which also covers runs
  * after automatic scans; both paths report a run (library, `started_at`) once.
+ * `calibrate` rereads, on each stream connection, the runs of the libraries
+ * holding a current-record cache, since the stream replays nothing.
  */
 export function useIntakeRunWatch() {
   const api = useApiClient()
@@ -81,6 +99,8 @@ export function useIntakeRunWatch() {
       for (;;) {
         const { run } = await ledger(library.id)
         if (run && run.started_at !== since) {
+          if (!admit(queryClient, library.id, run))
+            return // a newer run, or this one's end, was already handled
           if (run.result !== 'running') {
             report(library, run)
             return
@@ -107,7 +127,7 @@ export function useIntakeRunWatch() {
     catch {
       return // the card still shows the run
     }
-    if (!run)
+    if (!run || !admit(queryClient, libraryId, run))
       return
     if (run.workset_id)
       void syncIntakeWorkset(queryClient, libraryId, run.workset_id)
@@ -118,12 +138,36 @@ export function useIntakeRunWatch() {
     }
   }
 
+  /**
+   * Moves a library's current-record cache to the workset its latest run built,
+   * keeping the old ID until then so its caches can be dropped. After a
+   * reconnect, a terminal missed while disconnected syncs what it changed,
+   * without a notice: the stream replays no history.
+   */
+  async function calibrate(reconnect: boolean): Promise<void> {
+    const libraryIds = new Set(queryClient
+      .getQueriesData({
+        queryKey: queryKeys.worksets.currentsPrefix(),
+      })
+      .map(([key]) => String(key[2])))
+    await Promise.all([...libraryIds].map(async (libraryId) => {
+      let run: IntakeRun | null
+      try {
+        ({ run } = await ledger(libraryId))
+      }
+      catch {
+        return
+      }
+      if (!run || !admit(queryClient, libraryId, run))
+        return
+      if (run.workset_id)
+        void syncIntakeWorkset(queryClient, libraryId, run.workset_id)
+      if (reconnect && run.result !== 'running')
+        void syncAfterIntakeRun(queryClient, libraryId, run)
+    }))
+  }
+
   function report(library: Pick<Library, 'id' | 'name'>, run: IntakeRun): void {
-    const reported = reportedRuns.get(queryClient) ?? new Map<string, string>()
-    reportedRuns.set(queryClient, reported)
-    if (reported.get(library.id) === run.started_at)
-      return
-    reported.set(library.id, run.started_at)
     const { text, tone } = intakeRunNotice(run)
     void queryClient.invalidateQueries({
       queryKey: queryKeys.libraries.intakePrefix(library.id),
@@ -142,5 +186,5 @@ export function useIntakeRunWatch() {
     })
   }
 
-  return { baseline, watch, follow }
+  return { baseline, watch, follow, calibrate }
 }

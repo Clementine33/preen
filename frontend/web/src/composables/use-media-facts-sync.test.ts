@@ -1,4 +1,4 @@
-import type { ApiClientContract, IntakeRun, Library, MediaFactsEvent } from '@/lib/api/types'
+import type { ApiClientContract, CurrentRecordResponse, IntakeRun, Library, MediaFactsEvent } from '@/lib/api/types'
 import { QueryObserver, VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
@@ -11,6 +11,7 @@ import { useMediaFactsStore } from '@/stores/media-facts'
 import { useTaskToastStore } from '@/stores/task-toast'
 import { apiStub } from '@/test/api-stub'
 import { createTestQueryClient, installTestQueryPlugin } from '@/test/query-client'
+import { wireWorkset } from '@/test/wire-fixtures'
 import { useIntakeRunWatch } from './use-intake-run-watch'
 import { syncMediaFacts, useMediaFactsSync, WORKS_DEBOUNCE_MS } from './use-media-facts-sync'
 
@@ -351,9 +352,14 @@ describe('intake_run', () => {
   async function mountRoot(api: ApiClientContract) {
     const events: MediaFactsEvent[] = []
     let wake = () => {}
+    let lose = false
     api.streamMediaFactsEvents = async function* (signal) {
       while (!signal.aborted) {
         while (events.length > 0) yield events.shift()!
+        if (lose) {
+          lose = false
+          throw new Error('connection lost')
+        }
         await new Promise<void>((resolve) => {
           wake = resolve
           signal.addEventListener('abort', () => resolve(), { once: true })
@@ -361,7 +367,10 @@ describe('intake_run', () => {
       }
     }
     const client = createTestQueryClient()
-    client.setQueryData(queryKeys.libraries.list(), [library])
+    client.setQueryData(queryKeys.libraries.list(), [
+      library,
+      { ...library, id: 'lib-2', name: 'Second' },
+    ])
     const router = createRouter({
       history: createMemoryHistory(),
       routes: [
@@ -399,13 +408,28 @@ describe('intake_run', () => {
       wake()
       await flushPromises()
     }
+    // Ends the connection and waits out the first back-off; the next frame reconnects.
+    const reconnect = async () => {
+      lose = true
+      wake()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(1000)
+    }
     return {
       client,
       watcher,
       emit,
+      reconnect,
       toast: useTaskToastStore(),
     }
   }
+  const current = (worksetId: string): CurrentRecordResponse => ({
+    workset: wireWorkset({ workset_id: worksetId }),
+  })
+  const observe = (client: ReturnType<typeof createTestQueryClient>, queryKey: readonly unknown[], queryFn: () => Promise<unknown>) =>
+    new QueryObserver(client, { queryKey, queryFn }).subscribe(() => {})
+  const currentId = (client: ReturnType<typeof createTestQueryClient>) =>
+    client.getQueryData<CurrentRecordResponse>(queryKeys.worksets.current('lib-1', RENAME))?.workset?.workset_id
   const signal = {
     type: 'intake_run',
     data: { library_id: 'lib-1' },
@@ -413,7 +437,7 @@ describe('intake_run', () => {
 
   it('replays no run on connect, and reports a fast refusal once as a lasting warning', async () => {
     const api = apiStub({
-      getIntakeLedger: vi.fn().mockResolvedValue(ledger(run({ result: 'refused', reason_code: 'TOO_MANY_CANDIDATES' }))),
+      getIntakeLedger: vi.fn().mockResolvedValue(ledger(run({ result: 'refused', reason_code: 'TOO_MANY_CANDIDATES', workset_id: null }))),
     })
     const { emit, toast } = await mountRoot(api)
     await emit({ type: 'changed', data: {} })
@@ -439,35 +463,120 @@ describe('intake_run', () => {
     expect(toast.current).toMatchObject({ tone: 'success', text: '入库整理完成 · 已通过 2' })
   })
 
-  it('moves an open task page to a workset the run replaced late, and drops the old one', async () => {
-    const getCurrentRecord = vi.fn().mockResolvedValue({
-      workset: { workset_id: 'ws-old' },
-    })
-    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ result: 'running', workset_id: 'ws-old', finished_at: null })))
+  it('moves an open task page to the workset a running run saved after its first read, and drops the old one', async () => {
+    const getCurrentRecord = vi.fn().mockResolvedValue(current('ws-old'))
+    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ result: 'running', workset_id: null, finished_at: null })))
     const api = apiStub({ getCurrentRecord, getIntakeLedger })
     const { client, emit, toast } = await mountRoot(api)
-    const page = new QueryObserver(client, {
-      queryKey: queryKeys.worksets.current('lib-1', RENAME),
-      queryFn: () => api.getCurrentRecord('lib-1', RENAME),
-    })
-    const stop = page.subscribe(() => {})
+    const stop = observe(client, queryKeys.worksets.current('lib-1', RENAME), () => api.getCurrentRecord('lib-1', RENAME))
     client.setQueryData(queryKeys.worksets.operation('ws-old', RENAME), 'old')
+    client.setQueryData(queryKeys.worksets.generation('ws-old', RENAME, 'g-1'), 'old')
     await flushPromises()
-    await emit({ type: 'changed', data: {} })
-    expect(getCurrentRecord).toHaveBeenCalledTimes(2) // reread on connect
 
-    await emit(signal)
-    expect(getCurrentRecord).toHaveBeenCalledTimes(2)
-    expect(toast.current).toBeNull()
+    await emit(signal) // the run's start: no workset yet
+    expect(getCurrentRecord).toHaveBeenCalledTimes(1)
+    expect(currentId(client)).toBe('ws-old')
 
-    getCurrentRecord.mockResolvedValue({
-      workset: { workset_id: 'ws-2' },
-    })
+    // The replacement is saved: the second signal names the new workset, the run still running.
+    getCurrentRecord.mockResolvedValue(current('ws-2'))
     getIntakeLedger.mockResolvedValue(ledger(run({ result: 'running', workset_id: 'ws-2', finished_at: null })))
     await emit(signal)
-    expect(page.getCurrentResult().data).toEqual({
-      workset: { workset_id: 'ws-2' },
+    expect(currentId(client)).toBe('ws-2')
+    expect(client.getQueryData(queryKeys.worksets.operation('ws-old', RENAME))).toBeUndefined()
+    expect(client.getQueryData(queryKeys.worksets.generation('ws-old', RENAME, 'g-1'))).toBeUndefined()
+    expect(toast.current).toBeNull()
+    stop()
+  })
+
+  it('keeps the old current ID through a connection, so the later replacement still drops its caches', async () => {
+    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ result: 'running', workset_id: null, finished_at: null })))
+    const api = apiStub({ getIntakeLedger })
+    const { client, emit } = await mountRoot(api)
+    client.setQueryData(queryKeys.worksets.current('lib-1', RENAME), current('ws-old'))
+    client.setQueryData(queryKeys.worksets.operation('ws-old', RENAME), 'old')
+    client.setQueryData(queryKeys.worksets.generation('ws-old', RENAME, 'g-1'), 'old')
+    await emit({ type: 'changed', data: {} }) // the connection's first frame
+    expect(currentId(client)).toBe('ws-old')
+
+    getIntakeLedger.mockResolvedValue(ledger(run({ result: 'running', workset_id: 'ws-2', finished_at: null })))
+    await emit(signal)
+    expect(client.getQueryData(queryKeys.worksets.operation('ws-old', RENAME))).toBeUndefined()
+    expect(client.getQueryData(queryKeys.worksets.generation('ws-old', RENAME, 'g-1'))).toBeUndefined()
+  })
+
+  it('drops a late read of a run older than one already handled', async () => {
+    let lateA!: (value: ReturnType<typeof ledger>) => void
+    const refusedA = run({ result: 'refused', reason_code: 'TOO_MANY_CANDIDATES', workset_id: null })
+    const getIntakeLedger = vi.fn()
+      .mockImplementationOnce(() => new Promise((resolve) => { lateA = resolve }))
+      .mockResolvedValueOnce(ledger(refusedA))
+      .mockResolvedValueOnce(ledger(run({ started_at: '2026-02-02T00:00:00Z', workset_id: 'ws-b' })))
+    const api = apiStub({ getIntakeLedger })
+    const { watcher, emit, toast } = await mountRoot(api)
+    const watching = watcher.watch(library, null) // the manual tracker's read of A is slow
+    await emit(signal)
+    await emit(signal)
+    expect(toast.queue.map(notice => notice.tone)).toEqual(['warning', 'success'])
+
+    lateA(ledger(refusedA))
+    await watching
+    await flushPromises()
+    expect(toast.queue.map(notice => notice.tone)).toEqual(['warning', 'success'])
+  })
+
+  it('reports runs of two libraries that started at the same time', async () => {
+    const api = apiStub({
+      getIntakeLedger: vi.fn().mockResolvedValue(ledger(run({ result: 'refused', reason_code: 'TOO_MANY_CANDIDATES', workset_id: null }))),
     })
+    const { emit, toast } = await mountRoot(api)
+    await emit(signal)
+    await emit({
+      type: 'intake_run',
+      data: { library_id: 'lib-2' },
+    })
+    expect(toast.queue.map(notice => notice.title)).toEqual(['Archive · 入库整理', 'Second · 入库整理'])
+  })
+
+  it('on reconnect, quietly syncs a run that ended on the same workset while disconnected', async () => {
+    vi.useFakeTimers()
+    const getCurrentRecord = vi.fn().mockResolvedValue(current('ws-1'))
+    const getOperationDraft = vi.fn().mockResolvedValue('draft')
+    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ result: 'running', finished_at: null })))
+    const api = apiStub({ getCurrentRecord, getIntakeLedger, getOperationDraft })
+    const { client, emit, reconnect, toast } = await mountRoot(api)
+    const stopCurrent = observe(client, queryKeys.worksets.current('lib-1', RENAME), () => api.getCurrentRecord('lib-1', RENAME))
+    const stopDraft = observe(client, queryKeys.worksets.draft('ws-1', RENAME), () => api.getOperationDraft('ws-1', RENAME))
+    await emit(signal)
+    expect(getOperationDraft).toHaveBeenCalledTimes(1)
+
+    getIntakeLedger.mockResolvedValue(ledger(run({})))
+    await reconnect()
+    await emit({ type: 'changed', data: {} })
+    expect(getOperationDraft).toHaveBeenCalledTimes(2)
+    expect(currentId(client)).toBe('ws-1')
+    await emit(signal) // a late signal for the same end replays nothing
+    expect(toast.current).toBeNull()
+    stopCurrent()
+    stopDraft()
+  })
+
+  it('on reconnect, quietly moves to the workset a run built and ended while disconnected', async () => {
+    vi.useFakeTimers()
+    const getCurrentRecord = vi.fn().mockResolvedValue(current('ws-old'))
+    const getIntakeLedger = vi.fn().mockResolvedValue(ledger(run({ workset_id: 'ws-old', started_at: '2026-01-01T00:00:00Z' })))
+    const api = apiStub({ getCurrentRecord, getIntakeLedger })
+    const { client, emit, reconnect, toast } = await mountRoot(api)
+    const stop = observe(client, queryKeys.worksets.current('lib-1', RENAME), () => api.getCurrentRecord('lib-1', RENAME))
+    client.setQueryData(queryKeys.worksets.operation('ws-old', RENAME), 'old')
+    await emit({ type: 'changed', data: {} })
+    expect(getIntakeLedger).toHaveBeenCalledTimes(1) // the first connection's calibration
+    expect(currentId(client)).toBe('ws-old')
+
+    getCurrentRecord.mockResolvedValue(current('ws-2'))
+    getIntakeLedger.mockResolvedValue(ledger(run({ workset_id: 'ws-2' })))
+    await reconnect()
+    await emit({ type: 'changed', data: {} })
+    expect(currentId(client)).toBe('ws-2')
     expect(client.getQueryData(queryKeys.worksets.operation('ws-old', RENAME))).toBeUndefined()
     expect(toast.current).toBeNull()
     stop()

@@ -17,18 +17,20 @@ export const WORKS_MAX_WAIT_MS = 5000
 /**
  * One root-owned notification connection; cache coordination stays here.
  * `onIntakeRun` receives each `intake_run` signal's library. The stream replays
- * no run, so each connection rereads the current records instead.
+ * no run, so `onConnect` lets each connection reread the latest runs instead.
  */
 export async function syncMediaFacts(
   api: ApiClientContract,
   client: QueryClient,
   signal: AbortSignal,
   onIntakeRun?: (libraryId: string) => void,
+  onConnect?: (reconnect: boolean) => void,
 ): Promise<void> {
   const store = useMediaFactsStore()
   let delay = 1
   let timer: ReturnType<typeof setTimeout> | null = null
   let firstPendingAt = 0
+  let connections = 0
   const reloadWorks = () => {
     timer = null
     if (!signal.aborted) {
@@ -59,7 +61,7 @@ export async function syncMediaFacts(
         if (!connected) {
           connected = true
           // A run may have replaced a library's record while no stream was open.
-          void refreshOrRemoveQueries(client, queryKeys.worksets.currentsPrefix())
+          onConnect?.(connections++ > 0)
         }
         if (event.type === 'status') {
           delay = 1
@@ -107,6 +109,14 @@ export function useMediaFactsSync(): void {
   const client = useQueryClient()
   const intake = useIntakeRunWatch()
   const controller = new AbortController()
-  onMounted(() => { void syncMediaFacts(api, client, controller.signal, id => void intake.follow(id)) })
+  onMounted(() => {
+    void syncMediaFacts(
+      api,
+      client,
+      controller.signal,
+      id => void intake.follow(id),
+      reconnect => void intake.calibrate(reconnect),
+    )
+  })
   onBeforeUnmount(() => controller.abort())
 }

@@ -34,4 +34,4 @@ Status: Accepted — 2026-10-28
 ## 后果
 
 - 遇到环境故障时可能留下部分成功的组件，用户需要根据返回的权威明细在下一轮规划中收敛。
-- 详细执行状态机、进度 SSE 事件及组件结果结构见 [executions.md](../api/executions.md)。性能评测数据见 [adr-performance-evidence.md](../issues/adr-performance-evidence.md#1-音频编码调度与并发收益)。
+- 详细执行状态机、进度 SSE 事件及组件结果结构见 [executions.md](../api/executions.md)。性能评测数据见 [adr-performance-evidence.md](../measurements/adr-performance-evidence.md#1-音频编码调度与并发收益)。

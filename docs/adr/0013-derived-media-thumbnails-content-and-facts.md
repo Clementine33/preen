@@ -32,4 +32,4 @@ Status: Accepted — 2026-10-29
 ## 后果
 
 - 新导入作品的列表或详情页在初次打开的几秒内，可能暂时显示未知的时长或图片尺寸，后台补测提交后随通知刷新。
-- 详细 ETag 规则、Range 支持、SSE 广播及缩略图 URL 规范见 [works.md](../api/works.md#work-content-manifest)。性能对比测量见 [adr-performance-evidence.md](../issues/adr-performance-evidence.md#3-媒体事实分析与探测策略)。
+- 详细 ETag 规则、Range 支持、SSE 广播及缩略图 URL 规范见 [works.md](../api/works.md#work-content-manifest)。性能对比测量见 [adr-performance-evidence.md](../measurements/adr-performance-evidence.md#3-媒体事实分析与探测策略)。

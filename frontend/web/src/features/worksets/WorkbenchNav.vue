@@ -36,16 +36,19 @@ const props = withDefaults(
     libraryName?: string
     compact?: boolean
     canCollapse?: boolean
+    indexMode?: boolean
   }>(),
   {
     libraryName: '',
     compact: false,
     canCollapse: false,
+    indexMode: false,
   },
 )
 
 const emit = defineEmits<{
   toggleCompact: []
+  closeIndex: []
 }>()
 
 const route = useRoute()
@@ -91,14 +94,112 @@ function rowClass(isCurrent: boolean): string {
 }
 
 function switchLibrary(nextLibraryId: string): void {
-  if (!nextLibraryId || nextLibraryId === props.libraryId)
+  if (!nextLibraryId || nextLibraryId === props.libraryId) {
+    emit('closeIndex')
     return
+  }
   void router.push(workbenchSectionRoute(position.value?.current, nextLibraryId))
 }
 </script>
 
 <template>
-  <div class="flex h-full min-h-0 flex-col">
+  <!-- Fullscreen mobile architectural index -->
+  <div v-if="indexMode" class="space-y-6">
+    <section aria-label="工作台页面">
+      <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+        WORKBENCH
+      </p>
+      <ul class="border-t border-[var(--wire-fine)]">
+        <li v-if="overviewItem" class="border-b border-[var(--wire-fine)]">
+          <RouterLink
+            :to="overviewItem.to"
+            :aria-current="position?.current === 'overview' ? 'page' : undefined"
+            class="flex min-h-12 items-center gap-3 px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="position?.current === 'overview'
+              ? 'bg-primary text-primary-foreground'
+              : 'text-foreground hover:bg-muted'"
+            data-testid="nav-overview"
+          >
+            <span
+              class="w-6 shrink-0 font-mono text-2xs tabular-nums"
+              :class="position?.current === 'overview' ? 'text-[var(--invert-fg)]/80' : 'text-[var(--text-muted)]'"
+            >
+              00
+            </span>
+            <span class="min-w-0 flex-1 truncate">{{ overviewItem.label }}</span>
+          </RouterLink>
+        </li>
+        <li v-for="item in pipelineItems" :key="item.id" class="border-b border-[var(--wire-fine)]">
+          <RouterLink
+            :to="item.to"
+            :aria-current="position?.current === item.id ? 'page' : undefined"
+            class="flex min-h-12 items-center gap-3 px-2.5 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="position?.current === item.id
+              ? 'bg-primary text-primary-foreground'
+              : 'text-foreground hover:bg-muted'"
+            :data-testid="`nav-${item.id}`"
+          >
+            <span
+              v-if="item.code"
+              class="w-6 shrink-0 font-mono text-2xs tabular-nums"
+              :class="position?.current === item.id ? 'text-[var(--invert-fg)]/80' : 'text-[var(--text-muted)]'"
+            >
+              {{ item.code }}
+            </span>
+            <span class="min-w-0 flex-1 truncate">{{ item.label }}</span>
+            <span
+              v-if="item.id === 'conversion' && editor.isDirty"
+              class="size-1.5 shrink-0 bg-[var(--warning-ink)]"
+              :class="position?.current === item.id && 'outline outline-1 outline-[var(--invert-fg)]'"
+              title="有未应用的修改"
+              data-testid="nav-dirty"
+            />
+          </RouterLink>
+        </li>
+      </ul>
+    </section>
+
+    <slot name="index-context" />
+
+    <section aria-label="媒体库切换">
+      <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+        LIBRARY
+      </p>
+      <ul v-if="libraries.length > 0" class="border-t border-[var(--wire-fine)]" data-testid="nav-library-list">
+        <li v-for="lib in libraries" :key="lib.id" class="border-b border-[var(--wire-fine)]">
+          <button
+            type="button"
+            class="flex min-h-11 w-full items-center justify-between gap-2 px-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="lib.id === libraryId
+              ? 'bg-muted/70 font-medium text-foreground'
+              : 'text-[var(--text-secondary)] hover:bg-muted hover:text-foreground'"
+            :data-testid="`nav-library-${lib.id}`"
+            @click="switchLibrary(lib.id)"
+          >
+            <span class="min-w-0 flex-1 truncate">{{ lib.name }}</span>
+            <span
+              v-if="lib.id === libraryId"
+              class="shrink-0 font-mono text-2xs uppercase tracking-[var(--track-label)] text-[var(--text-muted)]"
+            >
+              ACTIVE
+            </span>
+          </button>
+        </li>
+      </ul>
+      <div class="mt-3">
+        <RouterLink
+          to="/worksets"
+          class="flex min-h-11 w-full items-center gap-2 border border-[var(--wire-control)] px-3 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          data-testid="nav-all-worksets"
+        >
+          <ArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>全部工作集</span>
+        </RouterLink>
+      </div>
+    </section>
+  </div>
+
+  <div v-else class="flex h-full min-h-0 flex-col">
     <!-- Aligned 40px top bar: hosts library switcher + merged collapse toggle -->
     <div
       class="flex h-10 shrink-0 items-center border-b border-[var(--wire-fine)]"

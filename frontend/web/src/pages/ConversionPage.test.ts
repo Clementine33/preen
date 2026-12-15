@@ -351,7 +351,7 @@ describe('member files', () => {
         ],
         provide: { [apiClientKey as symbol]: api },
         stubs: {
-          WorkbenchShell: { template: '<div><slot name="main" tier="mid" /><aside data-testid="detail"><slot name="detail" /></aside></div>' },
+          WorkbenchShell: { template: '<div><slot name="main" tier="mid" /><aside data-testid="detail"><slot name="detail" /></aside><slot name="detail-modal" /></div>' },
           WorkbenchNav: true,
           MemberList: true,
           OperationHeader: true,

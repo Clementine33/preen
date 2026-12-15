@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import type { RouteLocationRaw } from 'vue-router'
-import { ChevronLeft, PanelLeftOpen } from '@lucide/vue'
+import { ChevronLeft, Equal, X } from '@lucide/vue'
 import { DialogContent, DialogDescription, DialogOverlay, DialogPortal, DialogRoot, DialogTitle } from 'reka-ui'
 import { computed, ref, watch } from 'vue'
 import { RouterLink, useRoute } from 'vue-router'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
-import { Button } from '@/components/ui/button'
 import { useContainerTier } from '@/composables/use-container-tier'
 import { useLibraryUiStore } from '@/stores/library-ui'
 
@@ -14,21 +13,16 @@ import { useLibraryUiStore } from '@/stores/library-ui'
  *
  * One named container decides every size in CSS at the shared breakpoints; the
  * composable observes the same element only to pick the interaction model
- * (inline sidebar vs drawer). Widths: <=640 hides the contextual nav behind a
- * drawer triggered from the header; above that it switches between the 200px
- * labelled sidebar and a 48px icon-only rail via the nav's own top toggle.
+ * (inline sidebar vs fullscreen Index). Widths: <=640 moves workspace
+ * navigation and the inline Control Cabin toggle into a fixed bottom thumb
+ * dock so every workbench endpoint shares one thumb-reachable chrome; above
+ * that it switches between the 200px labelled sidebar and a 48px icon rail.
  *
- * The narrow drawer is a Reka Dialog: modal semantics, focus containment over
- * the whole application (the global rail and bottom bar included), Esc on the
- * topmost layer and focus restoration come from the primitive. It
- * is deliberately not portalled — Reka hides every sibling of the content, so
- * the background becomes inert while the drawer stays inside the shell. The
- * named container lives on the inner column, never on the drawer's own
- * ancestor: `container-type` makes an element the containing block for fixed
- * descendants, which would clip the scrim to the shell box and leave the rail
- * and bottom bar undimmed.
+ * The narrow Index is a Reka Dialog: modal semantics, focus containment over
+ * the whole application, Esc on the topmost layer and focus restoration back to
+ * the bottom dock toggle come from the primitive.
  */
-withDefaults(
+const props = withDefaults(
   defineProps<{
     navTitle?: string
     detailColumn?: boolean
@@ -39,6 +33,17 @@ withDefaults(
      * ; it is a route, never a guess from history. */
     contextBackTo?: RouteLocationRaw
     contextBackLabel?: string
+    /** Narrow Control Cabin toggle state reflected in the bottom thumb dock. */
+    cabinOpen?: boolean
+    cabinLabel?: string
+    cabinBadge?: number
+    cabinDirty?: boolean
+    hasCabin?: boolean
+    /** Compact technical context rendered on the narrow bottom dock. */
+    dockTag?: string
+    dockLabel?: string
+    dockCount?: number | null
+    hideBottomDock?: boolean
   }>(),
   {
     navTitle: '工作集',
@@ -47,13 +52,26 @@ withDefaults(
     contextPage: '',
     contextBackTo: undefined,
     contextBackLabel: '',
+    cabinOpen: false,
+    cabinLabel: '控制舱',
+    cabinBadge: 0,
+    cabinDirty: false,
+    hasCabin: true,
+    dockTag: '',
+    dockLabel: '',
+    dockCount: null,
+    hideBottomDock: false,
   },
 )
+
+const emit = defineEmits<{
+  toggleCabin: []
+}>()
 
 const route = useRoute()
 const ui = useLibraryUiStore()
 const shell = ref<HTMLElement | null>(null)
-const toggle = ref<InstanceType<typeof Button> | null>(null)
+const toggle = ref<HTMLElement | null>(null)
 const { tier } = useContainerTier(shell)
 // Persisted per non-narrow tier in library-ui store so navigating between
 // workbench pages or reloading keeps the sidebar's collapsed/expanded state.
@@ -96,18 +114,20 @@ function toggleNav() {
 /** Closing returns focus to the control that opened the drawer. */
 function restoreNavFocus(event: Event) {
   event.preventDefault()
-  const element = toggle.value?.$el
-  if (element instanceof HTMLElement)
-    element.focus()
+  if (toggle.value instanceof HTMLElement)
+    toggle.value.focus()
 }
 
 /** A tap on the page you are already on is a selection too, and a
  *  duplicated navigation runs no guards, so closing here cannot hide a refused
- *  leave. Everything else waits for the route watcher. */
+ *  leave. If an inline cabin was open on that page, toggle it back down. */
 function onDrawerClick(event: MouseEvent) {
   const link = (event.target as HTMLElement | null)?.closest('a[href]')
-  if (link && link.getAttribute('href') === route.path)
+  if (link && link.getAttribute('href') === route.path) {
     drawerOpen.value = false
+    if (props.cabinOpen)
+      emit('toggleCabin')
+  }
 }
 </script>
 
@@ -119,42 +139,31 @@ function onDrawerClick(event: MouseEvent) {
         data-testid="workbench-header"
       >
         <GlobalMenu />
-        <Button
-          v-if="narrow"
-          ref="toggle"
-          variant="ghost"
-          size="icon-sm"
-          :aria-expanded="drawerOpen"
-          aria-controls="workbench-nav"
-          aria-label="打开导航"
-          data-testid="workbench-nav-toggle"
-          @click="toggleNav"
-        >
-          <PanelLeftOpen class="size-4" />
-        </Button>
 
-        <!-- Narrow: the local navigation button plus the subject and the page in
-             view, two truncatable lines with their full text available.
-             The desktop tiers keep the complete breadcrumb. -->
+        <!-- Narrow: fixed parent back link, compact subject context, and quiet
+             page-owned actions on the right. Navigation lives in the bottom dock. -->
         <div
           v-if="narrow && (contextTitle || contextPage)"
-          class="flex min-w-0 flex-1 items-center gap-1.5"
+          class="flex min-w-0 flex-1 items-center gap-1"
           data-testid="workbench-context"
         >
           <RouterLink
             v-if="contextBackTo"
             :to="contextBackTo"
             :aria-label="`返回${contextBackLabel}`"
-            class="flex size-11 shrink-0 items-center justify-center text-[var(--text-secondary)] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            class="-ml-1 flex size-11 shrink-0 items-center justify-center text-[var(--text-secondary)] hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             data-testid="workbench-back"
           >
             <ChevronLeft class="size-4" />
           </RouterLink>
           <div class="min-w-0 flex-1">
-            <p class="truncate font-heading text-sm font-semibold" :title="contextTitle">{{ contextTitle }}</p>
-            <p v-if="contextPage" class="truncate text-xs text-[var(--text-muted)]" :title="contextPage">
+            <p class="truncate font-heading text-sm font-semibold leading-tight" :title="contextTitle">{{ contextTitle }}</p>
+            <p v-if="contextPage" class="truncate text-xs leading-tight text-[var(--text-muted)]" :title="contextPage">
               {{ contextPage }}
             </p>
+          </div>
+          <div v-if="$slots['header-actions']" class="flex shrink-0 items-center gap-1">
+            <slot name="header-actions" :tier="tier" />
           </div>
         </div>
         <slot v-else name="header">
@@ -187,18 +196,27 @@ function onDrawerClick(event: MouseEvent) {
             :tier="tier"
             :compact="!expanded"
             :can-collapse="true"
+            :index-mode="false"
             :toggle-compact="toggleNav"
           />
         </nav>
 
         <main class="flex min-h-0 min-w-0 flex-1" data-testid="workbench-main">
-          <!-- The main area is a flex column, so a page's own `flex-1 min-h-0`
-               column really fills the shell and scrolls inside itself: a list
-               that owns its scrolling needs a definite height, and only this
-               box can give it one. A page taller than the shell still scrolls
-               here. -->
-          <div class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto">
+          <!-- v-show preserves scroll, search, and selection state while toggling the
+               inline Control Cabin on narrow viewports. -->
+          <div
+            v-show="!narrow || !cabinOpen"
+            class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto"
+          >
             <slot name="main" :tier="tier" />
+          </div>
+          <!-- Narrow: inline Control Cabin replaces the modal Sheet drawer. -->
+          <div
+            v-if="narrow && cabinOpen"
+            class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto substrate"
+            data-testid="workbench-cabin-inline"
+          >
+            <slot name="narrow-detail" />
           </div>
           <!-- Wide tier keeps a non-modal, sibling detail: no focus lock, no
                duplicate mount with the modal carrier. -->
@@ -213,38 +231,122 @@ function onDrawerClick(event: MouseEvent) {
         </main>
       </div>
 
-      <!-- The page's own bottom bar (a selection's actions): it sits below the
-           shell's columns so it is reachable at every tier, and only the page
-           that has one renders it. -->
-      <slot name="bottom" />
+      <!-- The page's own bottom bar (a selection's actions): it sits above the
+           unified narrow thumb dock so selections remain actionable without losing dock access. -->
+      <slot name="bottom" :tier="tier" />
+
+      <!-- Narrow unified thumb dock: Index trigger + current context indicator + inline cabin toggle. -->
+      <footer
+        v-if="narrow && !hideBottomDock"
+        class="flex min-h-[52px] shrink-0 items-center gap-2 border-t border-[var(--wire-strong)] bg-background px-2.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+        data-testid="workbench-bottom-dock"
+      >
+        <button
+          ref="toggle"
+          type="button"
+          :aria-expanded="drawerOpen"
+          aria-controls="workbench-nav"
+          :aria-label="drawerOpen ? '关闭索引' : '打开导航'"
+          data-testid="workbench-nav-toggle"
+          class="flex size-10 shrink-0 items-center justify-center border border-[var(--wire-control)] bg-card text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="toggleNav"
+        >
+          <Equal class="size-4" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          :aria-expanded="drawerOpen"
+          data-testid="workbench-dock-indicator"
+          class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="toggleNav"
+        >
+          <span
+            v-if="dockTag"
+            class="shrink-0 font-mono text-2xs uppercase tracking-[var(--track-label)] text-[var(--text-muted)]"
+          >
+            {{ dockTag }}
+          </span>
+          <span class="min-w-0 truncate text-xs font-medium text-foreground">
+            {{ dockLabel || contextPage || '概览' }}
+          </span>
+          <span
+            v-if="dockCount !== null && dockCount !== undefined"
+            class="shrink-0 font-mono text-xs tabular-nums text-[var(--text-muted)]"
+          >
+            ({{ dockCount }})
+          </span>
+        </button>
+
+        <button
+          v-if="hasCabin"
+          type="button"
+          :aria-pressed="cabinOpen"
+          data-testid="open-cabin"
+          class="flex h-10 shrink-0 items-center gap-1.5 border px-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          :class="cabinOpen
+            ? 'border-[var(--wire-strong)] bg-primary text-primary-foreground'
+            : 'border-[var(--wire-control)] bg-card text-foreground hover:bg-muted'"
+          @click="emit('toggleCabin')"
+        >
+          <span>{{ cabinLabel }}</span>
+          <span
+            v-if="cabinBadge > 0"
+            class="font-mono text-2xs tabular-nums"
+            :class="cabinOpen ? 'text-[var(--invert-fg)]/90' : 'text-[var(--warning-ink)]'"
+          >
+            {{ cabinBadge }}
+          </span>
+          <span
+            v-if="cabinDirty"
+            class="size-1.5 shrink-0 bg-[var(--warning-ink)]"
+            :class="cabinOpen && 'outline outline-1 outline-[var(--invert-fg)]'"
+            title="有未应用的修改"
+          />
+        </button>
+      </footer>
 
       <!-- Mid tier: the same detail content in a modal drawer. -->
       <slot v-if="tier === 'mid'" name="detail-modal" />
     </div>
 
-    <!-- Narrow: one level at a time, over the whole application. Clicking the
-         page you are already on is still a selection, and it can never hide a
-         refused leave (a duplicated navigation runs no guards), so it closes
-         here; every other navigation closes through the route watcher above
-         only once it succeeded. -->
+    <!-- Narrow: fullscreen architectural Index triggered from the bottom dock. -->
     <DialogPortal v-if="narrow" disabled>
       <DialogOverlay class="fixed inset-0 z-40 bg-black/40" data-testid="workbench-nav-scrim" />
       <DialogContent
         id="workbench-nav"
-        class="fixed inset-y-0 left-0 z-50 w-[min(16rem,85vw)] overflow-y-auto border-r border-[var(--wire-strong)] bg-sidebar pb-[max(0.5rem,env(safe-area-inset-bottom))]"
+        class="fixed inset-0 z-50 flex flex-col bg-background text-foreground"
         data-testid="workbench-nav-drawer"
         @close-auto-focus="restoreNavFocus"
         @click="onDrawerClick"
       >
         <DialogTitle class="sr-only">{{ navTitle }}</DialogTitle>
         <DialogDescription class="sr-only">工作台内的页面入口，一次展示一层</DialogDescription>
-        <slot
-          name="nav"
-          :tier="tier"
-          :compact="false"
-          :can-collapse="false"
-          :toggle-compact="toggleNav"
-        />
+        <div class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--wire-fine)] px-5">
+          <span class="font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+            INDEX
+          </span>
+          <button
+            type="button"
+            aria-label="关闭索引"
+            data-testid="workbench-nav-close"
+            class="-mr-2 flex size-11 items-center justify-center text-[var(--text-secondary)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            @click="drawerOpen = false"
+          >
+            <X class="size-4" aria-hidden="true" />
+          </button>
+        </div>
+        <div class="flex-1 overflow-y-auto px-5 pt-4 pb-[max(2rem,env(safe-area-inset-bottom))]">
+          <slot
+            name="nav"
+            :tier="tier"
+            :compact="false"
+            :can-collapse="false"
+            :index-mode="true"
+            :toggle-compact="toggleNav"
+            :close-index="() => (drawerOpen = false)"
+          />
+        </div>
       </DialogContent>
     </DialogPortal>
   </DialogRoot>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { TaskTarget } from '@/features/libraries/BatchPlanBar.vue'
 import type { CreateLibraryInput, LibraryDir, ScanMode, SkippedFolder, SkippedReason, UpdateLibraryInput } from '@/lib/api/types'
-import { AlertTriangle, RefreshCw, ScanLine, SlidersHorizontal, Square } from '@lucide/vue'
+import { AlertTriangle, ArrowUpDown, RefreshCw, ScanLine, Search, SlidersHorizontal, Square, X } from '@lucide/vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -114,12 +114,14 @@ const lens = ref<OverviewLens>(intake.page.value > 1
   : 'all')
 const cabinOpen = ref(false)
 const fileDrawerOpen = ref(false)
+const searchOpen = ref(false)
 
 watch(libraryId, () => {
   lens.value = intake.page.value > 1
     ? 'attention'
     : 'all'
   cabinOpen.value = false
+  searchOpen.value = false
 })
 watch([libraryId, overviewDirId, filesOpen], () => {
   fileDrawerOpen.value = false
@@ -489,6 +491,25 @@ function onSelectAll(value: boolean) {
 
 /** The page in view, named as the navigation names it (ADR 0001; ADR 0003). */
 const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
+const isCabinActive = computed(() => (filesOpen.value ? fileDrawerOpen.value : cabinOpen.value))
+const activeLensTab = computed(() => lensTabs.value.find(item => item.value === lens.value))
+const narrowDockTag = computed(() => (filesOpen.value ? 'FILES' : 'OVERVIEW'))
+const narrowDockLabel = computed(() => (filesOpen.value
+  ? '目录文件'
+  : (activeLensTab.value?.label ?? '概览')))
+const narrowDockCount = computed(() => (filesOpen.value
+  ? null
+  : (activeLensTab.value?.count ?? null)))
+const hasNarrowCabin = computed(() => (filesOpen.value
+  ? Boolean(overviewDirId.value)
+  : Boolean(activeLibrary.value)))
+
+function toggleNarrowCabin() {
+  if (filesOpen.value)
+    fileDrawerOpen.value = !fileDrawerOpen.value
+  else
+    cabinOpen.value = !cabinOpen.value
+}
 </script>
 
 <template>
@@ -499,7 +520,55 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
     :context-page="pageTitle"
     :context-back-to="filesOpen ? { name: 'workbench-overview', params: { libraryId } } : { name: 'worksets' }"
     :context-back-label="filesOpen ? '概览' : '工作集列表'"
+    :cabin-open="isCabinActive"
+    :cabin-label="filesOpen ? '档案' : '控制舱'"
+    :cabin-badge="filesOpen ? 0 : intake.attention.value"
+    :has-cabin="hasNarrowCabin"
+    :dock-tag="narrowDockTag"
+    :dock-label="narrowDockLabel"
+    :dock-count="narrowDockCount"
+    @toggle-cabin="toggleNarrowCabin"
   >
+    <template v-if="!filesOpen && !isCabinActive" #header-actions>
+      <template v-if="activeLibrary">
+        <button
+          type="button"
+          :disabled="scanningThisLibrary"
+          data-testid="scan-button"
+          class="inline-flex h-9 shrink-0 items-center gap-1 px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="runScan()"
+        >
+          <ScanLine class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>{{ scanningThisLibrary ? '扫描中…' : '扫描' }}</span>
+        </button>
+        <button
+          v-if="scanningThisLibrary"
+          type="button"
+          data-testid="cancel-scan"
+          class="inline-flex h-9 shrink-0 items-center gap-1 px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          @click="libraryScan.cancel"
+        >
+          <Square class="size-3 shrink-0" aria-hidden="true" />
+          <span>取消</span>
+        </button>
+      </template>
+      <button
+        v-if="!lensEmpty"
+        type="button"
+        :aria-expanded="searchOpen || search.length > 0"
+        :aria-label="searchOpen ? '收起搜索' : '搜索文件夹'"
+        data-testid="overview-search-toggle"
+        class="inline-flex size-9 shrink-0 items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        :class="searchOpen || search.length > 0
+          ? 'bg-muted text-foreground'
+          : 'text-[var(--text-secondary)] hover:bg-muted hover:text-foreground'"
+        @click="searchOpen = !searchOpen"
+      >
+        <X v-if="searchOpen" class="size-4" aria-hidden="true" />
+        <Search v-else class="size-4" aria-hidden="true" />
+      </button>
+    </template>
+
     <template #header>
       <nav aria-label="面包屑" class="flex min-w-0 flex-1 items-center gap-1.5 text-xs" data-testid="overview-breadcrumb">
         <RouterLink to="/worksets" class="rounded px-1 py-0.5 text-[var(--text-secondary)] hover:bg-muted">
@@ -519,22 +588,53 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
       </nav>
     </template>
 
-    <template #nav="{ compact, canCollapse, toggleCompact }">
+    <template #nav="{ compact, canCollapse, indexMode, toggleCompact, closeIndex }">
       <WorkbenchNav
         :library-id="libraryId"
         :library-name="activeLibrary?.name"
         :compact="compact"
         :can-collapse="canCollapse"
+        :index-mode="indexMode"
         @toggle-compact="toggleCompact"
-      />
+        @close-index="closeIndex?.()"
+      >
+        <template v-if="indexMode" #index-context>
+          <section aria-label="视图筛选">
+            <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+              LENS
+            </p>
+            <ul class="border-t border-[var(--wire-fine)]">
+              <li v-for="item in lensTabs" :key="item.value" class="border-b border-[var(--wire-fine)]">
+                <button
+                  type="button"
+                  class="flex min-h-11 w-full items-center justify-between px-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                  :class="lens === item.value
+                    ? 'bg-primary font-medium text-primary-foreground'
+                    : 'text-foreground hover:bg-muted'"
+                  :data-testid="`lens-${item.value}`"
+                  @click="lens = item.value; cabinOpen = false; closeIndex?.()"
+                >
+                  <span class="truncate">{{ item.label }}</span>
+                  <span
+                    class="font-mono text-xs tabular-nums"
+                    :class="item.value === 'attention' && lens !== 'attention' && item.count > 0 ? 'font-bold text-[var(--warning-ink)]' : ''"
+                  >
+                    {{ item.count }}
+                  </span>
+                </button>
+              </li>
+            </ul>
+          </section>
+        </template>
+      </WorkbenchNav>
     </template>
 
     <template #main="{ tier }">
       <div class="relative flex min-h-0 flex-1 flex-col">
         <!-- Files view: a member of this library, addressed by its relative
-           path. It covers the list rather than replacing it, so the list keeps
-           its layout — and with it the selection, the filters and the scroll
-           position. -->
+         path. It covers the list rather than replacing it, so the list keeps
+         its layout — and with it the selection, the filters and the scroll
+         position. -->
         <div v-if="filesOpen" class="absolute inset-0 z-10 flex min-h-0 flex-col substrate">
           <RouterView v-slot="{ Component }">
             <component
@@ -548,8 +648,12 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
         </div>
 
         <section class="flex min-h-0 flex-1 flex-col" data-testid="overview">
-          <!-- Lens tabs: the current one is marked by a thin bottom line, not a fill -->
-          <div class="grid h-10 shrink-0 grid-cols-3 border-b border-[var(--wire-fine)] bg-card" role="tablist">
+          <!-- Mid/wide lens tabs: narrow accesses lenses inside the fullscreen Index -->
+          <div
+            v-if="tier !== 'narrow'"
+            class="grid h-10 shrink-0 grid-cols-3 border-b border-[var(--wire-fine)] bg-card"
+            role="tablist"
+          >
             <button
               v-for="item in lensTabs"
               :key="item.value"
@@ -573,9 +677,9 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
             </button>
           </div>
 
-          <!-- Search, order and (below the wide tier) scan and cabin entry -->
+          <!-- Mid/wide toolbar: search, order and (on mid tier) scan and cabin entry -->
           <div
-            v-if="!lensEmpty || tier !== 'wide'"
+            v-if="tier !== 'narrow' && (!lensEmpty || tier !== 'wide')"
             class="workbench-bar substrate-panel flex-nowrap"
           >
             <template v-if="!lensEmpty">
@@ -610,7 +714,7 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
               </div>
             </template>
 
-            <div v-if="tier !== 'wide'" class="ml-auto flex shrink-0 items-center gap-1.5">
+            <div v-if="tier === 'mid'" class="ml-auto flex shrink-0 items-center gap-1.5">
               <Button
                 v-if="activeLibrary"
                 size="xs"
@@ -646,6 +750,30 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
                 </span>
               </Button>
             </div>
+          </div>
+
+          <!-- Narrow: on-demand clean inline search bar -->
+          <div
+            v-if="tier === 'narrow' && !lensEmpty && (searchOpen || search.length > 0)"
+            class="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--wire-fine)] bg-card px-3"
+          >
+            <Search class="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
+            <input
+              v-model="search"
+              type="search"
+              placeholder="搜索文件夹"
+              aria-label="搜索文件夹"
+              data-testid="dir-search"
+              class="min-w-0 flex-1 bg-transparent text-[length:var(--input-font)]! text-foreground placeholder:text-[var(--text-muted)] focus:outline-none"
+            >
+            <button
+              type="button"
+              aria-label="清空并关闭搜索"
+              class="flex size-8 shrink-0 items-center justify-center text-[var(--text-muted)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              @click="search = ''; searchOpen = false"
+            >
+              <X class="size-3.5" aria-hidden="true" />
+            </button>
           </div>
 
           <!-- Non-wide transient telemetry lines -->
@@ -735,9 +863,21 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
                 <RefreshCw class="size-3" />重试
               </Button>
             </p>
-            <p v-else-if="dirs.length === 0" class="workbench-bar substrate-panel text-[var(--text-muted)]" data-testid="no-dirs">
-              还没有扫描结果。先扫描媒体库，这里会列出根目录下的所有文件夹。
-            </p>
+            <div
+              v-else-if="dirs.length === 0"
+              class="workbench-bar substrate-panel justify-between gap-2 text-[var(--text-muted)]"
+              data-testid="no-dirs"
+            >
+              <span>还没有扫描结果。先扫描媒体库，这里会列出根目录下的所有文件夹。</span>
+              <Button
+                v-if="tier === 'narrow' && activeLibrary && !scanningThisLibrary"
+                size="xs"
+                variant="outline"
+                @click="runScan()"
+              >
+                开始扫描
+              </Button>
+            </div>
             <div
               v-else-if="lens === 'batch' && baseDirs.length === 0"
               class="grid flex-1 place-content-center justify-items-center gap-3 p-8 text-xs text-[var(--text-muted)]"
@@ -754,11 +894,53 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
                 @select="(relPath, selected) => ui.setDirSelected(relPath, selected, dirs)"
                 @select-all="onSelectAll"
                 @open="openMember"
-              />
+              >
+                <template v-if="tier === 'narrow'" #header-end>
+                  <button
+                    type="button"
+                    :data-testid="`sort-${sort === 'rjid' ? 'added' : 'rjid'}`"
+                    :aria-label="`当前排序：${sort === 'rjid' ? 'RJ号' : '最近添加'}，点击切换`"
+                    class="flex h-7 shrink-0 items-center gap-1 border border-[var(--wire-control)] bg-background px-2 text-xs text-[var(--text-secondary)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    @click="sort = sort === 'rjid' ? 'added' : 'rjid'"
+                  >
+                    <ArrowUpDown class="size-3 shrink-0" aria-hidden="true" />
+                    <span>{{ sort === 'rjid' ? 'RJ号' : '最近添加' }}</span>
+                  </button>
+                </template>
+              </DirList>
             </div>
           </div>
         </section>
       </div>
+    </template>
+
+    <!-- Narrow inline Control Cabin / File Dossier -->
+    <template #narrow-detail>
+      <MemberFileSidebar
+        v-if="filesOpen && overviewDirId"
+        :library-id="libraryId"
+        :dir-id="overviewDirId"
+        :root-path="activeLibrary?.root_path ?? null"
+        :in-drawer="false"
+        :has-workset="Boolean(record)"
+        :in-workset="openFolderInWorkset"
+        :workset-pending="folderPending"
+        @new-workset="startFolderEntry"
+        @append-workset="appendFolder"
+        @renamed="followRenamed"
+      />
+      <LibraryControlCabin
+        v-else-if="cabinProps"
+        v-bind="cabinProps"
+        :in-drawer="false"
+        @scan="runScan"
+        @cancel-scan="libraryScan.cancel"
+        @toggle-automation="intake.toggleAutomationStep"
+        @select-attention-lens="lens = 'attention'; cabinOpen = false"
+        @ask-load="intake.askLoad()"
+        @ignore-pending="intake.askIgnoreState('pending')"
+        @edit-library="openManager"
+      />
     </template>
 
     <!-- Wide Tier Inline Detail Column -->
@@ -788,11 +970,55 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
       />
     </template>
 
+    <!-- Mid Tier Modal Sheet Carriers -->
+    <template #detail-modal>
+      <Sheet
+        v-if="activeLibrary && !filesOpen"
+        :open="cabinOpen"
+        title="控制舱"
+        :description="activeLibrary.root_path"
+        @close="cabinOpen = false"
+      >
+        <LibraryControlCabin
+          v-if="cabinProps"
+          v-bind="cabinProps"
+          :in-drawer="true"
+          @scan="runScan"
+          @cancel-scan="libraryScan.cancel"
+          @toggle-automation="intake.toggleAutomationStep"
+          @select-attention-lens="lens = 'attention'; cabinOpen = false"
+          @ask-load="intake.askLoad()"
+          @ignore-pending="intake.askIgnoreState('pending')"
+          @edit-library="openManager"
+        />
+      </Sheet>
+
+      <Sheet
+        v-if="filesOpen && overviewDirId"
+        :open="fileDrawerOpen"
+        title="文件夹档案"
+        @close="fileDrawerOpen = false"
+      >
+        <MemberFileSidebar
+          :library-id="libraryId"
+          :dir-id="overviewDirId"
+          :root-path="activeLibrary?.root_path ?? null"
+          :in-drawer="true"
+          :has-workset="Boolean(record)"
+          :in-workset="openFolderInWorkset"
+          :workset-pending="folderPending"
+          @new-workset="startFolderEntry"
+          @append-workset="appendFolder"
+          @renamed="followRenamed"
+        />
+      </Sheet>
+    </template>
+
     <!-- The scope bar belongs to the selection and lives in the page's own
-         column, so it is reachable at every container tier. -->
+       column, so it is reachable at every container tier. -->
     <template #bottom>
       <BatchPlanBar
-        v-if="!filesOpen && lens !== 'attention' && ui.selectedDirPaths.length > 0"
+        v-if="!filesOpen && !isCabinActive && lens !== 'attention' && ui.selectedDirPaths.length > 0"
         :selected-count="ui.selectedDirPaths.length"
         :member-limit="memberLimit"
         :loading="creating"
@@ -803,49 +1029,6 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
       />
     </template>
   </WorkbenchShell>
-
-  <!-- Mid / Narrow Drawer Control Cabin -->
-  <Sheet
-    v-if="activeLibrary && !filesOpen"
-    :open="cabinOpen"
-    title="控制舱"
-    :description="activeLibrary.root_path"
-    @close="cabinOpen = false"
-  >
-    <LibraryControlCabin
-      v-if="cabinProps"
-      v-bind="cabinProps"
-      :in-drawer="true"
-      @scan="runScan"
-      @cancel-scan="libraryScan.cancel"
-      @toggle-automation="intake.toggleAutomationStep"
-      @select-attention-lens="lens = 'attention'; cabinOpen = false"
-      @ask-load="intake.askLoad()"
-      @ignore-pending="intake.askIgnoreState('pending')"
-      @edit-library="openManager"
-    />
-  </Sheet>
-
-  <!-- Mid / Narrow Drawer File Dossier -->
-  <Sheet
-    v-if="filesOpen && overviewDirId"
-    :open="fileDrawerOpen"
-    title="文件夹档案"
-    @close="fileDrawerOpen = false"
-  >
-    <MemberFileSidebar
-      :library-id="libraryId"
-      :dir-id="overviewDirId"
-      :root-path="activeLibrary?.root_path ?? null"
-      :in-drawer="true"
-      :has-workset="Boolean(record)"
-      :in-workset="openFolderInWorkset"
-      :workset-pending="folderPending"
-      @new-workset="startFolderEntry"
-      @append-workset="appendFolder"
-      @renamed="followRenamed"
-    />
-  </Sheet>
 
   <LibraryManager
     v-if="managerOpen && activeLibrary"

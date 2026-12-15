@@ -31,6 +31,7 @@ import TaskPlanTable from '@/features/worksets/TaskPlanTable.vue'
 import WorkbenchNav from '@/features/worksets/WorkbenchNav.vue'
 import { useApiClient } from '@/lib/api/client'
 import { newIdempotencyKey } from '@/lib/utils'
+import { useLibraryList } from '@/queries/libraries'
 import {
   currentRecordQueryOptions,
   executionCoversQueryOptions,
@@ -72,9 +73,13 @@ const overviewRoute = computed(() => ({
   params: { libraryId: libraryId.value },
 }))
 
+const { librariesData } = useLibraryList()
+const activeLibrary = computed(() => librariesData.value.find(lib => lib.id === libraryId.value) ?? null)
+
 const recordQuery = useQuery(() => currentRecordQueryOptions(api, libraryId.value, operation.value))
 const record = computed(() => recordQuery.data.value?.workset ?? null)
 const worksetId = computed(() => record.value?.workset_id ?? null)
+const libraryDisplayName = computed(() => record.value?.library?.name ?? activeLibrary.value?.name ?? null)
 
 const operationQuery = useQuery(() => operationQueryOptions(api, worksetId.value, operation.value))
 const draftQuery = useQuery(() => operationDraftQueryOptions(api, worksetId.value, operation.value))
@@ -132,11 +137,21 @@ const sessionActive = computed(() => Boolean(op.value?.active_generation || op.v
 const settingsDirty = ref(false)
 const [DefineCabin, ReuseCabin] = createReusableTemplate<{ inDrawer: boolean }>()
 const cabinOpen = ref(false)
+watch([libraryId, operation], () => {
+  cabinOpen.value = false
+})
 // shortcut: the sheet unmounts the form, so closing it (or crossing the wide
 // tier) drops unapplied edits; closing asks first, a resize does not.
 function closeCabin() {
   if (!settingsDirty.value || window.confirm('有未应用的设置修改，确定放弃吗？'))
     cabinOpen.value = false
+}
+
+function toggleNarrowCabin() {
+  if (cabinOpen.value)
+    closeCabin()
+  else
+    cabinOpen.value = true
 }
 
 // ---- planning -----------------------------------------------------------
@@ -429,30 +444,41 @@ watch(
   </DefineCabin>
 
   <WorkbenchShell
-    :context-title="record?.title ?? '…'"
+    :context-title="record?.title ?? activeLibrary?.name ?? '…'"
     :context-page="label"
     :context-back-to="overviewRoute"
     context-back-label="概览"
+    :cabin-open="cabinOpen"
+    cabin-label="控制舱"
+    :cabin-badge="attentionTotal"
+    :cabin-dirty="settingsDirty"
+    :has-cabin="true"
+    :dock-tag="isMetadata ? '01' : '02'"
+    :dock-label="label"
+    :dock-count="record ? record.members.length : null"
+    @toggle-cabin="toggleNarrowCabin"
   >
     <template #header>
       <nav aria-label="面包屑" class="flex min-w-0 items-center gap-1.5 text-xs">
         <RouterLink to="/worksets" class="rounded px-1 py-0.5 text-[var(--text-secondary)] hover:bg-muted">工作集</RouterLink>
         <span aria-hidden="true" class="text-[var(--text-muted)]">/</span>
         <RouterLink :to="overviewRoute" class="max-w-40 truncate rounded px-1 py-0.5 hover:bg-muted">
-          {{ record?.library?.name ?? '…' }}
+          {{ libraryDisplayName ?? '…' }}
         </RouterLink>
         <span aria-hidden="true" class="text-[var(--text-muted)]">/</span>
         <span class="px-1 font-medium" aria-current="page">{{ label }}</span>
       </nav>
     </template>
 
-    <template #nav="{ compact, canCollapse, toggleCompact }">
+    <template #nav="{ compact, canCollapse, indexMode, toggleCompact, closeIndex }">
       <WorkbenchNav
         :library-id="libraryId"
-        :library-name="record?.library?.name"
+        :library-name="libraryDisplayName ?? undefined"
         :compact="compact"
         :can-collapse="canCollapse"
+        :index-mode="indexMode"
         @toggle-compact="toggleCompact"
+        @close-index="closeIndex?.()"
       />
     </template>
 
@@ -471,7 +497,7 @@ watch(
             <p class="mt-1 text-xs text-[var(--text-secondary)]">回到概览，勾选文件夹后点击“设为工作集批次”，各 Task 共用这批文件夹。</p>
             <div class="mt-3 flex items-center justify-center gap-2">
               <RouterLink :to="overviewRoute" class="text-xs text-[var(--brand-ink)]">返回概览 →</RouterLink>
-              <Button v-if="tier !== 'wide'" size="xs" variant="outline" data-testid="open-cabin" @click="cabinOpen = true">控制舱</Button>
+              <Button v-if="tier === 'mid'" size="xs" variant="outline" data-testid="open-cabin" @click="cabinOpen = true">控制舱</Button>
             </div>
           </div>
         </div>
@@ -479,7 +505,7 @@ watch(
         <template v-else>
           <OperationHeader
             :title="record?.title ?? label"
-            :library-name="record?.library?.name ?? null"
+            :library-name="libraryDisplayName"
             :operation="op"
             :revision-label="null"
             :generating="Boolean(generationProgress)"
@@ -490,12 +516,13 @@ watch(
             :canceling="execution.store.canceling"
             :busy="false"
             :carriers="false"
+            :tier="tier"
             @generate="generate()"
             @cancel="cancelGeneration()"
             @execute="execute()"
             @cancel-execution="cancelExecution()"
           >
-            <Button v-if="tier !== 'wide'" size="xs" variant="outline" data-testid="open-cabin" @click="cabinOpen = true">
+            <Button v-if="tier === 'mid'" size="xs" variant="outline" data-testid="open-cabin" @click="cabinOpen = true">
               控制舱
               <span v-if="attentionTotal > 0" class="font-mono text-[var(--warning-ink)]">{{ attentionTotal }}</span>
             </Button>
@@ -573,15 +600,21 @@ watch(
             </div>
           </div>
         </template>
-
-        <Sheet v-if="tier !== 'wide'" :open="cabinOpen" title="控制舱" @close="closeCabin">
-          <ReuseCabin :in-drawer="true" />
-        </Sheet>
       </section>
+    </template>
+
+    <template #narrow-detail>
+      <ReuseCabin :in-drawer="false" />
     </template>
 
     <template #detail>
       <ReuseCabin :in-drawer="false" />
+    </template>
+
+    <template #detail-modal>
+      <Sheet :open="cabinOpen" title="控制舱" @close="closeCabin">
+        <ReuseCabin :in-drawer="true" />
+      </Sheet>
     </template>
   </WorkbenchShell>
 </template>

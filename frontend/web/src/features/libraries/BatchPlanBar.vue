@@ -49,23 +49,25 @@ watch(overLimit, (over) => {
 
 <template>
   <div
-    class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 edge-top substrate-panel px-4 py-1.5 rail:px-5"
+    class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 edge-top substrate-panel px-4 py-2.5 rail:flex rail:min-h-14 rail:flex-wrap rail:items-center rail:gap-x-3 rail:gap-y-1 rail:px-5 rail:py-1.5"
   >
-    <div class="h-5 w-1 shrink-0 bg-[var(--ring)]" aria-hidden="true" />
-    <div class="min-w-0">
-      <p class="font-heading text-sm font-semibold">处理范围</p>
-      <p class="tabular-nums text-xs text-muted-foreground">已选择 {{ selectedCount }} 个文件夹</p>
-      <p v-if="overLimit" id="member-limit-note" class="text-xs text-destructive">
-        超过上限 {{ memberLimit }} 个文件夹，请减少选择后再进入
-      </p>
-      <p v-if="audioLessCount > 0" class="text-xs text-[var(--warning-ink,var(--text-secondary))]" data-testid="audio-less-note">
-        其中 {{ audioLessCount }} 个没有音频，转换会跳过
-      </p>
+    <div class="flex min-w-0 items-center gap-3">
+      <div class="h-5 w-1 shrink-0 bg-[var(--ring)]" aria-hidden="true" />
+      <div class="min-w-0">
+        <p class="font-heading text-sm font-semibold">处理范围</p>
+        <p class="tabular-nums text-xs text-muted-foreground">已选择 {{ selectedCount }} 个文件夹</p>
+        <p v-if="overLimit" id="member-limit-note" class="text-xs text-destructive">
+          超过上限 {{ memberLimit }} 个文件夹，请减少选择后再进入
+        </p>
+        <p v-if="audioLessCount > 0" class="text-xs text-[var(--warning-ink,var(--text-secondary))]" data-testid="audio-less-note">
+          其中 {{ audioLessCount }} 个没有音频，转换会跳过
+        </p>
+      </div>
     </div>
-    <div class="ml-auto flex shrink-0 items-center gap-2">
+    <div class="contents rail:ml-auto rail:flex rail:shrink-0 rail:items-center rail:gap-2">
       <Button
         data-testid="clear-selection"
-        class="h-11 rail:h-7"
+        class="h-10 justify-self-end rail:h-7"
         variant="ghost"
         size="sm"
         :disabled="loading"
@@ -74,20 +76,22 @@ watch(overLimit, (over) => {
         <X class="size-3.5" />
         清除
       </Button>
-      <Button
-        v-for="task in TASKS"
-        :key="task.target"
-        :data-testid="`enter-${task.target}`"
-        class="h-11 rail:h-7"
-        size="sm"
-        :variant="task.target === 'conversion' ? 'default' : 'outline'"
-        :disabled="loading || overLimit"
-        :aria-describedby="overLimit ? 'member-limit-note' : undefined"
-        :title="replacing ? '将替换当前工作集批次' : '设为工作集批次'"
-        @click="emit('enter', task.target)"
-      >
-        {{ task.label }}
-      </Button>
+      <div class="col-span-2 grid grid-cols-3 gap-2 rail:contents">
+        <Button
+          v-for="task in TASKS"
+          :key="task.target"
+          :data-testid="`enter-${task.target}`"
+          class="h-10 w-full rail:h-7 rail:w-auto"
+          size="sm"
+          :variant="task.target === 'conversion' ? 'default' : 'outline'"
+          :disabled="loading || overLimit"
+          :aria-describedby="overLimit ? 'member-limit-note' : undefined"
+          :title="replacing ? '将替换当前工作集批次' : '设为工作集批次'"
+          @click="emit('enter', task.target)"
+        >
+          {{ task.label }}
+        </Button>
+      </div>
     </div>
   </div>
 </template>

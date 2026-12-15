@@ -94,6 +94,11 @@ function setFilter(next: MemberFilter) {
 }
 /** A child route is active: it occupies the carrier of this container tier. */
 const detailOpen = computed(() => route.meta.carrier === true)
+/** Narrow inline cabin hosts execution + global settings routes together. */
+const isCabinRoute = computed(() =>
+  route.name === 'conversion-execution' || route.name === 'conversion-settings',
+)
+const isMemberDrilldown = computed(() => detailOpen.value && !isCabinRoute.value)
 /** The carrier's own name: a modal sheet, the narrow drill-down and the
  *  desktop breadcrumb all say the same thing, and the folder's name is in the
  *  page itself (the frozen review names it) rather than in three places. */
@@ -107,7 +112,9 @@ const filesDirId = computed(() => (filesOpen.value
   ? (members.value.find(item => item.member_id === route.params.memberId)?.dir_id ?? null)
   : null))
 const { librariesData } = useLibraryList()
-const rootPath = computed(() => librariesData.value.find(library => library.id === libraryId.value)?.root_path ?? null)
+const activeLibrary = computed(() => librariesData.value.find(library => library.id === libraryId.value) ?? null)
+const rootPath = computed(() => activeLibrary.value?.root_path ?? null)
+const libraryDisplayName = computed(() => record.value?.library?.name ?? activeLibrary.value?.name ?? null)
 /** Below the wide tier the dossier is a drawer, closed again by any jump. */
 const fileDrawerOpen = ref(false)
 watch(filesDirId, () => {
@@ -429,6 +436,36 @@ const currentPage = computed(() => {
   return '转换'
 })
 
+const narrowDockLabel = computed(() => {
+  if (filesOpen.value)
+    return '目录文件'
+  if (isCabinRoute.value)
+    return settingsOpen.value ? '全局设置' : '执行与计划'
+  if (isMemberDrilldown.value)
+    return carrierTitle.value
+  return '转换'
+})
+
+const narrowDockCount = computed(() => (!filesOpen.value && !detailOpen.value && record.value
+  ? members.value.length
+  : null))
+
+function toggleNarrowCabin() {
+  if (filesOpen.value) {
+    fileDrawerOpen.value = !fileDrawerOpen.value
+    return
+  }
+  if (isCabinRoute.value) {
+    void closeDetail()
+    return
+  }
+  void router.push({
+    name: record.value ? 'conversion-execution' : 'conversion-settings',
+    params: { libraryId: libraryId.value },
+    query: listQuery.value,
+  })
+}
+
 /** The fixed parent of the current page, never guessed from history. */
 const parentLink = computed(() => {
   if (route.name === 'conversion-member-edit') {
@@ -450,10 +487,18 @@ const parentLink = computed(() => {
 
 <template>
   <WorkbenchShell
-    :context-title="record?.title ?? '…'"
+    :context-title="record?.title ?? activeLibrary?.name ?? '…'"
     :context-page="currentPage"
     :context-back-to="parentLink.to"
     :context-back-label="parentLink.label"
+    :cabin-open="filesOpen ? fileDrawerOpen : isCabinRoute"
+    :cabin-label="filesOpen ? '档案' : '控制舱'"
+    :cabin-dirty="!filesOpen && editor.isDirty"
+    :has-cabin="filesOpen ? Boolean(filesDirId) : true"
+    dock-tag="03"
+    :dock-label="narrowDockLabel"
+    :dock-count="narrowDockCount"
+    @toggle-cabin="toggleNarrowCabin"
   >
     <template #header>
       <nav aria-label="面包屑" class="flex min-w-0 items-center gap-1.5 text-xs" data-testid="workspace-breadcrumb">
@@ -462,7 +507,7 @@ const parentLink = computed(() => {
         </RouterLink>
         <span aria-hidden="true" class="text-[var(--text-muted)]">/</span>
         <RouterLink :to="overviewRoute" class="max-w-40 truncate rounded px-1 py-0.5 hover:bg-muted">
-          {{ record?.library?.name ?? '…' }}
+          {{ libraryDisplayName ?? '…' }}
         </RouterLink>
         <span aria-hidden="true" class="text-[var(--text-muted)]">/</span>
         <RouterLink
@@ -485,13 +530,15 @@ const parentLink = computed(() => {
       </nav>
     </template>
 
-    <template #nav="{ compact, canCollapse, toggleCompact }">
+    <template #nav="{ compact, canCollapse, indexMode, toggleCompact, closeIndex }">
       <WorkbenchNav
         :library-id="libraryId"
-        :library-name="record?.library?.name"
+        :library-name="libraryDisplayName ?? undefined"
         :compact="compact"
         :can-collapse="canCollapse"
+        :index-mode="indexMode"
         @toggle-compact="toggleCompact"
+        @close-index="closeIndex?.()"
       />
     </template>
 
@@ -499,7 +546,7 @@ const parentLink = computed(() => {
       <!-- The record is gone or the library has none: the workbench says which
            and offers the one action that makes sense (ADR 0001). -->
       <div
-        v-if="!recordQuery.isPending.value && !record && !(tier === 'narrow' && settingsOpen)"
+        v-if="!recordQuery.isPending.value && !record && !(tier === 'narrow' && isCabinRoute)"
         class="grid min-h-0 flex-1 place-items-center px-6 text-center"
         data-testid="no-record"
       >
@@ -512,7 +559,7 @@ const parentLink = computed(() => {
             <Button size="sm" data-testid="goto-overview" @click="gotoOverview">
               返回概览
             </Button>
-            <Button variant="outline" size="sm" data-testid="open-conversion-settings" @click="toggleSettings">
+            <Button v-if="tier !== 'narrow'" variant="outline" size="sm" data-testid="open-conversion-settings" @click="toggleSettings">
               全局设置
             </Button>
           </div>
@@ -523,15 +570,15 @@ const parentLink = computed(() => {
         <!-- The list is covered, never replaced, while a member's files are
            open: it keeps its layout, and with it the selection, the filters
            and the scroll position. A narrow container shows one layer at
-           a time, so an open drill-down takes the main area there. -->
+           a time, so an open member drill-down takes the main area there. -->
         <div
-          v-show="record && (tier !== 'narrow' || !detailOpen)"
+          v-show="record && (tier !== 'narrow' || !isMemberDrilldown)"
           class="flex min-h-0 flex-1 flex-col"
         >
           <section aria-label="转换" class="flex min-h-0 flex-1 flex-col">
             <OperationHeader
               :title="record?.title ?? '转换记录'"
-              :library-name="record?.library?.name ?? null"
+              :library-name="libraryDisplayName"
               :operation="operation"
               :revision-label="null"
               :generating="generation.store.status === 'streaming'"
@@ -540,6 +587,7 @@ const parentLink = computed(() => {
               :canceling="execution.store.canceling"
               :busy="busy"
               :settings-open="settingsOpen"
+              :tier="tier"
               @generate="onGenerate()"
               @cancel="operation?.active_generation && generation.cancel(worksetId!, 'conversion', operation.active_generation.generation_id)"
               @execute="startExecution()"
@@ -577,7 +625,7 @@ const parentLink = computed(() => {
             </p>
 
             <div
-              v-if="ui.selectionCount > 0"
+              v-if="tier !== 'narrow' && ui.selectionCount > 0"
               class="workbench-bar substrate-panel"
               data-testid="batch-toolbar"
             >
@@ -651,10 +699,9 @@ const parentLink = computed(() => {
           </section>
         </div>
 
-        <!-- Narrow: a carrier takes the main area, one layer at a time. It is
-           rendered outside the list container (which is hidden in this state)
-           so the drill-down is actually reachable. -->
-        <div v-if="tier === 'narrow' && detailOpen && (record || settingsOpen) && !filesOpen" class="min-h-0 flex-1 overflow-y-auto">
+        <!-- Narrow: member drill-downs take the main area, one layer at a time.
+           Execution & settings live inside #narrow-detail instead. -->
+        <div v-if="tier === 'narrow' && isMemberDrilldown && record" class="min-h-0 flex-1 overflow-y-auto">
           <RouterView />
         </div>
 
@@ -669,6 +716,55 @@ const parentLink = computed(() => {
               @open-sidebar="fileDrawerOpen = true"
             />
           </RouterView>
+        </div>
+      </div>
+    </template>
+
+    <!-- Narrow inline Control Cabin / File Dossier -->
+    <template #narrow-detail>
+      <MemberFileSidebar
+        v-if="filesOpen && filesDirId"
+        :library-id="libraryId"
+        :dir-id="filesDirId"
+        :root-path="rootPath"
+        :in-drawer="false"
+        :folder-actions="false"
+      />
+      <div v-else class="flex min-h-0 flex-1 flex-col">
+        <div
+          v-if="record"
+          class="grid h-10 shrink-0 grid-cols-2 border-b border-[var(--wire-fine)] bg-card"
+          role="tablist"
+        >
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="route.name === 'conversion-execution'"
+            data-testid="cabin-tab-execution"
+            class="flex items-center justify-center border-b-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="route.name === 'conversion-execution'
+              ? 'border-[var(--invert-bg)] font-medium text-foreground'
+              : 'border-transparent text-[var(--text-secondary)] hover:bg-muted/60'"
+            @click="openExecution()"
+          >
+            执行与计划
+          </button>
+          <button
+            type="button"
+            role="tab"
+            :aria-selected="settingsOpen"
+            data-testid="cabin-tab-settings"
+            class="flex items-center justify-center border-b-2 text-xs transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+            :class="settingsOpen
+              ? 'border-[var(--invert-bg)] font-medium text-foreground'
+              : 'border-transparent text-[var(--text-secondary)] hover:bg-muted/60'"
+            @click="settingsOpen ? undefined : toggleSettings()"
+          >
+            全局设置
+          </button>
+        </div>
+        <div class="min-h-0 flex-1 overflow-y-auto">
+          <RouterView />
         </div>
       </div>
     </template>
@@ -691,21 +787,52 @@ const parentLink = computed(() => {
       <Sheet :open="detailOpen" :title="carrierTitle" @close="closeDetail">
         <RouterView />
       </Sheet>
+      <Sheet
+        v-if="filesOpen && filesDirId"
+        :open="fileDrawerOpen"
+        title="文件夹档案"
+        @close="fileDrawerOpen = false"
+      >
+        <MemberFileSidebar
+          :library-id="libraryId"
+          :dir-id="filesDirId"
+          :root-path="rootPath"
+          :in-drawer="true"
+          :folder-actions="false"
+        />
+      </Sheet>
+    </template>
+
+    <template #bottom="{ tier }">
+      <div
+        v-if="tier === 'narrow' && record && !filesOpen && !detailOpen && ui.selectionCount > 0"
+        class="flex shrink-0 flex-col gap-2 edge-top substrate-panel px-4 py-2.5"
+        data-testid="batch-toolbar"
+      >
+        <div class="flex items-center gap-2.5">
+          <div class="h-4 w-1 shrink-0 bg-[var(--ring)]" aria-hidden="true" />
+          <span class="min-w-0 flex-1 truncate text-xs font-medium">已选 {{ ui.selectionCount }} 个文件夹</span>
+          <Button class="h-9 shrink-0 px-2" size="xs" variant="ghost" @click="ui.clearSelection()">
+            清除选择
+          </Button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <Button class="h-9" size="sm" variant="outline" data-testid="batch-edit" @click="startBatchEdit">
+            批量修改
+          </Button>
+          <Button
+            class="h-9"
+            size="sm"
+            variant="outline"
+            data-testid="execute-selected"
+            :disabled="!selectedPlanRunnable"
+            :title="selectedPlanRunnable ? '只执行选中的文件夹；未选中的需重新生成计划后执行' : (selectedExecuteBlocked ?? '还没有可执行的计划版本')"
+            @click="startExecution(selectedScope)"
+          >
+            仅执行选中（{{ selectedMemberCount }}）
+          </Button>
+        </div>
+      </div>
     </template>
   </WorkbenchShell>
-
-  <Sheet
-    v-if="filesOpen && filesDirId"
-    :open="fileDrawerOpen"
-    title="文件夹档案"
-    @close="fileDrawerOpen = false"
-  >
-    <MemberFileSidebar
-      :library-id="libraryId"
-      :dir-id="filesDirId"
-      :root-path="rootPath"
-      :in-drawer="true"
-      :folder-actions="false"
-    />
-  </Sheet>
 </template>

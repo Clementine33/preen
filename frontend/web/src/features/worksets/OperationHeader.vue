@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { ContainerTier } from '@/composables/use-container-tier'
 import type { Operation } from '@/lib/api/types'
 import { SlidersHorizontal } from '@lucide/vue'
 import { computed } from 'vue'
@@ -34,11 +35,14 @@ const props = withDefaults(defineProps<{
   progress?: { done: number, total: number } | null
   /** Show the conversion's 全局设置 and 执行结果 buttons. */
   carriers?: boolean
+  /** Layout tier supplied by WorkbenchShell. */
+  tier?: ContainerTier
 }>(), {
   settingsOpen: false,
   generateBlocked: null,
   progress: null,
   carriers: true,
+  tier: 'wide',
 })
 
 const emit = defineEmits<{
@@ -61,11 +65,11 @@ const generationProgress = computed(() => {
 
 <template>
   <header
-    class="flex min-h-10 shrink-0 items-center border-b border-[var(--wire-fine)] bg-card px-3 py-1 rail:px-4"
+    class="flex shrink-0 items-center border-b border-[var(--wire-fine)] bg-card px-3 py-1.5 rail:min-h-10 rail:px-4 rail:py-1"
     data-testid="operation-header"
   >
     <div class="flex w-full flex-wrap items-center gap-2">
-      <div class="flex min-w-0 items-center gap-2">
+      <div v-if="tier !== 'narrow'" class="flex min-w-0 items-center gap-2">
         <div class="min-w-0">
           <h1 class="truncate font-heading text-sm font-semibold">{{ title }}</h1>
           <p v-if="libraryName && libraryName !== title" class="truncate text-xs text-[var(--text-secondary)]">{{ libraryName }}</p>
@@ -85,18 +89,29 @@ const generationProgress = computed(() => {
       </div>
       <Badge v-if="revisionLabel" tone="neutral">{{ revisionLabel }}</Badge>
 
-      <div class="ml-auto flex flex-wrap items-center gap-1.5">
+      <div
+        class="flex flex-wrap items-center gap-1.5"
+        :class="tier === 'narrow' ? 'w-full' : 'ml-auto'"
+      >
         <template v-if="operation?.active_generation">
           <span v-if="generationProgress" class="font-mono text-xs tabular-nums text-[var(--text-secondary)]" data-testid="generation-progress">
             生成中 {{ generationProgress.done }}/{{ generationProgress.total }}
           </span>
-          <Button variant="destructive" size="xs" :disabled="busy" data-testid="cancel-generation" @click="emit('cancel')">
+          <Button
+            variant="destructive"
+            :size="tier === 'narrow' ? 'sm' : 'xs'"
+            :class="tier === 'narrow' ? 'min-w-0 flex-1' : ''"
+            :disabled="busy"
+            data-testid="cancel-generation"
+            @click="emit('cancel')"
+          >
             取消生成
           </Button>
         </template>
         <Button
           v-else
-          size="xs"
+          :size="tier === 'narrow' ? 'sm' : 'xs'"
+          :class="tier === 'narrow' ? 'min-w-0 flex-1' : ''"
           :disabled="!canGenerate || busy"
           :title="generateBlocked ?? undefined"
           data-testid="start-generation"
@@ -107,7 +122,8 @@ const generationProgress = computed(() => {
         <Button
           v-if="operation?.active_execution"
           variant="destructive"
-          size="xs"
+          :size="tier === 'narrow' ? 'sm' : 'xs'"
+          :class="tier === 'narrow' ? 'min-w-0 flex-1' : ''"
           :disabled="canceling"
           data-testid="cancel-execution"
           @click="emit('cancel-execution')"
@@ -117,7 +133,8 @@ const generationProgress = computed(() => {
         <!-- The plan is directly executable; generating it was the gate. -->
         <Button
           v-else-if="operation?.current_revision && !revisionLabel"
-          size="xs"
+          :size="tier === 'narrow' ? 'sm' : 'xs'"
+          :class="tier === 'narrow' ? 'min-w-0 flex-1' : ''"
           :disabled="busy || executeBlocked !== null"
           :title="executeBlocked ?? undefined"
           data-testid="start-execution"
@@ -128,7 +145,7 @@ const generationProgress = computed(() => {
         <!-- The status page (plan facts and the session report) is always
              reachable, also below the wide tier where it has no column. -->
         <Button
-          v-if="carriers"
+          v-if="carriers && tier !== 'narrow'"
           variant="ghost"
           size="xs"
           data-testid="open-execution"
@@ -136,7 +153,14 @@ const generationProgress = computed(() => {
         >
           执行结果
         </Button>
-        <Button v-if="revisionLabel" variant="ghost" size="xs" @click="emit('restore-current')">回到当前草稿</Button>
+        <Button
+          v-if="revisionLabel"
+          variant="ghost"
+          :size="tier === 'narrow' ? 'sm' : 'xs'"
+          @click="emit('restore-current')"
+        >
+          回到当前草稿
+        </Button>
         <slot />
       </div>
     </div>

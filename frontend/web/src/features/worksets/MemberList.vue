@@ -167,27 +167,29 @@ function hasOverride(member: WorksetMember): boolean {
         type="search"
         placeholder="搜索文件夹"
         aria-label="搜索文件夹"
-        class="field-input min-w-40 flex-1 text-[length:var(--input-font)]! rail:max-w-72 rail:text-xs!"
+        class="field-input w-full basis-full text-[length:var(--input-font)]! rail:w-auto rail:max-w-72 rail:flex-1 rail:basis-auto rail:text-xs!"
         @input="emit('update:search', ($event.target as HTMLInputElement).value)"
       >
-      <div
-        class="inline-flex flex-wrap border border-[var(--wire-control)] bg-background"
-        role="group"
-        aria-label="筛选"
-      >
-        <button
-          v-for="item in FILTERS"
-          :key="item.value"
-          type="button"
-          class="h-7 px-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-[var(--wire-strong)]"
-          :class="filter === item.value
-            ? 'font-semibold text-foreground shadow-[inset_0_-2px_0_var(--invert-bg)]'
-            : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'"
-          :aria-pressed="filter === item.value"
-          @click="emit('update:filter', item.value)"
+      <div class="w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden rail:w-auto rail:max-w-full">
+        <div
+          class="inline-flex flex-nowrap border border-[var(--wire-control)] bg-background"
+          role="group"
+          aria-label="筛选"
         >
-          {{ item.label }}
-        </button>
+          <button
+            v-for="item in FILTERS"
+            :key="item.value"
+            type="button"
+            class="h-7 px-2 text-xs whitespace-nowrap transition-colors focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-[var(--wire-strong)]"
+            :class="filter === item.value
+              ? 'font-semibold text-foreground shadow-[inset_0_-2px_0_var(--invert-bg)]'
+              : 'text-[var(--text-secondary)] hover:bg-[var(--bg-subtle)]'"
+            :aria-pressed="filter === item.value"
+            @click="emit('update:filter', item.value)"
+          >
+            {{ item.label }}
+          </button>
+        </div>
       </div>
       <span class="ml-auto hidden shrink-0 font-mono text-xs tabular-nums text-[var(--text-secondary)] rail:inline">
         {{ visible.length }} / {{ members.length }}

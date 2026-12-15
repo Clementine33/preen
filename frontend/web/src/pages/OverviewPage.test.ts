@@ -178,6 +178,13 @@ async function mountOverview(
   return { wrapper, api, router }
 }
 
+async function selectLens(wrapper: VueWrapper, target: 'all' | 'attention' | 'batch') {
+  await wrapper.get('[data-testid="workbench-nav-toggle"]').trigger('click')
+  await flushPromises()
+  await wrapper.get(`[data-testid="lens-${target}"]`).trigger('click')
+  await flushPromises()
+}
+
 afterEach(() => document.body.replaceChildren())
 enableAutoUnmount(afterEach)
 
@@ -202,11 +209,11 @@ it.each([
   })
   let finish = () => {}
   const { wrapper } = await mountOverview({ scanLibrary })
-  // The full rescan lives in the control cabin drawer, not on the toolbar.
+  // The full rescan lives in the control cabin, not in the top header.
+  expect(wrapper.find('[data-testid="full-rescan-button"]').exists()).toBe(false)
   await wrapper.get('[data-testid="open-cabin"]').trigger('click')
   await flushPromises()
   const find = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLButtonElement
-  expect(wrapper.find('[data-testid="full-rescan-button"]').exists()).toBe(false)
   if (entry === 'scan-button')
     await wrapper.get('[data-testid="scan-button"]').trigger('click')
   else
@@ -214,7 +221,7 @@ it.each([
   await flushPromises()
   expect(scanLibrary).toHaveBeenCalledWith('lib-1', expect.any(AbortSignal), undefined, mode)
   expect(wrapper.get('[data-testid="scan-button"]').attributes('disabled')).toBeDefined()
-  expect(find('full-rescan-button').disabled).toBe(true)
+  expect(wrapper.find('[data-testid="cancel-scan"]').exists()).toBe(true)
   finish()
   await flushPromises()
 })
@@ -239,7 +246,11 @@ describe('workbench overview', () => {
       }),
     })
     expect(api.getIntakeLedger).toHaveBeenCalledWith('lib-1', { limit: 20, page: 1 }, expect.anything())
+    await wrapper.get('[data-testid="workbench-nav-toggle"]').trigger('click')
+    await flushPromises()
     expect(wrapper.get('[data-testid="lens-attention"]').text()).toContain('2')
+    await wrapper.get('[data-testid="workbench-nav-close"]').trigger('click')
+    await flushPromises()
     await wrapper.get('[data-testid="open-cabin"]').trigger('click')
     await flushPromises()
     expect(document.body.querySelector('[data-testid="intake-counts"]')?.textContent).toBe('待处理 1 · 需注意 2')
@@ -451,6 +462,8 @@ describe('workbench overview', () => {
       const { wrapper } = await mountOverview({
         listDirs: vi.fn().mockResolvedValue(coded),
       })
+      await wrapper.get('[data-testid="overview-search-toggle"]').trigger('click')
+      await flushPromises()
       await wrapper.get('[data-testid="dir-search"]').setValue('rj01000003')
       expect(wrapper.get('[data-testid="dir-list"]').text()).toContain('共 1 个文件夹')
       expect(wrapper.get('[data-testid="dir-list-spacer"]').attributes('style')).toContain('height: 56px')
@@ -647,8 +660,7 @@ describe('intake lenses, attention table and control cabin', () => {
       ignoreIntakeState,
     })
 
-    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
-    await flushPromises()
+    await selectLens(wrapper, 'attention')
     const rows = wrapper.findAll('[data-testid="intake-attention-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('albumA')
@@ -690,8 +702,7 @@ describe('intake lenses, attention table and control cabin', () => {
       }),
     })
 
-    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
-    await flushPromises()
+    await selectLens(wrapper, 'attention')
     await wrapper.get('[data-testid="intake-open-workset"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.name).toBe('rename')
@@ -742,8 +753,7 @@ describe('intake lenses, attention table and control cabin', () => {
       }),
     })
 
-    await second.wrapper.get('[data-testid="lens-attention"]').trigger('click')
-    await flushPromises()
+    await selectLens(second.wrapper, 'attention')
     await second.wrapper.get('[data-testid="intake-load-workset"]').trigger('click')
     await flushPromises()
     ;(document.body.querySelector('[data-testid="intake-confirm-load"]') as HTMLElement).click()
@@ -923,7 +933,7 @@ describe('intake lenses, attention table and control cabin', () => {
     await wrapper.get('[data-testid="open-cabin"]').trigger('click')
     await flushPromises()
     const cabin = document.body.querySelector('[data-testid="library-control-cabin"]') as HTMLElement
-    expect(cabin.classList.contains('p-4')).toBe(false)
+    expect(cabin.classList.contains('p-4')).toBe(true)
     expect(cabin.textContent).toContain('上次扫描')
     expect(cabin.textContent).toMatch(/\d{4}-\d{2}-\d{2} \d{2}:\d{2}/)
     expect(cabin.textContent).toContain('目录')
@@ -962,7 +972,7 @@ describe('intake lenses, attention table and control cabin', () => {
     await wrapper.get('[data-testid="open-cabin"]').trigger('click')
     await flushPromises()
     expect(document.body.querySelector('[data-testid="intake-ignore-pending"]')).toBeNull()
-    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    await selectLens(wrapper, 'attention')
     expect(wrapper.find('[data-testid="intake-ignore-attention"]').exists()).toBe(false)
   })
 
@@ -975,19 +985,22 @@ describe('intake lenses, attention table and control cabin', () => {
         run: null,
       }),
     })
-    await wrapper.get('[data-testid="lens-attention"]').trigger('click')
+    await selectLens(wrapper, 'attention')
     expect(wrapper.get('[data-testid="intake-no-attention"]').text()).toContain('没有需要注意的文件夹')
     expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('停下步骤与原因')
     expect(wrapper.text()).not.toContain('台账')
     await wrapper.get('[data-testid="intake-show-all"]').trigger('click')
+    await flushPromises()
     expect(wrapper.find('[data-testid="dir-list"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="overview-search-toggle"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="overview-search-toggle"]').trigger('click')
     expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(true)
   })
 
   it('sends an empty 当前工作集 lens back to the folder list to pick folders', async () => {
     const { wrapper } = await mountOverview()
-    await wrapper.get('[data-testid="lens-batch"]').trigger('click')
+    await selectLens(wrapper, 'batch')
     expect(wrapper.get('[data-testid="empty-batch"]').text()).toContain('当前工作集还没有文件夹')
     expect(wrapper.find('[data-testid="batch-lens-bar"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(false)
@@ -1000,7 +1013,7 @@ describe('intake lenses, attention table and control cabin', () => {
     const { wrapper } = await mountOverview({
       getCurrentRecord: vi.fn().mockResolvedValue({ workset: record }),
     })
-    await wrapper.get('[data-testid="lens-batch"]').trigger('click')
+    await selectLens(wrapper, 'batch')
     expect(wrapper.get('[data-testid="batch-lens-bar"]').findAll('a').map(link => link.text()))
       .toEqual(['识别', '重命名', '转换'])
   })
@@ -1009,6 +1022,8 @@ describe('intake lenses, attention table and control cabin', () => {
     const { wrapper } = await mountOverview()
     // The path is shown by the cabin only; no tier repeats it in its header.
     expect(wrapper.text()).not.toContain('/music')
+    await wrapper.get('[data-testid="overview-search-toggle"]').trigger('click')
+    await flushPromises()
     expect(wrapper.get('[data-testid="dir-search"]').classes()).toContain('text-[length:var(--input-font)]!')
   })
 

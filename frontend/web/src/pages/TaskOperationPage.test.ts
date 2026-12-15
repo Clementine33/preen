@@ -804,8 +804,26 @@ describe('task settings column', () => {
     expect(generate().attributes('disabled')).toBeUndefined()
   })
 
-  it('opens the cabin as a sheet below the wide tier and asks before closing it on unapplied edits', async () => {
+  it('opens the cabin inline on narrow tier and asks before closing it on unapplied edits', async () => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+    const { wrapper } = await mountPage('/worksets/lib-1/rename')
+    expect(wrapper.find('[data-testid="workbench-detail-inline"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="rename-template"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="workbench-cabin-inline"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="rename-template"]').setValue('{rj}')
+    await flushPromises()
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalled()
+    expect(wrapper.find('[data-testid="rename-template"]').exists()).toBe(true)
+  })
+
+  it('opens the cabin as a sheet on mid tier and asks before closing it on unapplied edits', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
     const { wrapper } = await mountPage('/worksets/lib-1/rename')
     expect(wrapper.find('[data-testid="workbench-detail-inline"]').exists()).toBe(false)

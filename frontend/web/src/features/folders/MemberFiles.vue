@@ -415,7 +415,7 @@ function submitDelete() {
           刷新
         </Button>
         <Button
-          v-if="tier !== 'wide'"
+          v-if="tier === 'mid'"
           size="xs"
           variant="outline"
           data-testid="open-file-sidebar"
@@ -520,20 +520,20 @@ function submitDelete() {
     <!-- The file bar appears with a selection (matches BatchPlanBar). -->
     <div
       v-if="mode === 'current' && tree && selection.length > 0"
-      class="flex min-h-14 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 edge-top substrate-panel px-4 py-1.5 rail:px-5"
+      class="flex shrink-0 flex-col gap-2 edge-top substrate-panel px-3 py-2.5 rail:min-h-14 rail:flex-row rail:flex-wrap rail:items-center rail:gap-x-3 rail:gap-y-1 rail:px-5 rail:py-1.5"
       data-testid="file-toolbar"
     >
-      <div class="h-5 w-1 shrink-0 bg-[var(--ring)]" aria-hidden="true" />
-      <div class="min-w-0">
-        <p class="font-heading text-sm font-semibold">文件操作</p>
-        <p class="tabular-nums text-xs text-muted-foreground">
-          已选择 {{ selection.length }} 项
-          <template v-if="modifyDisabled"> · {{ modifyDisabledReason }}</template>
-        </p>
-      </div>
-      <div class="ml-auto flex shrink-0 flex-wrap items-center gap-1.5">
+      <div class="flex items-center gap-2.5 rail:contents">
+        <div class="h-5 w-1 shrink-0 bg-[var(--ring)]" aria-hidden="true" />
+        <div class="min-w-0 flex-1 rail:flex-none">
+          <p class="font-heading text-sm font-semibold">文件操作</p>
+          <p class="tabular-nums text-xs text-muted-foreground">
+            已选择 {{ selection.length }} 项
+            <template v-if="modifyDisabled"> · {{ modifyDisabledReason }}</template>
+          </p>
+        </div>
         <Button
-          class="h-11 rail:h-7"
+          class="h-9 shrink-0 rail:order-1 rail:ml-auto rail:h-7"
           variant="ghost"
           size="sm"
           :disabled="busyApplying"
@@ -543,9 +543,11 @@ function submitDelete() {
           <X class="size-3.5" />
           清除
         </Button>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5 rail:order-2 rail:shrink-0">
         <Button
           v-if="single"
-          class="h-11 rail:h-7"
+          class="h-9 flex-1 rail:h-7 rail:flex-none"
           size="sm"
           variant="outline"
           :disabled="modifyDisabled"
@@ -557,7 +559,7 @@ function submitDelete() {
         </Button>
         <Button
           v-if="single"
-          class="h-11 rail:h-7"
+          class="h-9 flex-1 rail:h-7 rail:flex-none"
           size="sm"
           variant="outline"
           :disabled="modifyDisabled"
@@ -568,7 +570,7 @@ function submitDelete() {
           移动
         </Button>
         <Button
-          class="h-11 rail:h-7 border-[var(--danger-border)] text-[var(--danger-ink)] hover:bg-[var(--danger-weak)] hover:text-[var(--danger-ink)]"
+          class="h-9 flex-1 border-[var(--danger-border)] text-[var(--danger-ink)] hover:bg-[var(--danger-weak)] hover:text-[var(--danger-ink)] rail:h-7 rail:flex-none"
           size="sm"
           variant="outline"
           :disabled="modifyDisabled"

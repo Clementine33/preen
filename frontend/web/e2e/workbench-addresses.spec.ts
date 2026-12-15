@@ -66,10 +66,8 @@ test.describe('workbench addresses', () => {
     await expect(page.getByTestId('dir-list')).toContainText('共 120 个文件夹')
 
     // The list is the page: it takes the height the workbench leaves instead of
-    // a fixed box, and it uses the width the shell has — the overview reserves
-    // no detail column it has nothing to put in. A fixed h-80 was 0.48 of the
-    // shell's height, and the empty column plus max-w-3xl left it at 0.52 of
-    // the viewport.
+    // a fixed box, and it shares the width the shell has with the control cabin
+    // alone.
     const share = async (testid: string) => {
       const target = (await page.getByTestId(testid).boundingBox())!
       const area = (await page.getByTestId('workbench-main').boundingBox())!
@@ -77,8 +75,9 @@ test.describe('workbench addresses', () => {
     }
     const list = await share('dir-list')
     expect(list.height).toBeGreaterThan(0.6)
-    expect(list.width).toBeGreaterThan(0.7)
-    expect(await page.getByTestId('workbench-detail-inline').count()).toBe(0)
+    const cabin = await share('library-control-cabin')
+    expect(list.width).toBeGreaterThan(cabin.width)
+    expect(list.width + cabin.width).toBeGreaterThan(0.7)
 
     // A return restores selection and scroll, using a row already at that
     // offset so clicking it cannot move the list before the trip.
@@ -105,7 +104,7 @@ test.describe('workbench addresses', () => {
     // The file module, toolbar included, takes the page the list had.
     const files = await share('member-files')
     expect(files.height).toBeGreaterThan(0.9)
-    expect(files.width).toBeGreaterThan(0.7)
+    expect(files.width).toBeCloseTo(list.width, 1)
     const address = new URL(page.url())
     expect(address.pathname).toMatch(/\/f\/[0-9a-f]{32}$/)
     expect(address.search).toBe('')

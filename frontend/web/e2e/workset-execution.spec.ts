@@ -134,7 +134,7 @@ async function createWorksetForAllFolders(page: Page): Promise<void> {
   await page.getByTestId('enter-conversion').click()
   await expect(page).toHaveURL(/\/conversion$/)
   // Common settings are deployment-wide; each case starts from the defaults.
-  await page.getByTestId('nav-conversion-settings').click()
+  await page.getByTestId('open-conversion-settings').click()
   await expect(page.getByTestId('common-settings-form')).toBeVisible()
   const restore = page.getByTestId('settings-restore-defaults')
   if (await restore.isEnabled())

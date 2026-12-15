@@ -111,32 +111,16 @@ test.describe('workset operation smoke', () => {
     await expect(page.getByTestId('member-toolbar')).toBeVisible()
     await expect(page.getByTestId('operation-state')).toHaveText('待规划')
 
-    // 转换 is a group whose label navigates and whose arrow only folds — two
-    // adjacent controls; the settings child is reachable while unfolded.
-    const group = page.getByTestId('nav-group-conversion')
-    await expect(group).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByTestId('nav-conversion-settings')).toBeVisible()
-    await group.click()
-    await expect(group).toHaveAttribute('aria-expanded', 'false')
-    await expect(page).toHaveURL(/\/conversion$/)
-    await expect(page.getByTestId('nav-conversion-settings')).toBeHidden()
-
-    // 4. Common settings, selected from the group's child — the only entry
-    //    (the operation header carries no duplicate action).
-    await group.click()
-    await expect(page.getByTestId('nav-conversion-settings')).toBeVisible()
-    await page.getByTestId('nav-conversion-settings').click()
+    // 4. Common settings, opened from the operation header — the only entry.
+    await page.getByTestId('open-conversion-settings').click()
     await expect(page.getByTestId('conversion-settings')).toBeVisible()
     // The settings are an edit carrier of this operation, not a page of their
     // own: the list and the shell stay put.
     await expect(page).toHaveURL(/\/conversion\/settings$/)
     await expect(page.getByTestId('workbench-header')).toBeVisible()
     await expect(page.getByTestId('member-toolbar')).toBeVisible()
-    // Entering the settings page unfolds the group and marks the child as the
-    // current page; the parent only shows its owning state.
-    await expect(group).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByTestId('nav-conversion-settings')).toHaveAttribute('aria-current', 'page')
-    await expect(page.getByTestId('nav-conversion')).not.toHaveAttribute('aria-current', 'page')
+    // The navigation has no settings entry of its own: 转换 stays current.
+    await expect(page.getByTestId('nav-conversion')).toHaveAttribute('aria-current', 'page')
     // The seeded tag and MP3 320 preset are already defaults. Choose a
     // different preset so applying the draft is a real edit.
     await page.getByTestId('field-common-group-matched').getByRole('button', { name: 'Opus 160' }).click()
@@ -175,14 +159,11 @@ test.describe('workset operation smoke', () => {
     // lines instead of the full path.
     await expect(page.getByTestId('workspace-breadcrumb')).toBeHidden()
     await expect(page.getByTestId('workbench-context')).toContainText('文件夹详情')
-    // The drawer holds the same levels as the sidebar: folding a group leaves it
-    // open, and only a successful page selection closes it.
+    // The drawer holds the same entries as the sidebar, and selecting a page
+    // closes it.
     await page.getByTestId('workbench-nav-toggle').click()
     const drawer = page.getByTestId('workbench-nav-drawer')
     await expect(drawer).toBeVisible()
-    await page.getByTestId('nav-group-conversion').click()
-    await expect(drawer).toBeVisible()
-    await expect(page).toHaveURL(/\/conversion\/[^/]+$/)
     await page.getByTestId('nav-overview').click()
     await expect(page).toHaveURL(/\/worksets\/[^/]+$/)
     await expect(drawer).toBeHidden()
@@ -229,7 +210,9 @@ test.describe('workset operation smoke', () => {
     await page.keyboard.press('Escape')
 
     // 6. Regenerate on the changed draft: the new revision is a different
-    //    version and its review reports the member's own setting.
+    //    version and its review reports the member's own setting. The detail
+    //    column shows the plan's state once no member is open in it.
+    await page.getByTestId('nav-conversion').click()
     await regenerate(page)
     await page.getByTestId('member-open').first().click()
     await expect(page.getByTestId('member-review')).toContainText('独立设置', { timeout: 15_000 })
@@ -239,10 +222,7 @@ test.describe('workset operation smoke', () => {
     // A planned revision is directly executable — no confirmation step.
     await expect(page.getByTestId('start-execution')).toBeEnabled()
 
-    // The settings entry lives in the workbench navigation, so its group is
-    // unfolded first (it was folded back in the drawer above).
-    await page.getByTestId('nav-group-conversion').click()
-    await page.getByTestId('nav-conversion-settings').click()
+    await page.getByTestId('open-conversion-settings').click()
     await pickUnitOption(page, 'common-mode', '严格')
     await applySettings(page)
     await page.getByTestId('nav-conversion').click()

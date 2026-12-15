@@ -37,6 +37,7 @@ jobs:
       go: ${{ steps.paths.outcome != 'success' || steps.paths.outputs.go == 'true' }}
       web: ${{ steps.paths.outcome != 'success' || steps.paths.outputs.web == 'true' }}
       desktop: ${{ steps.paths.outcome != 'success' || steps.paths.outputs.desktop == 'true' }}
+      windows: ${{ steps.paths.outcome != 'success' || steps.paths.outputs.windows == 'true' }}
     steps:
       - id: duplicate
         if: github.event_name == 'push' && github.ref_type == 'branch'
@@ -65,6 +66,13 @@ jobs:
               - 'pnpm-workspace.yaml'
               - 'mise.toml'
               - 'Taskfile.yml'
+              - '.github/workflows/ci.yml'
+            windows:
+              - 'backend/go/**/*_windows*.go'
+              - 'backend/go/internal/adapters/filesystem/**'
+              - 'backend/go/internal/adapters/settings/**'
+              - 'backend/go/internal/adapters/sqlite/**'
+              - 'backend/go/internal/adapters/toolprocess/**'
               - '.github/workflows/ci.yml'
             desktop:
               - 'desktop/**'
@@ -275,7 +283,7 @@ jobs:
 
   windows-smoke:
     needs: [prepare, go-test]
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.prepare.outputs.duplicate != 'true' && needs.go-test.result == 'success' }}
+    if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.prepare.outputs.windows == 'true') && needs.prepare.outputs.duplicate != 'true' && needs.go-test.result == 'success' }}
     runs-on: windows-latest
     env:
       MISE_DISABLE_TOOLS: go:golang.org/x/tools/gopls
@@ -406,6 +414,7 @@ jobs:
           GO_CHANGED: ${{ needs.prepare.outputs.go }}
           WEB_CHANGED: ${{ needs.prepare.outputs.web }}
           DESKTOP_CHANGED: ${{ needs.prepare.outputs.desktop }}
+          WINDOWS_CHANGED: ${{ needs.prepare.outputs.windows }}
           GO: ${{ needs.go-test.result }}
           WEB: ${{ needs.web-quality.result }}
           DESKTOP: ${{ needs.desktop.result }}
@@ -419,7 +428,8 @@ jobs:
             if [ "$GO_CHANGED" = true ]; then test "$GO" = success; else test "$GO" = skipped; fi
             if [ "$WEB_CHANGED" = true ]; then test "$WEB" = success; else test "$WEB" = skipped; fi
             if [ "$DESKTOP_CHANGED" = true ]; then test "$DESKTOP" = success; else test "$DESKTOP" = skipped; fi
-            for check in "$RACE" "$WINDOWS" "$E2E" "$VULN"; do test "$check" = skipped; done
+            if [ "$WINDOWS_CHANGED" = true ]; then test "$WINDOWS" = success; else test "$WINDOWS" = skipped; fi
+            for check in "$RACE" "$E2E" "$VULN"; do test "$check" = skipped; done
           elif [ "$DUPLICATE" = true ]; then
             for check in "$GO" "$WEB" "$DESKTOP" "$RACE" "$WINDOWS" "$E2E"; do test "$check" = skipped; done
             test "$VULN" = success

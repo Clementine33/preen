@@ -1,0 +1,4 @@
+#!/bin/sh
+# git exports its own GIT_DIR and friends to hooks; the checks must not inherit them.
+unset $(git rev-parse --local-env-vars)
+exec task check </dev/null

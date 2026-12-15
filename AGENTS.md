@@ -17,8 +17,8 @@
 - Keep `backend/go/go.mod`'s `go` directive aligned with the mise pin. After editing `mise.toml` run `mise install`; a fresh checkout needs `mise trust` once.
 
 ## Integration checks
-- `task ci:quality` runs the combined quality gate; focused checks and test conventions live in the scoped AGENTS.md files.
-- `.github/workflows/ci.yml` also gates the Windows backend path with a Windows build and platform-dependent adapter tests (the sqlite step filters by test name); validate that path when changing platform-dependent behavior.
+- `task check` is the combined gate; `.githooks/pre-push` runs it (enable once per clone: `git config core.hooksPath .githooks`). `task ci:quality` adds the vulnerability scan. Focused checks and test conventions live in the scoped AGENTS.md files.
+- CI runs only for pushes and PRs to `main`; the Windows backend job joins a PR when it touches the adapters that job tests, and its steps select tests by name. For any other branch, push it and run `gh workflow run ci.yml --ref <branch>`, which runs the full suite.
 - PRs are reviewed by CodeRabbit (`.github/coderabbit.yaml`).
 
 ## Issues

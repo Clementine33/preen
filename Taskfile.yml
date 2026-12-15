@@ -152,17 +152,23 @@ tasks:
     cmds:
       - node scripts/check-contracts.mjs
 
-  ci:quality:
-    desc: Run quality checks (Go + Web)
+  check:
+    desc: Run every source-dependent quality check (Go + Web + Windows build); the pre-push hook runs this
     cmds:
       - task contract:check
       - task test:go
       - task lint:go
-      - task vuln:go
+      - task build:go:windows-x64
       - task lint:web
       - task typecheck:web
       - task test:web
       - task build:web
+
+  ci:quality:
+    desc: Run check plus the vulnerability scan, whose result changes without source changes
+    cmds:
+      - task check
+      - task vuln:go
 
   build:go:windows-x64:
     desc: Build Windows backend binary (x64)

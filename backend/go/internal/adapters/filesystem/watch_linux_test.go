@@ -270,3 +270,34 @@ func TestWatchSyncLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestWatchWithdrawScope(t *testing.T) {
+	for _, mask := range []uint32{unix.IN_DELETE_SELF, unix.IN_MOVE_SELF} {
+		// A matching prefix alone must not retire another descriptor on deletion.
+		w := linuxWatch{
+			fd:     -1,
+			dirs:   map[uint32]string{1: "a", 2: "a/b"},
+			active: map[string]bool{"a": true, "a/b": true},
+		}
+		record := make([]byte, unix.SizeofInotifyEvent)
+		binary.NativeEndian.PutUint32(record, 1)
+		binary.NativeEndian.PutUint32(record[4:], mask)
+		if err := w.dispatch(record); err != nil {
+			t.Fatal(err)
+		}
+		if w.active["a"] || w.dirs[1] != withdrawn {
+			t.Fatal("descriptor still active")
+		}
+		moved := mask == unix.IN_MOVE_SELF
+		if w.active["a/b"] == moved || (w.dirs[2] == withdrawn) != moved {
+			t.Errorf("mask %x: %v %v", mask, w.active, w.dirs)
+		}
+		binary.NativeEndian.PutUint32(record[4:], unix.IN_IGNORED)
+		if err := w.dispatch(record); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := w.dirs[1]; ok {
+			t.Fatal("ignored descriptor retained")
+		}
+	}
+}

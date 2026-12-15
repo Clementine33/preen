@@ -249,6 +249,12 @@ func (w *linuxWatch) dispatch(buf []byte) error {
 			if mask&unix.IN_IGNORED != 0 {
 				return fmt.Errorf("%w: unexpected watch removal", autoscan.ErrOverflow)
 			}
+			if mask&unix.IN_DELETE_SELF != 0 {
+				// A deleted directory was empty. The kernel queues IN_IGNORED next.
+				dirs[wd] = withdrawn
+				delete(w.active, rel)
+				continue
+			}
 			w.withdraw(rel)
 			continue
 		}

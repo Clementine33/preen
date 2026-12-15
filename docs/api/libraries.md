@@ -130,8 +130,8 @@ at admission or session creation skip the opportunity without queuing work,
 changing `last_scan_*` or clearing the flag.
 
 A successful Library Scan, including a manual Full Rescan, clears the flag.
-Failure and cancellation leave it pending. For a Remote Library of either
-storage class, the flag becomes true again one hour after the most recent
+Failure and cancellation leave it pending. For a Remote Library or a local library with a watch error,
+regardless of storage class, the flag becomes true again one hour after the most recent
 success in this process. Reads and Wake Opportunities compute it on demand,
 with no timer, disk access or notification at expiry. Automatic scans record
 their terminal status and then signal [works_changed](works.md), including
@@ -164,7 +164,8 @@ Windows with one recursive `ReadDirectoryChangesW` on the library root, which
 covers new and moved-in directories without separate registration. Other
 platforms report `watch_unavailable`. The Linux registration rules follow. Local
 SSDs register at startup or enablement. HDDs register only after successful
-catch-up or manual library scans. Registration covers the root and directories
+catch-up or manual library scans. Linux follows a symbolic link at the configured root only.
+Registration covers the root and directories
 already in the inventory, without another tree walk. Creating or moving a
 directory into the tree signals its parent. After a successful scan covering
 that change, Preen registers newly inventoried directories, including existing
@@ -196,7 +197,9 @@ can retry on an idle signal within the original ten minutes. After expiry the
 library stays pending until another opportunity. Changes during a scan belong
 to a new batch.
 
-The optional `watch_error` is independent of scan results. Losing coverage
+The optional `watch_error` is independent of scan results. Failure before the listener
+first becomes ready preserves the last success and its one-hour deadline.
+Losing coverage after readiness
 sets `catch_up_pending` and retains known changed directories without starting
 a scan. Remote and disabled libraries omit the reason.
 

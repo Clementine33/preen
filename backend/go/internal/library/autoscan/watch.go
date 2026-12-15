@@ -33,9 +33,6 @@ func (s *Scheduler) Status(id string) (pending bool, reason string) {
 	if st == nil {
 		return false, ""
 	}
-	if !st.remote && s.limited[id] {
-		return st.pending(), "watch_limit"
-	}
 	return st.pending(), st.reason
 }
 
@@ -65,17 +62,6 @@ func (s *Scheduler) listen(id string, st *state, since time.Time) {
 	st.syncDirs = syncDirs
 	st.needsSync = false
 	st.initialSync = since.IsZero() // Startup inventory can predate an SSD's first scan.
-	ready := func() {
-		s.mu.Lock()
-		changed := st.watchCtx == ctx && st.reason != ""
-		if changed {
-			st.reason = ""
-		}
-		s.mu.Unlock()
-		if changed {
-			s.notify()
-		}
-	}
 	emit := func(dir string, added bool) {
 		s.mu.Lock()
 		if st.watchCtx == ctx && ctx.Err() == nil {
@@ -97,7 +83,7 @@ func (s *Scheduler) listen(id string, st *state, since time.Time) {
 			s.notify()
 		}
 	}
-	events := WatchEvents{Since: since, SyncDirs: syncDirs, Ready: ready, Emit: emit, Gap: gap}
+	events := WatchEvents{Since: since, SyncDirs: syncDirs, Emit: emit, Gap: gap}
 	s.workers.Go(func() {
 		defer cancel()
 		s.runWatch(ctx, id, st, events)
@@ -108,6 +94,19 @@ func (s *Scheduler) runWatch(ctx context.Context, id string, st *state, events W
 	if ctx.Err() != nil {
 		return
 	}
+	ready := false
+	events.Ready = func() {
+		s.mu.Lock()
+		ready = true
+		changed := st.watchCtx == ctx && st.reason != ""
+		if changed {
+			st.reason = ""
+		}
+		s.mu.Unlock()
+		if changed {
+			s.notify()
+		}
+	}
 	err := s.watch(ctx, st.root, events)
 	s.mu.Lock()
 	if ctx.Err() != nil || st.watchCtx != ctx {
@@ -115,7 +114,9 @@ func (s *Scheduler) runWatch(ctx context.Context, id string, st *state, events W
 		return
 	}
 	st.stopWatch()
-	st.lost()
+	if ready {
+		st.lost()
+	}
 	reason := "watch_unavailable"
 	switch {
 	case errors.Is(err, ErrOverflow):

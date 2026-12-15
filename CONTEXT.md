@@ -242,7 +242,7 @@ A Library Scan, or a scan of selected Work Roots, that Preen starts on its own r
 _Avoid_: "Watch scan", "monitoring" — the change signal only marks what to look at, it observes nothing itself.
 
 **Catch-up Pending**:
-The state of a Library whose inventory may lag what is on disk and that needs an Automatic Scan at its next Wake Opportunity (for a local ssd Library, at its next hourly scan instead): after a restart, after a lost change signal, and again an hour after each scan of a Remote Library.
+The state of a Library whose inventory may lag what is on disk and that needs an Automatic Scan at its next Wake Opportunity (for a local ssd Library, at its next hourly scan instead): after a restart, after a lost change signal, and again an hour after each successful scan of a Remote Library or a Library with a watch error.
 _Avoid_: Treating it as a failed scan.
 
 **Wake Opportunity**:

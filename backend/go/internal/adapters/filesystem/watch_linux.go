@@ -41,7 +41,7 @@ func Watch(list func(context.Context, string) ([]string, error)) autoscan.Watch 
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		base, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		base, err := unix.Open(root, unix.O_PATH|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 		if err != nil {
 			return err
 		}

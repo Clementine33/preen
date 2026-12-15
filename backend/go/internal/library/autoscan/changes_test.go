@@ -168,6 +168,46 @@ func TestBusyBatchPreservesNewWindow(t *testing.T) {
 	})
 }
 
+func TestWatchStartupFailure(t *testing.T) {
+	for reason, failure := range map[string]error{
+		"watch_unavailable": errors.New("unsupported"),
+		"watch_limit":       autoscan.ErrLimit,
+	} {
+		t.Run(reason, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				p := &ports{
+					lib: &library.Library{
+						ID: "a", RootPath: "/music", StorageClass: library.StorageHDD, AutoScan: true,
+					},
+					watch: func(context.Context, string, autoscan.WatchEvents) error { return failure },
+				}
+				s, cancel := start(t, p)
+				defer cancel()
+				s.Wake("a")
+				synctest.Wait()
+				if pending, got := s.Status("a"); pending || got != reason {
+					t.Errorf("after registration: %v %q", pending, got)
+				}
+				advance(s, time.Hour-time.Second)
+				s.Wake("a")
+				synctest.Wait()
+				if p.scans != 1 {
+					t.Errorf("early scans: %d", p.scans)
+				}
+				advance(s, time.Second)
+				if !s.Pending("a") {
+					t.Fatal("missing hourly catch-up")
+				}
+				s.Wake("a")
+				synctest.Wait()
+				if p.scans != 2 || s.Pending("a") {
+					t.Fatal("failed to catch up")
+				}
+			})
+		})
+	}
+}
+
 func TestWatchLossAndShutdown(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		p, l, s, cancel := watching(t, library.StorageHDD)
@@ -204,6 +244,9 @@ func TestWatchLossAndShutdown(t *testing.T) {
 		}
 		l.fail <- autoscan.ErrLimit
 		synctest.Wait()
+		if !s.Pending("a") {
+			t.Fatal("lost live listener")
+		}
 		p.lib.AutoScan = false
 		s.Reload("a", p.lib)
 		p.lib.AutoScan = true
@@ -212,6 +255,20 @@ func TestWatchLossAndShutdown(t *testing.T) {
 		synctest.Wait()
 		if pending, reason := s.Status("a"); pending || reason != "watch_limit" || l.starts != 2 {
 			t.Fatal(pending, reason)
+		}
+		advance(s, time.Hour)
+		if !s.Pending("a") {
+			t.Fatal("re-enabled limited library never became pending")
+		}
+		p.lib.Remote = true
+		s.Reload("a", p.lib)
+		if _, reason := s.Status("a"); reason != "" {
+			t.Fatal(reason)
+		}
+		p.lib.Remote = false
+		s.Reload("a", p.lib)
+		if _, reason := s.Status("a"); reason != "watch_limit" {
+			t.Fatal(reason)
 		}
 		cancel()
 		<-s.Done()

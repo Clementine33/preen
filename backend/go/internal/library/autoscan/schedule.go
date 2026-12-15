@@ -63,7 +63,7 @@ func hourly(lib *library.Library) bool {
 var wallNow = func() time.Time { return time.Now().Round(0) }
 
 func (s *state) pending() bool {
-	return s != nil && (s.success.IsZero() || s.remote && time.Since(s.success) >= time.Hour)
+	return s != nil && (s.success.IsZero() || (s.remote || s.reason != "") && time.Since(s.success) >= time.Hour)
 }
 
 type Scheduler struct {
@@ -153,9 +153,8 @@ func (s *Scheduler) Reload(id string, lib *library.Library) {
 				old.cancel()
 			}
 			old.stopWatch()
-			old.remote = lib.Remote
 			old.lost()
-			old.reason = ""
+			s.resetWatchReason(lib, old)
 		}
 		// Only a switch into or out of local SSD restarts or cancels the hour.
 		if h := hourly(lib); h && old.timer == nil {
@@ -169,8 +168,17 @@ func (s *Scheduler) Reload(id string, lib *library.Library) {
 	}
 }
 
+func (s *Scheduler) resetWatchReason(lib *library.Library, st *state) {
+	st.remote = lib.Remote
+	st.reason = ""
+	if !st.remote && s.limited[lib.ID] {
+		st.reason = "watch_limit"
+	}
+}
+
 func (s *Scheduler) enable(lib *library.Library) {
-	st := &state{root: lib.RootPath, remote: lib.Remote}
+	st := &state{root: lib.RootPath}
+	s.resetWatchReason(lib, st)
 	s.enabled[lib.ID] = st
 	if hourly(lib) {
 		s.arm(lib.ID, st)

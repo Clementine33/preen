@@ -16,19 +16,23 @@ import (
 )
 
 func TestWatchLinux(t *testing.T) {
-	root, other := t.TempDir(), t.TempDir()
+	root, other := t.TempDir()+"/linked", t.TempDir()
 	check := func(err error) {
 		t.Helper()
 		if err != nil {
 			t.Fatal(err)
 		}
 	}
+	check(os.Symlink(t.TempDir(), root))
+	check(os.Symlink(other+"/outside", root+"/direct"))
 	for _, dir := range []string{root + "/a/b", root + "/Delete", other + "/outside"} {
 		check(os.MkdirAll(dir, 0o700))
 	}
 	check(os.Symlink(other, root+"/link"))
 	watch := Watch(func(context.Context, string) ([]string, error) {
-		return []string{root + "/a", root + "/a/b", root + "/link/outside", root + "/Delete", root + "/gone"}, nil
+		return []string{
+			root + "/a", root + "/a/b", root + "/direct", root + "/link/outside", root + "/Delete", root + "/gone",
+		}, nil
 	})
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

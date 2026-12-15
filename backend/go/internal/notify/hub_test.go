@@ -28,3 +28,24 @@ func TestBurstCoalescesToOnePendingSignal(t *testing.T) {
 	defer release2()
 	<-primed
 }
+
+func TestLibraryHubCoalescesPerSubscriber(t *testing.T) {
+	var h notify.LibraryHub
+	slow, release := h.Subscribe()
+	defer release()
+	fast, stop := h.Subscribe()
+	defer stop()
+	for _, id := range []string{"a", "b", "a"} {
+		h.Notify(id)
+		batch := <-fast
+		if _, ok := batch[id]; !ok || len(batch) != 1 {
+			t.Fatalf("fast batch = %v, want only %s", batch, id)
+		}
+	}
+	batch := <-slow
+	_, a := batch["a"]
+	_, b := batch["b"]
+	if !a || !b || len(batch) != 2 || len(slow) != 0 {
+		t.Fatalf("slow batch = %v, want a and b together", batch)
+	}
+}

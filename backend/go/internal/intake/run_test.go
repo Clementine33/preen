@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -269,8 +270,19 @@ func (s *fakeStore) SaveIntakeRun(run intake.Run) error { s.saved = &run; return
 func TestRunRefusesMoreCandidatesThanWorksetMembers(t *testing.T) {
 	store := &fakeStore{candidates: workset.MaxMembers + 1}
 	svc := intake.NewService(t.Context(), store, nil)
+	var events []intake.Result
+	svc.OnRunChanged = func(id string) {
+		if id != "lib" || store.saved == nil {
+			t.Errorf("notification for %q before save or wrong library", id)
+			return
+		}
+		events = append(events, store.saved.Result)
+	}
 	svc.Dispatch("lib")
 	svc.Wait()
+	if !slices.Equal(events, []intake.Result{intake.ResultRunning, intake.ResultRefused}) {
+		t.Errorf("saved refusal notifications = %v", events)
+	}
 	wantRun(t, store.saved, intake.ResultRefused, intake.ReasonTooManyCandidates)
 }
 
@@ -328,6 +340,15 @@ func TestDispatchReadsCandidatesUnderTheLibraryClaim(t *testing.T) {
 	f := newFixture(t, []string{passDir}, nil, nil)
 	gate := &claimGate{Store: f.repo, entered: make(chan struct{}), release: make(chan struct{})}
 	svc := intake.NewService(t.Context(), gate, f.worksets)
+	var events []intake.Result
+	svc.OnRunChanged = func(id string) {
+		run, err := svc.LastRun(id)
+		if err != nil || run == nil || id != f.libID {
+			t.Errorf("notification for %q: run = %+v, err = %v", id, run, err)
+			return
+		}
+		events = append(events, run.Result)
+	}
 	svc.SetPoll(5 * time.Millisecond)
 	done := make(chan struct{})
 	go func() { svc.Dispatch(f.libID); close(done) }()
@@ -339,6 +360,9 @@ func TestDispatchReadsCandidatesUnderTheLibraryClaim(t *testing.T) {
 	close(gate.release)
 	<-done
 	svc.Wait()
+	if !slices.Equal(events, []intake.Result{intake.ResultRunning, intake.ResultSucceeded}) {
+		t.Errorf("notifications including concurrent dispatch = %v", events)
+	}
 	if reads != 1 {
 		t.Fatalf("a second dispatch read its own snapshot while the first held the claim: %d reads", reads)
 	}

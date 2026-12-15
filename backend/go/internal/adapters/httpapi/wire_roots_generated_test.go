@@ -80,6 +80,7 @@ func wireRoots() []any {
 		intakeIgnoreResponse{},
 		intakeLedgerItemResponse{},
 		intakeLedgerResponse{},
+		intakeRunEvent{},
 		intakeRunResponse{},
 		intakeWorksetRequest{},
 		libraryCreateRequest{},

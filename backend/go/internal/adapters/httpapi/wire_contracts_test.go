@@ -515,6 +515,7 @@ const wireContracts = `{
     },
     "media": {
       "changed": "emptyEvent",
+      "intake_run": "intakeRunEvent",
       "status": "mediaFactsStatus",
       "works_changed": "emptyEvent"
     },

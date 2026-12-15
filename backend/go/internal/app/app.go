@@ -448,6 +448,8 @@ func runServer(
 	interruptStaleSessions(repo)
 	var intakeDone <-chan struct{}
 	services.intake, intakeDone = startIntake(ctx, repo, services.workset)
+	intakeRuns := &notify.LibraryHub{}
+	services.intake.OnRunChanged = intakeRuns.Notify
 	retired, retiredDone := startRetiredPlans(ctx, repo)
 	for _, err := range services.rename.RecoverInterrupted(ctx, repo) {
 		slog.Error("rename startup repair failed", "err", err)
@@ -489,6 +491,7 @@ func runServer(
 		Inventory:      services.scan,
 		MediaFacts:     services.mediaFacts,
 		WorksChanged:   services.worksChanged,
+		IntakeChanged:  intakeRuns,
 		LocalCovers:    repo,
 		WorksetService: services.workset,
 		FileOps:        services.fileOps,

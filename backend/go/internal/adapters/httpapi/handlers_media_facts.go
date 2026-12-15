@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Clementine33/preen/backend/internal/inventory"
+	"github.com/Clementine33/preen/backend/internal/notify"
 )
 
 // mediaFactsStatus is the wire form of the `status` event.
@@ -31,7 +32,11 @@ func newMediaFactsStatus(st inventory.MediaFactsStatus) mediaFactsStatus {
 	return out
 }
 
-// mediaFactsEvents tells readers to reload committed inventory facts and what
+type intakeRunEvent struct {
+	LibraryID string `json:"library_id"`
+}
+
+// mediaFactsEvents signals inventory and intake changes and reports what
 // the Media Facts Pass is doing (ADR 0013). It carries no file paths, history,
 // or admission slot.
 func (s *Server) mediaFactsEvents(w http.ResponseWriter, r *http.Request) {
@@ -58,6 +63,12 @@ func (s *Server) mediaFactsEvents(w http.ResponseWriter, r *http.Request) {
 		worksChanged, release = s.deps.WorksChanged.Subscribe(true)
 		defer release()
 	}
+	var intakeRuns <-chan notify.LibraryIDs
+	if s.deps.IntakeChanged != nil {
+		var release func()
+		intakeRuns, release = s.deps.IntakeChanged.Subscribe()
+		defer release()
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("X-Accel-Buffering", "no")
@@ -79,6 +90,12 @@ func (s *Server) mediaFactsEvents(w http.ResponseWriter, r *http.Request) {
 		case <-worksChanged:
 			if err := sw.Send("works_changed", emptyEvent{}); err != nil {
 				return
+			}
+		case libraries := <-intakeRuns:
+			for id := range libraries {
+				if err := sw.Send("intake_run", intakeRunEvent{LibraryID: id}); err != nil {
+					return
+				}
 			}
 		case <-heartbeat.C:
 			if _, err := io.WriteString(w, ": keep-alive\n\n"); err != nil {

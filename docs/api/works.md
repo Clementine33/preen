@@ -16,7 +16,7 @@ work, while `RJ1657200` (7 digits) is refused.
 | GET | `/api/v1/works` | [workListResponse](schema/workListResponse.json) | 200; one numbered page and `total` matching works. Filters and paging below. |
 | GET | `/api/v1/works/random` | [randomWorkResponse](schema/randomWorkResponse.json) | 200; one random work of the current listing and its position (below). `WORK_NOT_FOUND` (404) when the filter lists nothing. |
 | GET | `/api/v1/works/{rj}` | [workDetailResponse](schema/workDetailResponse.json) | 200; the work in full. Only scanning creates a Work; an external relation number without a Work returns `WORK_NOT_FOUND` (404). `collection_ids` names the user collections holding the work (below). |
-| GET | `/api/v1/inventory/media-facts/events` | `sse.media` in [contracts.json](schema/contracts.json) | Bearer-authenticated SSE (`changed`, `status`, `works_changed`). See below. |
+| GET | `/api/v1/inventory/media-facts/events` | `sse.media` in [contracts.json](schema/contracts.json) | Bearer-authenticated SSE (`changed`, `status`, `works_changed`, `intake_run`). See below. |
 | GET | `/api/v1/works/{rj}/content` | [workContentResponse](schema/workContentResponse.json) | 200; the work's file manifest (ADR 0013): every bound copy's tree, below. |
 | GET | `/api/v1/works/{rj}/content/{copyId}/{path...}` | — | 200; one manifest file's bytes (ADR 0013): `path` is the copy-root-relative manifest path. See below. |
 | GET | `/api/v1/works/{rj}/thumbs/{copyId}/{path...}?h=240&v=…` | — | 200; one manifest image's thumbnail (ADR 0013). See below. |
@@ -279,7 +279,7 @@ connection (`sse.media` in [contracts.json](schema/contracts.json)); query-token
 authentication is not accepted. It responds with `Content-Type: text/event-stream`
 and `Cache-Control: no-cache`, emitting `event: changed` with `{}` after a
 committed measurement batch (and once on connection); failed writes send none.
-Each subscriber has only one pending notification, so slow clients coalesce
+Each subscriber has only one pending `changed` notification, so slow clients coalesce
 changes without blocking measurement. Every connection receives an initial
 notification to cover changes while disconnected. A `: keep-alive` comment
 is sent every 15 seconds; disconnection unregisters the subscriber. There are
@@ -317,6 +317,16 @@ A merge can signal earlier. Signals may coalesce or repeat, so clients cannot
 count scans from them. The root application refreshes the library list (which
 also supplies library detail), work lists, details, facets and manifests on
 this signal, debounced by 1 second with a 5 second ceiling.
+
+The stream emits `event: intake_run` with only `{"library_id":"..."}`
+([intakeRunEvent](schema/intakeRunEvent.json)) after saving the initial
+`running` summary of an [Automation Run](intake.md#automation-run) and again
+after saving its terminal summary, including `refused`. Progress updates and
+unstored refusals emit nothing. Each subscriber coalesces pending signals per
+library, so a fast run can produce one delivery. A slow reader never blocks
+Intake or drops another library's signal. There is no initial `intake_run`
+or replay. Clients read the latest run and current Workset on connection
+and reconnection, then refresh the indicated library on each signal.
 
 The root application maintains one connection, reconnecting after 1, 2, 4
 seconds up to 30 seconds; 401 stops retries, and unmount cancels both the stream

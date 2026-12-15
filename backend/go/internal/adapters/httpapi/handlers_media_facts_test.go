@@ -80,8 +80,11 @@ func TestMediaFactsStreamRequiresHeaderAuthentication(t *testing.T) {
 func TestMediaFactsStreamSendsWorksChangedOnConnectAndAfterACommit(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		hub := &notify.Hub{}
+		runs := &notify.LibraryHub{}
+		runs.Notify("before-connect")
 		h := wirecheck.Handler(t, httpapi.NewServer(httpapi.Dependencies{
 			Token: "test", MediaFacts: inventory.NewMediaEnricher(nil, nil, nil), WorksChanged: hub,
+			IntakeChanged: runs,
 		}))
 		ctx, cancel := context.WithCancel(context.Background())
 		r := httptest.NewRequest(http.MethodGet, "/api/v1/inventory/media-facts/events", nil).WithContext(ctx)
@@ -96,6 +99,14 @@ func TestMediaFactsStreamSendsWorksChangedOnConnectAndAfterACommit(t *testing.T)
 		var got string
 		for !strings.Contains(got, "event: changed\n") || !strings.Contains(got, "event: works_changed\n") || !strings.Contains(got, "event: status\n") {
 			got = <-w.flushes
+		}
+		synctest.Wait()
+		if strings.Contains(got, "intake_run") || len(w.flushes) != 0 {
+			t.Fatal("unexpected event on connect")
+		}
+		runs.Notify("lib")
+		if got := <-w.flushes; !strings.HasSuffix(got, "event: intake_run\ndata: {\"library_id\":\"lib\"}\n\n") {
+			t.Errorf("intake notification = %q", got)
 		}
 		hub.Notify()
 		if got := <-w.flushes; strings.Count(got, "event: works_changed") != 2 {

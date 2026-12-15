@@ -95,7 +95,7 @@ func (s *Service) start(libraryID string) (*activeRun, *Run) {
 		return nil, nil
 	}
 	r := &activeRun{steps: steps, cands: cands, sum: Run{LibraryID: libraryID, Result: ResultRunning, StartedAt: now}}
-	s.save(r.sum)
+	s.saveAndNotify(r.sum)
 	return r, nil
 }
 
@@ -110,7 +110,7 @@ func (s *Service) finish(r *activeRun, o outcome) Run {
 	now := time.Now()
 	r.sum.Result, r.sum.ReasonCode, r.sum.FinishedAt = o.result, o.code, &now
 	r.sum.Phase = ""
-	s.save(r.sum)
+	s.saveAndNotify(r.sum)
 	s.release(r.sum.LibraryID)
 	return r.sum
 }

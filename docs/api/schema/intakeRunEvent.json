@@ -1,0 +1,20 @@
+{
+  "$defs": {
+    "intakeRunEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "library_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "library_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "intakeRunEvent.json",
+  "$ref": "#/$defs/intakeRunEvent",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "intakeRunEvent"
+}

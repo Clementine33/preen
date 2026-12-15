@@ -170,3 +170,8 @@ cover deliveries ended and queued while waiting) show the progress; once it ende
 `passed`, `attention` and `deferred` count how its copies were settled and
 `finished_at` is set. `workset_id` is the Workset the run built.
 Only the latest run per library is kept.
+
+The [media facts stream](works.md#background-media-facts-notifications)
+signals saved starts and terminal summaries with `intake_run`, including saved
+refusals. A refusal while another run is in flight sends no signal. Use the
+library ID to reread this ledger's `run` and the library's current Workset.

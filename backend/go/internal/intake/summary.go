@@ -70,8 +70,16 @@ func (s *Service) Recover() error {
 	return err
 }
 
-func (s *Service) save(run Run) {
+func (s *Service) saveAndNotify(run Run) {
+	if s.save(run) && s.OnRunChanged != nil {
+		s.OnRunChanged(run.LibraryID)
+	}
+}
+
+func (s *Service) save(run Run) bool {
 	if err := s.store.SaveIntakeRun(run); err != nil {
 		slog.Warn("intake run summary not saved", "library_id", run.LibraryID, "err", err)
+		return false
 	}
+	return true
 }

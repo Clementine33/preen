@@ -1,4 +1,4 @@
-// Package notify holds the coalescing change signal shared by the root
+// Package notify holds the coalescing change signals shared by the root
 // notification stream's sources: a subscriber keeps one pending signal, so a
 // burst of changes costs one reload and a slow reader never holds up a writer.
 package notify

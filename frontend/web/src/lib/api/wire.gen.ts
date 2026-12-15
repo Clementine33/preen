@@ -906,6 +906,7 @@ export interface WireSchemas {
   intakeIgnoreResponse: IntakeIgnoreResponse
   intakeLedgerItemResponse: IntakeLedgerItemResponse
   intakeLedgerResponse: IntakeLedgerResponse
+  intakeRunEvent: IntakeRunEvent
   intakeRunResponse: IntakeRunResponse
   intakeWorksetRequest: IntakeWorksetRequest
   libraryCreateRequest: LibraryCreateRequest
@@ -3141,6 +3142,9 @@ export interface IntakeLedgerResponse_IntakeRunResponse {
   total: number
   workset_id: string | null
 }
+export interface IntakeRunEvent {
+  library_id: string
+}
 export interface IntakeRunResponse {
   attention: number
   deferred: number
@@ -4438,6 +4442,6 @@ export type WireExecutionEvent = { type: 'canceled'; data: WireSchemas['executio
 
 export type WireGenerationEvent = { type: 'canceled'; data: WireSchemas['generationStoppedEvent'] } | { type: 'completed'; data: WireSchemas['generationCompletedEvent'] } | { type: 'error'; data: WireSchemas['sseError'] } | { type: 'failed'; data: WireSchemas['generationFailedEvent'] } | { type: 'interrupted'; data: WireSchemas['generationStoppedEvent'] } | { type: 'message'; data: WireSchemas['sessionStatusEvent'] } | { type: 'progress'; data: WireSchemas['generationProgressEvent'] } | { type: 'session_snapshot'; data: WireSchemas['generationViewResponse'] }
 
-export type WireMediaEvent = { type: 'changed'; data: WireSchemas['emptyEvent'] } | { type: 'status'; data: WireSchemas['mediaFactsStatus'] } | { type: 'works_changed'; data: WireSchemas['emptyEvent'] }
+export type WireMediaEvent = { type: 'changed'; data: WireSchemas['emptyEvent'] } | { type: 'intake_run'; data: WireSchemas['intakeRunEvent'] } | { type: 'status'; data: WireSchemas['mediaFactsStatus'] } | { type: 'works_changed'; data: WireSchemas['emptyEvent'] }
 
 export type WireScanEvent = { type: 'cancelled'; data: WireSchemas['scanEventData'] } | { type: 'completed'; data: WireSchemas['scanEventData'] } | { type: 'error'; data: WireSchemas['scanEventData'] } | { type: 'progress'; data: WireSchemas['scanEventData'] } | { type: 'started'; data: WireSchemas['scanEventData'] }

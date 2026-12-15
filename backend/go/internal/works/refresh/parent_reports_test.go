@@ -3,6 +3,7 @@ package refresh_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -19,6 +20,7 @@ type reportSource struct {
 	reports  map[works.WorkCode]*works.ImportRelations
 	failures map[works.WorkCode]bool
 	calls    []works.WorkCode
+	requests int
 }
 
 func (s *reportSource) FetchDynamic(
@@ -28,6 +30,7 @@ func (s *reportSource) FetchDynamic(
 ) (map[works.WorkCode]works.ImportRequest, error) {
 	s.mu.Lock()
 	s.calls = append(s.calls, ids...)
+	s.requests++
 	s.mu.Unlock()
 	out := map[works.WorkCode]works.ImportRequest{}
 	for _, id := range ids {
@@ -245,5 +248,55 @@ func TestAncestorOriginalReportKeepsDeclaredChildrenWithoutFetchingEditions(t *t
 	}
 	if !slices.Equal(source.calls, []works.WorkCode{target, original}) {
 		t.Fatalf("expanded sibling: %v", source.calls)
+	}
+}
+
+// The number of requests is the contract here: parents share batches.
+func TestParentsOfSelectedWorksAreRequestedInBatches(t *testing.T) {
+	const count = 201
+	codes := make([]string, count)
+	reports := map[works.WorkCode]*works.ImportRelations{}
+	for i := range codes {
+		codes[i] = fmt.Sprintf("RJ%08d", i+1)
+		page := fmt.Sprintf("RJ%08d", 1000+i)
+		reports[works.WorkCode(codes[i])] = parentReport("child", &page)
+		reports[works.WorkCode(page)] = parentReport("parent", nil)
+	}
+	repo, cat := catalog(t, codes...)
+	source := &reportSource{reports: reports}
+	result, err := refresh.NewService(cat, repo, source, source).
+		Refresh(t.Context(), refresh.Request{WorkCodes: codes, Mode: refresh.RefreshDynamic})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, item := range result.Works {
+		if len(item.Issues) != 0 {
+			t.Fatalf("issues: %+v", item)
+		}
+	}
+	if source.requests != 4 || len(source.calls) != 2*count {
+		t.Fatalf("%d requests for %d numbers", source.requests, len(source.calls))
+	}
+	states, err := repo.MetadataStates(t.Context(), []works.WorkCode{"RJ00001000", "RJ00001200"})
+	if err != nil || len(states["RJ00001000"]) != 1 || len(states["RJ00001200"]) != 1 {
+		t.Fatalf("parent reports not stored: %+v, %v", states, err)
+	}
+}
+
+func TestFillMissingDoesNotRequestStoredParents(t *testing.T) {
+	repo, cat := catalog(t, "RJ00000001")
+	target, page := works.WorkCode("RJ00000001"), works.WorkCode("RJ00000002")
+	if _, err := cat.ImportRelationReport(page, *parentReport("parent", nil)); err != nil {
+		t.Fatal(err)
+	}
+	source := &reportSource{
+		reports: map[works.WorkCode]*works.ImportRelations{target: parentReport("child", new(string(page)))},
+	}
+	if _, err := refresh.NewService(cat, repo, source, source).
+		Refresh(t.Context(), refresh.Request{WorkCodes: []string{string(target)}, Mode: refresh.FillMissing}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(source.calls, []works.WorkCode{target}) {
+		t.Fatalf("requested a stored parent: %v", source.calls)
 	}
 }

@@ -13,6 +13,7 @@ type refreshRun struct {
 	service   *Service
 	snapshots sync.Map
 	dynamic   map[works.WorkCode]works.ImportRequest
+	parents   map[works.WorkCode]parentReport
 	upstream  sync.Mutex
 	finished  map[works.WorkCode][]Issue
 }

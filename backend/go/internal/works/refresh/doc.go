@@ -1,5 +1,7 @@
 // Package refresh owns source metadata refresh: group selection, source fallback,
 // ancestor retrieval and imports through the work catalog's validation boundary.
+// Parents named by the selected works' reports are fetched in batches up front;
+// any other ancestor is fetched alone when its chain reaches it.
 // After the works finish it checks in batches which of their Chinese edition
 // pages DLsite has, without fetching those pages' data.
 // It depends on works; the base catalog does not depend on this workflow.

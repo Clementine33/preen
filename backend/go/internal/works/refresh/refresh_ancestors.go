@@ -3,9 +3,72 @@ package refresh
 import (
 	"context"
 	"fmt"
+	"slices"
+	"time"
 
 	"github.com/Clementine33/preen/backend/internal/works"
 )
+
+// parentReport is one parent's share of a batched dynamic answer. Without data
+// or err, DLsite has no page for the number.
+type parentReport struct {
+	data works.ImportRequest
+	err  error
+}
+
+// parentReports fetches in batches the parents that the selected works' dynamic
+// reports name, so that following the chains need not ask for them one by one.
+// Reports the import will not apply are skipped: their parent is not followed.
+func (s *Service) parentReports(
+	ctx context.Context,
+	req Request,
+	dynamic map[works.WorkCode]works.ImportRequest,
+	states map[works.WorkCode]map[works.DataGroup]works.SourceState,
+) (map[works.WorkCode]parentReport, error) {
+	ids := []works.WorkCode{}
+	for child, data := range dynamic {
+		report := chineseSnapshot(data).Relations
+		if report == nil || report.ParentRJ == nil {
+			continue
+		}
+		id, ok := works.ParseWorkCode(*report.ParentRJ)
+		if !ok || dynamic[id].Relations != nil {
+			continue
+		}
+		at, err := time.Parse(works.TimestampFormat, report.FetchedAt)
+		if err != nil {
+			continue
+		}
+		stored, present := states[child][works.GroupRelations]
+		source := works.Source(report.Source)
+		if works.DecideGroup(works.GroupRelations, source, at.UnixNano(), stored, present).Apply {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 || ctx.Err() != nil {
+		return nil, nil
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	parentStates, err := s.states.MetadataStates(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	ids = slices.DeleteFunc(ids, func(id works.WorkCode) bool {
+		return !wanted(req.Mode, parentStates[id])[works.GroupRelations]
+	})
+	out := make(map[works.WorkCode]parentReport, len(ids))
+	for batch := range slices.Chunk(ids, dynamicBatch) {
+		if ctx.Err() != nil {
+			break
+		}
+		found, err := s.dlsite.FetchDynamic(ctx, batch, req.Locale)
+		for _, id := range batch {
+			out[id] = parentReport{data: found[id], err: err}
+		}
+	}
+	return out, nil
+}
 
 func (r *refreshRun) completeAncestors(ctx context.Context, req Request, item *WorkResult) error {
 	// shortcut: serialize ancestor imports within one refresh, parallelize if parent chains become slow.
@@ -64,14 +127,18 @@ func (r *refreshRun) refreshAncestor(ctx context.Context, req Request, id works.
 	rejected := make(rejections)
 	data := r.dynamic[id]
 	if data.Relations == nil {
-		fetched, fetchErr := r.service.dlsite.FetchDynamic(ctx, []works.WorkCode{id}, req.Locale)
-		if fetchErr != nil {
+		parent, fetched := r.parents[id]
+		if !fetched {
+			found, fetchErr := r.service.dlsite.FetchDynamic(ctx, []works.WorkCode{id}, req.Locale)
+			parent = parentReport{data: found[id], err: fetchErr}
+		}
+		if parent.err != nil {
 			issues = append(
 				issues,
-				Issue{Source: works.SourceDLsite, Code: "DYNAMIC_FAILED", Message: fetchErr.Error()},
+				Issue{Source: works.SourceDLsite, Code: "DYNAMIC_FAILED", Message: parent.err.Error()},
 			)
 		} else {
-			data = fetched[id]
+			data = parent.data
 		}
 	}
 	if data.Relations == nil {

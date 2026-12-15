@@ -61,7 +61,11 @@ func (s *Service) RefreshWithProgress(
 		}
 	}
 	dynamic, failures := s.dynamic(ctx, dynamicIDs, req.Locale)
-	run := &refreshRun{service: s, dynamic: dynamic, finished: map[works.WorkCode][]Issue{}}
+	parents, parentErr := s.parentReports(ctx, req, dynamic, states)
+	if parentErr != nil {
+		return result, parentErr
+	}
+	run := &refreshRun{service: s, dynamic: dynamic, parents: parents, finished: map[works.WorkCode][]Issue{}}
 	jobs := make(chan int)
 	var workers sync.WaitGroup
 	for range min(8, len(result.Works)) {

@@ -318,6 +318,11 @@ evidence, leaves missing evidence unknown and reports issues. Responses are
 shared by Work/source/locale within one refresh; ancestor reports are deduplicated
 and cycles terminate. Upstream failures are attached to the selected Work's
 issues with the upstream ID; progress/results still describe only selected Works.
+The parents named by the selected Works' applicable dynamic reports are requested
+together, in the same batches as the Works, before any Work is imported; any
+other ancestor is requested alone when traversal reaches it. Batching changes no
+traversal rule. A failed batch is reported for each parent in it and those
+parents are not requested from DLsite again in that refresh.
 
 After all selected Works finish, every mode checks which of their stored
 `CHI_HANS`/`CHI_HANT` edition pages DLsite has. The distinct numbers go through

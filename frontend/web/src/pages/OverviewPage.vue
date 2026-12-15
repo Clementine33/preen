@@ -423,7 +423,6 @@ const cabinProps = computed(() => activeLibrary.value
       attention: intake.attention.value,
       lastRun: intake.lastRun.value,
       running: intake.running.value,
-      canOpen: intake.canOpen.value,
       canLoad: intake.canLoad.value,
       currentPending: intake.currentPending.value,
       ignorePending: intake.ignorePending.value,
@@ -780,9 +779,8 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
         v-bind="cabinProps"
         @scan="runScan"
         @cancel-scan="libraryScan.cancel"
-        @toggle-intake="intake.toggleIntakeStep"
+        @toggle-automation="intake.toggleAutomationStep"
         @select-attention-lens="lens = 'attention'"
-        @open-workset="intake.openWorkset()"
         @ask-load="intake.askLoad()"
         @ignore-pending="intake.askIgnoreState('pending')"
         @edit-library="openManager"
@@ -819,9 +817,8 @@ const pageTitle = computed(() => (filesOpen.value ? '文件' : '概览'))
       :in-drawer="true"
       @scan="runScan"
       @cancel-scan="libraryScan.cancel"
-      @toggle-intake="intake.toggleIntakeStep"
+      @toggle-automation="intake.toggleAutomationStep"
       @select-attention-lens="lens = 'attention'; cabinOpen = false"
-      @open-workset="intake.openWorkset()"
       @ask-load="intake.askLoad()"
       @ignore-pending="intake.askIgnoreState('pending')"
       @edit-library="openManager"

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { AutomationStep } from '@/composables/use-intake-toggle'
 import type { IntakeRun, Library, ScanMode } from '@/lib/api/types'
 import type { ScanStatus, ScanTerminal } from '@/stores/scan'
 import { ChevronRight, Square } from '@lucide/vue'
@@ -26,7 +27,6 @@ const props = defineProps<{
   attention: number
   lastRun: IntakeRun | null
   running: boolean
-  canOpen: boolean
   canLoad: boolean
   currentPending: boolean
   ignorePending: boolean
@@ -40,9 +40,8 @@ const props = defineProps<{
 const emit = defineEmits<{
   scan: [mode?: ScanMode]
   cancelScan: []
-  toggleIntake: [step: 'metadata' | 'rename']
+  toggleAutomation: [step: AutomationStep]
   selectAttentionLens: []
-  openWorkset: []
   askLoad: []
   ignorePending: []
   editLibrary: []
@@ -74,9 +73,11 @@ const pipelineStatus = computed(() => {
     return '运行中'
   if (props.library.intake_metadata_refresh || props.library.intake_rename)
     return '已开启'
-  return canEnableIntake(props.library)
-    ? '未开启'
-    : '需先扫描'
+  if (!canEnableIntake(props.library))
+    return '需先扫描'
+  return props.library.auto_scan
+    ? '已开启'
+    : '未开启'
 })
 
 function switchTitle(on: boolean, label: string): string | undefined {
@@ -193,10 +194,21 @@ function switchTitle(on: boolean, label: string): string | undefined {
           class="plate-note"
           data-testid="intake-locked-note"
         >
-          最近一次扫描未成功（或从未扫描），暂不能开启自动化；请先成功扫描一次。
+          最近一次扫描未成功（或从未扫描），暂不能开启识别和重命名；请先成功扫描一次。
         </div>
 
         <div class="grid grid-cols-[36px_minmax(0,1fr)] gap-px bg-[var(--wire-fine)]">
+          <span class="flex items-center justify-center bg-background font-mono text-xs text-[var(--text-muted)]">00</span>
+          <div class="bg-background px-3">
+            <SwitchRow
+              label="扫描"
+              testid="cabin-auto-scan"
+              :checked="library.auto_scan"
+              :disabled="switchUpdating"
+              @change="emit('toggleAutomation', 'scan')"
+            />
+          </div>
+
           <span class="flex items-center justify-center bg-background font-mono text-xs text-[var(--text-muted)]">01</span>
           <div class="bg-background px-3">
             <SwitchRow
@@ -205,7 +217,7 @@ function switchTitle(on: boolean, label: string): string | undefined {
               :checked="library.intake_metadata_refresh"
               :disabled="switchUpdating || (!library.intake_metadata_refresh && !canEnableIntake(library))"
               :title="switchTitle(library.intake_metadata_refresh, '识别')"
-              @change="emit('toggleIntake', 'metadata')"
+              @change="emit('toggleAutomation', 'metadata')"
             />
           </div>
 
@@ -217,7 +229,7 @@ function switchTitle(on: boolean, label: string): string | undefined {
               :checked="library.intake_rename"
               :disabled="switchUpdating || (!library.intake_rename && !canEnableIntake(library))"
               :title="switchTitle(library.intake_rename, '重命名')"
-              @change="emit('toggleIntake', 'rename')"
+              @change="emit('toggleAutomation', 'rename')"
             />
           </div>
 
@@ -271,18 +283,9 @@ function switchTitle(on: boolean, label: string): string | undefined {
           </p>
         </div>
 
-        <div v-if="canOpen || canLoad || pending > 0" class="flex gap-px bg-[var(--wire-fine)]">
+        <div v-if="canLoad || pending > 0" class="flex gap-px bg-[var(--wire-fine)]">
           <button
-            v-if="canOpen"
-            type="button"
-            class="flex h-9 flex-1 items-center justify-center plate-btn-primary"
-            data-testid="cabin-open-workset"
-            @click="emit('openWorkset')"
-          >
-            打开工作集
-          </button>
-          <button
-            v-else-if="canLoad"
+            v-if="canLoad"
             type="button"
             class="flex h-9 flex-1 items-center justify-center plate-btn-primary"
             data-testid="cabin-load-workset"

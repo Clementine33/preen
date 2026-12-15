@@ -96,7 +96,7 @@ describe('worksets page: Default Library and entry cards', () => {
     const wrapper = await mountPage(apiStub({
       listLibraries: vi.fn().mockResolvedValue([
         { ...libraries[0], catch_up_pending: true, watch_error: 'watch_overflow' },
-        { ...libraries[1], watch_error: 'watch_limit' },
+        { ...libraries[1], remote: true, watch_error: 'watch_limit' },
       ]),
       getPreferences: vi.fn().mockResolvedValue({ track_formats: [], default_library_id: 'lib-a' }),
       getIntakeLedger: vi.fn().mockImplementation(async (id: string) => ({
@@ -113,6 +113,8 @@ describe('worksets page: Default Library and entry cards', () => {
 
     expect(wrapper.find('[data-testid="default-lib-a"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="default-lib-b"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="remote-lib-a"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="remote-lib-b"]').text()).toBe('远程盘')
     expect(wrapper.find('[data-testid="scan-status-lib-a"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="scan-status-lib-b"]').text()).toBe('未扫描')
     expect(wrapper.get('[data-testid="card-intake-counts-lib-a"]').text()).toContain('需注意 3')
@@ -181,12 +183,27 @@ describe('worksets page: card intake switches and scan', () => {
       updateLibrary,
     }))
 
-    expect(wrapper.get('[data-testid="card-intake-metadata-lib-b"]').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('[data-testid="card-intake-rename-lib-b"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="card-auto-metadata-lib-b"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="card-auto-rename-lib-b"]').attributes('disabled')).toBeDefined()
 
-    await wrapper.get('[data-testid="card-intake-metadata-lib-a"]').trigger('click')
+    await wrapper.get('[data-testid="card-auto-metadata-lib-a"]').trigger('click')
     await flushPromises()
     expect(updateLibrary).toHaveBeenCalledWith('lib-a', { intake_metadata_refresh: true })
+  })
+
+  it('toggles automatic scans inline, also before the first scan', async () => {
+    const unscanned = library('lib-a', 'Archive', { last_scan_status: '' })
+    const updateLibrary = vi.fn().mockResolvedValue({ ...unscanned, auto_scan: false })
+    const wrapper = await mountPage(apiStub({
+      listLibraries: vi.fn().mockResolvedValue([unscanned]),
+      updateLibrary,
+    }))
+
+    const button = wrapper.get('[data-testid="card-auto-scan-lib-a"]')
+    expect(button.attributes('aria-pressed')).toBe('true')
+    await button.trigger('click')
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-a', { auto_scan: false })
   })
 
   it('surfaces INTAKE_REQUIRES_SUCCESSFUL_SCAN via toast when a card toggle is refused', async () => {
@@ -200,7 +217,7 @@ describe('worksets page: card intake switches and scan', () => {
       updateLibrary,
     }))
 
-    await wrapper.get('[data-testid="card-intake-rename-lib-a"]').trigger('click')
+    await wrapper.get('[data-testid="card-auto-rename-lib-a"]').trigger('click')
     await flushPromises()
 
     expect(updateLibrary).toHaveBeenCalledWith('lib-a', { intake_rename: true })
@@ -289,27 +306,27 @@ describe('worksets page: library settings save', () => {
 
   it('after a committed PATCH and a failed default write, a retry sends only the flipped-back setting', async () => {
     const listLibraries = vi.fn(async () => [
-      library('lib-a', 'Archive', { auto_scan: false }),
+      library('lib-a', 'Archive', { remote: false }),
     ])
-    const updateLibrary = vi.fn(async (id: string, input: UpdateLibraryInput) => library(id, 'Archive', { auto_scan: input.auto_scan ?? false }))
+    const updateLibrary = vi.fn(async (id: string, input: UpdateLibraryInput) => library(id, 'Archive', { remote: input.remote ?? false }))
     const putPreferences = vi.fn()
       .mockRejectedValueOnce(new Error('preferences write failed'))
       .mockImplementation(async input => input)
     await mountPage(apiStub({ listLibraries, updateLibrary, putPreferences }))
     document.querySelector<HTMLButtonElement>('[data-testid="edit-lib-a"]')!.click()
     await flushPromises()
-    const autoScan = () => document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!
+    const remote = () => document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!
 
-    autoScan().click()
+    remote().click()
     document.querySelector<HTMLInputElement>('[data-testid="library-default"]')!.click()
     await submit()
-    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-a', { auto_scan: true })
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-a', { remote: true })
     expect(document.querySelector('form')).not.toBeNull()
 
-    autoScan().click()
+    remote().click()
     await submit()
     expect(updateLibrary).toHaveBeenCalledTimes(2)
-    expect(updateLibrary).toHaveBeenLastCalledWith('lib-a', { auto_scan: false })
+    expect(updateLibrary).toHaveBeenLastCalledWith('lib-a', { remote: false })
     expect(putPreferences).toHaveBeenLastCalledWith({ default_library_id: 'lib-a' })
     expect(document.querySelector('form')).toBeNull()
   })
@@ -332,15 +349,13 @@ describe('worksets page: library settings save', () => {
     root.value = '/lib-new'
     root.dispatchEvent(new Event('input'))
     document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.click()
-    document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!.click()
     await submit()
-    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-new', { remote: true, auto_scan: false })
+    expect(updateLibrary).toHaveBeenCalledExactlyOnceWith('lib-new', { remote: true })
     expect(document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!.checked).toBe(true)
-    expect(document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!.checked).toBe(false)
 
     await submit()
     expect(createLibrary).toHaveBeenCalledOnce()
-    expect(updateLibrary).toHaveBeenLastCalledWith('lib-new', { remote: true, auto_scan: false })
+    expect(updateLibrary).toHaveBeenLastCalledWith('lib-new', { remote: true })
     expect(document.querySelector('form')).toBeNull()
   })
 
@@ -361,7 +376,7 @@ describe('worksets page: library settings save', () => {
   const root = () => document.querySelector<HTMLInputElement>('[data-testid="library-root"]')!
 
   it('sends a new library only the settings that differ from what the server created', async () => {
-    // Untouched automatic scans stay out, so a change another client makes after the POST survives.
+    // Untouched settings stay out, so a change another client makes after the POST survives.
     const updateLibrary = vi.fn(async (id: string) => library(id, 'New', { remote: true }))
     await createWith(async () => library('lib-new', 'New'), updateLibrary)
     await submit()

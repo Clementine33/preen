@@ -1,5 +1,5 @@
 import type { ComputedRef } from 'vue'
-import type { IntakeStep } from '@/composables/use-intake-toggle'
+import type { AutomationStep } from '@/composables/use-intake-toggle'
 import type { IntakeState, Library } from '@/lib/api/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
 import { computed, ref, watch } from 'vue'
@@ -172,7 +172,7 @@ export function useLibraryIntake(
 
   const intakeToggle = useIntakeToggle()
 
-  async function toggleIntakeStep(step: IntakeStep) {
+  async function toggleAutomationStep(step: AutomationStep) {
     if (library.value)
       await intakeToggle.toggle(library.value, step)
   }
@@ -203,6 +203,6 @@ export function useLibraryIntake(
     askIgnoreState,
     confirmIgnore,
     switchUpdating: computed(() => intakeToggle.updatingId.value !== null),
-    toggleIntakeStep,
+    toggleAutomationStep,
   }
 }

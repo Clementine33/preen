@@ -24,7 +24,7 @@ import { useLibraryUiStore } from '@/stores/library-ui'
  * The product entry keeps the name 工作集, and what it selects is a media
  * library: choosing one enters its workbench, where browsing, conversion and
  * file management all happen. Each entry card exposes scan status, inline
- * intake automation switches and live ledger counts directly.
+ * automation switches and live ledger counts directly.
  */
 const api = useApiClient()
 const queryClient = useQueryClient()
@@ -70,10 +70,9 @@ function openEdit(libraryId: string) {
 }
 
 async function saveLibrary(
-  { storage_class, remote, auto_scan, is_default, changes, committed, ...input }: CreateLibraryInput & {
+  { storage_class, remote, is_default, changes, committed, ...input }: CreateLibraryInput & {
     storage_class: StorageClass
     remote: boolean
-    auto_scan: boolean
     is_default?: boolean
     changes?: UpdateLibraryInput
     committed?: (fields: UpdateLibraryInput) => void
@@ -94,7 +93,7 @@ async function saveLibrary(
       // it as an edit rather than a re-create.
       editing.value = true
       const changes = Object.fromEntries(
-        Object.entries({ storage_class, remote, auto_scan })
+        Object.entries({ storage_class, remote })
           .filter(([key, value]) => value !== created[key as keyof Library]),
       ) as UpdateLibraryInput
       if (Object.keys(changes).length > 0)
@@ -192,7 +191,7 @@ async function retryPage() {
             :is-default="library.id === defaultLibraryId"
             :updating="intakeToggle.updatingId.value === library.id"
             @edit="openEdit"
-            @toggle-intake="intakeToggle.toggle"
+            @toggle-automation="intakeToggle.toggle"
             @scan="scanLibrary"
           />
         </div>

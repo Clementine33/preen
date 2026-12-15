@@ -26,7 +26,6 @@ const emit = defineEmits<{
   save: [value: CreateLibraryInput & {
     storage_class: StorageClass
     remote: boolean
-    auto_scan: boolean
     is_default?: boolean
     changes?: UpdateLibraryInput
     committed?: (fields: UpdateLibraryInput) => void
@@ -39,7 +38,6 @@ const name = ref('')
 const rootPath = ref('')
 const ssd = ref(false)
 const remote = ref(false)
-const autoScan = ref(true)
 const makeDefault = ref(false)
 
 function settings() {
@@ -47,7 +45,6 @@ function settings() {
     name: name.value,
     storage_class: (ssd.value ? 'ssd' : 'hdd') as StorageClass,
     remote: remote.value,
-    auto_scan: autoScan.value,
   }
 }
 let initial = settings()
@@ -74,7 +71,6 @@ watch(
         name: created.name,
         storage_class: created.storage_class,
         remote: created.remote,
-        auto_scan: created.auto_scan,
       }
       return
     }
@@ -82,7 +78,6 @@ watch(
     rootPath.value = props.library?.root_path ?? ''
     ssd.value = props.library?.storage_class === 'ssd'
     remote.value = props.library?.remote ?? false
-    autoScan.value = props.library?.auto_scan ?? true
     makeDefault.value = props.isDefault ?? false
     initial = settings()
   },
@@ -181,13 +176,6 @@ function submit() {
           <span class="mt-0.5 block text-xs text-muted-foreground">
             媒体经网络挂载时勾选；漏标会让库存静默落后于磁盘。
           </span>
-        </span>
-      </label>
-
-      <label class="mt-4 flex min-h-11 cursor-pointer items-start gap-3 rail:min-h-0">
-        <input v-model="autoScan" type="checkbox" class="mt-0.5 size-4 shrink-0" data-testid="library-auto-scan">
-        <span>
-          <span class="block text-sm font-medium">自动扫描</span>
         </span>
       </label>
 

@@ -805,6 +805,9 @@ describe('intake lenses, attention table and control cabin', () => {
     ;(document.body.querySelector('[data-testid="cabin-intake-metadata"]') as HTMLInputElement).click()
     await flushPromises()
     expect(updateLibrary).toHaveBeenCalledWith('lib-1', { intake_metadata_refresh: true })
+    ;(document.body.querySelector('[data-testid="cabin-auto-scan"]') as HTMLInputElement).click()
+    await flushPromises()
+    expect(updateLibrary).toHaveBeenLastCalledWith('lib-1', { auto_scan: false })
 
     expect(document.body.querySelector('[data-testid="cabin-library-ssd"]')).toBeNull()
     ;(document.body.querySelector('[data-testid="cabin-edit-library"]') as HTMLButtonElement).click()
@@ -825,6 +828,7 @@ describe('intake lenses, attention table and control cabin', () => {
     expect(document.body.querySelector('[data-testid="intake-locked-note"]')?.textContent).toContain('从未扫描')
     expect((document.body.querySelector('[data-testid="cabin-intake-metadata"]') as HTMLInputElement).disabled).toBe(true)
     expect((document.body.querySelector('[data-testid="cabin-intake-rename"]') as HTMLInputElement).disabled).toBe(true)
+    expect((document.body.querySelector('[data-testid="cabin-auto-scan"]') as HTMLInputElement).disabled).toBe(false)
   })
   it.each([
     [
@@ -833,7 +837,18 @@ describe('intake lenses, attention table and control cabin', () => {
       null,
       '需先扫描',
     ],
-    ['both switches off', {}, null, '未开启'],
+    [
+      'every switch off',
+      { auto_scan: false },
+      null,
+      '未开启',
+    ],
+    [
+      'only automatic scans on',
+      {},
+      null,
+      '已开启',
+    ],
     [
       'a switch on',
       { intake_rename: true },
@@ -918,7 +933,7 @@ describe('intake lenses, attention table and control cabin', () => {
     const labels = [
       ...cabin.querySelectorAll('label.switch'),
     ].map(row => row.textContent?.replace(/\s+/g, ''))
-    expect(labels.slice(0, 2)).toEqual(['识别关', '重命名开'])
+    expect(labels.slice(0, 3)).toEqual(['扫描开', '识别关', '重命名开'])
     expect(cabin.textContent).toMatch(/识别[\s\S]*重命名[\s\S]*转换\s*后续/)
     for (const old of [
       'ON SCAN',

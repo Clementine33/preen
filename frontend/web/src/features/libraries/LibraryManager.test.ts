@@ -68,7 +68,6 @@ describe('libraryManager storage class', () => {
           root_path: '/m/a',
           storage_class: 'hdd',
           remote: false,
-          auto_scan: true,
           is_default: false,
           changes: { storage_class: 'hdd' },
           committed: expect.any(Function),
@@ -127,34 +126,30 @@ describe('libraryManager storage class', () => {
   })
 })
 
-describe('libraryManager remote and automatic scan', () => {
+describe('libraryManager remote', () => {
   const remoteInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-remote"]')!
-  const autoScanInput = () => document.querySelector<HTMLInputElement>('[data-testid="library-auto-scan"]')!
 
-  it('starts from the library and saves both toggled settings with the rest', async () => {
+  it('starts from the library and saves the toggled flag with the rest, offering no automatic-scan setting', async () => {
     const wrapper = await attach({
       open: true,
-      library: { ...library, remote: true, auto_scan: false },
+      library: { ...library, remote: true },
     })
     expect(remoteInput().checked).toBe(true)
-    expect(autoScanInput().checked).toBe(false)
+    expect(document.querySelector('[data-testid="library-auto-scan"]')).toBeNull()
     expect(document.body.textContent).toContain('漏标会让库存静默落后')
 
     remoteInput().click()
-    autoScanInput().click()
     document.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
     await flushPromises()
     expect(wrapper.emitted('save')![0]![0]).toMatchObject({
       remote: false,
-      auto_scan: true,
-      changes: { remote: false, auto_scan: true },
+      changes: { remote: false },
     })
   })
 
-  it('defaults a new library to local with automatic scans', async () => {
+  it('defaults a new library to local', async () => {
     await attach({ open: true })
     expect(remoteInput().checked).toBe(false)
-    expect(autoScanInput().checked).toBe(true)
   })
 })
 
@@ -175,7 +170,6 @@ describe('libraryManager default library', () => {
           root_path: '/m/a',
           storage_class: 'ssd',
           remote: false,
-          auto_scan: true,
           is_default: false,
           changes: {},
           committed: expect.any(Function),

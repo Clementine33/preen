@@ -29,7 +29,7 @@ func TestBatchProgressKeepsCommittedResultsAndSettlesUnrunUnits(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			f.expectExecutionWakes(1)
+			f.expectExecutionWakes(0)
 			f.runDispatcher()
 			started := f.mustStart("plan-batch", "k-batch")
 			view := f.waitTerminal(started.ExecutionID)

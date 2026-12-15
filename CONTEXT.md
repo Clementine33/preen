@@ -246,7 +246,7 @@ The state of a Library whose inventory may lag what is on disk and that needs an
 _Avoid_: Treating it as a failed scan.
 
 **Wake Opportunity**:
-A moment Preen knows a Library's storage is already awake: its Member Files were just opened or refreshed, an execution, rename or file management on it just ended, or a change was signalled in it.
+A moment Preen knows a Library's storage is already awake: its Member Files were just opened or refreshed, a non-batch execution, rename or file management on it just ended, or a change was signalled in it.
 _Avoid_: Probing the disk's power state.
 
 **Remote Library**:

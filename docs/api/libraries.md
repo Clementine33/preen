@@ -118,9 +118,9 @@ Disabling automatic scanning leaves manual scans alone.
 
 An explicit Member Files refresh (including opening that view), a file
 operation returning item results, a successful member folder rename, or the end
-of actual workset execution (including rename and batch execution) provides
-one Wake Opportunity for its library. A cached tree read, admission refusal or preparation failure provides
-none. For an HDD or Remote Library that is still pending, Preen attempts one
+of non-batch workset execution (including rename) provides one Wake
+Opportunity for its library. Batch metadata refresh, a cached tree read,
+admission refusal and preparation failure provide none. For an HDD or Remote Library that is still pending, Preen attempts one
 ordinary whole-library scan after the operation releases its resources.
 Local SSD libraries skip Wake Opportunities and use the hourly timer for
 catch-up unless a change batch or manual scan covers it first. Directory reuse

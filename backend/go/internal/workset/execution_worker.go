@@ -210,7 +210,7 @@ func (d *dispatcher) executeRun(ex *PlanExecution) string {
 
 	if execute := d.svc.batchExecutors[ex.OperationType]; execute != nil {
 		d.executeBatch(ctx, ex, run, execute)
-		return run.libraryID
+		return ""
 	}
 	session := &sessionRun{
 		d:      d,

@@ -162,6 +162,36 @@ func TestDatabaseModesStaySeparate(t *testing.T) {
 	}
 }
 
+func TestDevelopmentOpenRequiresCurrentColumns(t *testing.T) {
+	for change, stale := range map[string]bool{
+		"CREATE TABLE scratch (id TEXT)":                false,
+		"ALTER TABLE libraries ADD COLUMN scratch TEXT": false,
+		"ALTER TABLE libraries DROP COLUMN auto_scan":   true,
+		"DROP TABLE common_settings":                    true,
+	} {
+		t.Run(change, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "cache.db")
+			repo, err := sqlite.NewDevelopmentRepository(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = repo.DB().Exec(change); err != nil {
+				t.Fatal(err)
+			}
+			if err = repo.Close(); err != nil {
+				t.Fatal(err)
+			}
+			repo, err = sqlite.NewDevelopmentRepository(path)
+			if repo != nil {
+				defer repo.Close()
+			}
+			if stale != errors.Is(err, sqlite.ErrIncompatibleDatabase) || !stale && err != nil {
+				t.Fatalf("stale = %v, err = %v", stale, err)
+			}
+		})
+	}
+}
+
 func TestDevelopmentRebuildPreservesBackup(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "cache.db")
 	repo, err := sqlite.NewDevelopmentRepository(path)

@@ -28,7 +28,8 @@ func NewRepository(dbPath string) (*Repository, error) {
 }
 
 // NewDevelopmentRepository initializes empty development databases only.
-// Existing tables are left as edited; rebuild after changing schema.sql.
+// Existing tables are left as edited, but must cover schema.sql's columns;
+// rebuild after changing it.
 func NewDevelopmentRepository(dbPath string) (*Repository, error) {
 	return openRepository(dbPath, true, nil)
 }
@@ -80,7 +81,7 @@ func prepareSchema(db *sql.DB, dbPath string, development bool, migrations fs.FS
 		}
 	}
 	if development {
-		return nil
+		return checkDevelopmentColumns(db, dbPath)
 	}
 	return migrateRelease(db, dbPath, migrations)
 }
@@ -117,21 +118,60 @@ func checkDatabaseMode(db *sql.DB, dbPath, expected string) error {
 	return nil
 }
 
+// checkDevelopmentColumns refuses a development database older than schema.sql.
+// Local extras are fine; changed constraints and indexes go unnoticed.
+func checkDevelopmentColumns(db *sql.DB, dbPath string) error {
+	want, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		return err
+	}
+	defer want.Close()
+	want.SetMaxOpenConns(1) // Each :memory: connection is its own database.
+	if _, err = want.Exec(developmentSchema); err != nil {
+		return err
+	}
+	expected, err := userColumns(want)
+	if err != nil {
+		return err
+	}
+	actual, err := userColumns(db)
+	if err != nil {
+		return err
+	}
+	for column := range expected {
+		if _, ok := actual[column]; !ok {
+			return fmt.Errorf("%w: %s is older than schema.sql (no %s); run `task db:rebuild:dev`",
+				ErrIncompatibleDatabase, dbPath, column)
+		}
+	}
+	return nil
+}
+
+// userColumns returns every table column as "table.column".
+func userColumns(db *sql.DB) (map[string]struct{}, error) {
+	return stringSet(db, `SELECT m.name || '.' || c.name FROM sqlite_master m JOIN pragma_table_info(m.name) c
+		WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'`)
+}
+
 func userTables(db *sql.DB) (map[string]struct{}, error) {
-	rows, err := db.Query("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+	return stringSet(db, "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")
+}
+
+func stringSet(db *sql.DB, query string) (map[string]struct{}, error) {
+	rows, err := db.Query(query)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	tables := make(map[string]struct{})
+	set := make(map[string]struct{})
 	for rows.Next() {
 		var name string
 		if err := rows.Scan(&name); err != nil {
 			return nil, err
 		}
-		tables[name] = struct{}{}
+		set[name] = struct{}{}
 	}
-	return tables, rows.Err()
+	return set, rows.Err()
 }
 
 func initSchema(db *sql.DB) error {

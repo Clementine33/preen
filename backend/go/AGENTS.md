@@ -30,7 +30,7 @@
 
 ## Database changes
 - Development databases and release databases have separate lifecycles and are not converted into one another. `X.Y.Z-dev` builds use the development schema; release builds use goose. Build metadata does not select the mode, and program versions are not migration numbers.
-- During development, edit `internal/adapters/sqlite/schema.sql` or local tables freely and commit the final structure in `schema.sql`; existing development databases are not automatically repaired.
+- During development, edit `internal/adapters/sqlite/schema.sql` or local tables freely and commit the final structure in `schema.sql`; existing development databases are not automatically repaired, and startup refuses one that lacks a table or column of `schema.sql`.
 - `internal/adapters/sqlite/migrations/00008_initial.sql` is frozen; its filename, number and contents are immutable. Follow the goose migration workflow for all subsequent schema changes: append numbered migrations starting from `00009_*.sql`, and keep shipped migrations immutable.
 - Unreleased SQL migrations added after the last shipped release may be edited, merged, deleted or renumbered until they ship; retain only the final changes needed between releases. Release startup uses goose only, so schema repairs belong in migrations.
 - Before release, add SQL from the previous release to the final schema in `internal/adapters/sqlite/migrations/`, starting with `-- +goose Up`; add a migration only when the schema changes. Verify fresh initialization, successive and cross-version upgrades, data preservation, and matching structure and read/write behavior between development schema and release migrations; run backend tests and lint.

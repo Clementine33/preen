@@ -137,7 +137,8 @@ func TestOpenCreatesAndReportsTheSchemaMarker(t *testing.T) {
 	reopened.Close()
 }
 
-// Existing development tables are user-controlled, not repaired on startup.
+// Existing development tables are user-controlled: a missing one is refused, not
+// repaired on startup.
 func TestOpenDoesNotRepairAnExistingDevelopmentDatabase(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "existing.db")
 	repo, err := sqlite.NewDevelopmentRepository(dbPath)
@@ -151,19 +152,30 @@ func TestOpenDoesNotRepairAnExistingDevelopmentDatabase(t *testing.T) {
 	if closeErr := repo.Close(); closeErr != nil {
 		t.Fatal(closeErr)
 	}
-	reopened, err := sqlite.NewDevelopmentRepository(dbPath)
+	if reopened, openErr := sqlite.NewDevelopmentRepository(
+		dbPath,
+	); !errors.Is(
+		openErr,
+		sqlite.ErrIncompatibleDatabase,
+	) {
+		if reopened != nil {
+			reopened.Close()
+		}
+		t.Fatalf("a missing table must be refused: %v", openErr)
+	}
+	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
+	defer db.Close()
 	var name string
-	if queryErr := reopened.DB().
+	if queryErr := db.
 		QueryRow("SELECT name FROM libraries WHERE id = 'lib-1'").
 		Scan(&name); queryErr != nil ||
 		name != "Music" {
 		t.Fatalf("existing row = %q, queryErr = %v", name, queryErr)
 	}
-	if _, checkErr := reopened.GetCommonSettings("conversion"); checkErr == nil {
+	if _, checkErr := db.Exec("SELECT * FROM common_settings"); checkErr == nil {
 		t.Fatal("startup must not recreate a manually removed table")
 	}
 }

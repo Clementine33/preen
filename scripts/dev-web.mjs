@@ -72,6 +72,7 @@ function launchVite(backendURL) {
 }
 
 function handleLine(line) {
+  console.log(line)
   // PREEN_BACKEND_READY version=v1 http_port=54321
   const match = /^PREEN_BACKEND_READY version=\S+ http_port=(\d+)$/.exec(
     line.trim(),
@@ -92,7 +93,8 @@ backend.stdout.on('data', (chunk) => {
   }
 })
 
-backend.on('exit', (code) => {
+// 'close', not 'exit': the last log lines must be read before the process ends.
+backend.on('close', (code) => {
   if (teardownStarted) {
     // Teardown owns the chosen exit code and waits for backend shutdown.
     return

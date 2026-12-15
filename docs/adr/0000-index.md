@@ -9,7 +9,7 @@
 | [0001](0001-library-workbench-and-processing-record.md) | 媒体库即工作台、计划分块暂存与原子提升、冻结计划事实生成时落库、退役清理、规划回放与活动约束、数据库自清理与留存、手动运行准入（历史、作品、关系报告与共享来源实体清理 API 已实现；网页入口待实现） | Accepted |
 | [0002](0002-direct-file-management-and-admission.md) | 直接文件管理、全局准入互斥与作品同级回收目录 | Accepted |
 | [0003](0003-short-routes-and-directory-identity.md) | 短路由与不透明目录身份 | Accepted |
-| [0004](0004-task-seam-and-opaque-payloads.md) | Task 接缝、不透明载荷与工作集共享批次 | Draft |
+| [0004](0004-task-seam-and-opaque-payloads.md) | Task 接缝、不透明载荷与工作集共享批次 | Accepted |
 | [0005](0005-declarative-audio-planning.md) | 声明式规划、稀疏继承、无音效匹配与子树隔离 | Accepted |
 | [0006](0006-execution-sessions-and-component-results.md) | 执行会话、编码池、只读校验与安全发布 | Accepted |
 | [0007](0007-business-packages-and-dependency-direction.md) | 业务分包与依赖方向 | Accepted |
@@ -17,7 +17,7 @@
 | [0009](0009-work-catalog.md) | 作品目录身份、外部关系报告、库存扫描与用户资料保护（独立报告、完整观察与目录直属文件沿用、确定关系、详情快照与作品／报告／来源清理已实现；收录时间与封面地址去重） | Accepted |
 | [0010](0010-defer-single-writer.md) | 暂不引入全局单写入口 | Accepted |
 | [0011](0011-development-schema-and-release-migrations.md) | 开发 schema 与发布迁移双轨、旧库边界（`00008_initial.sql` 已冻结，后续按 goose 流程追加迁移） | Accepted |
-| [0012](0012-metadata-refresh-and-directory-rename-planning.md) | 元数据刷新、外部父链报告、目录重命名与修复、封面投递、需求生命周期及下载回收（有效父链报告补抓已实现；入库整理可在成功扫描后为新副本发起刮削，见 0021） | Draft |
+| [0012](0012-metadata-refresh-and-directory-rename-planning.md) | 元数据刷新、外部父链报告、目录重命名与修复、封面投递、需求生命周期及下载回收（有效父链报告补抓已实现；入库整理可在成功扫描后为新副本发起刮削，见 0021） | Accepted |
 | [0013](0013-derived-media-thumbnails-content-and-facts.md) | 派生媒体：缩略图、文件内容分发与后台媒体事实 | Accepted |
 | [0014](0014-storage-class-and-concurrency-limits.md) | 存储档与并发上限（扫描统一 32 worker 重叠元数据访问等待） | Accepted |
 | [0015](0015-deployment-and-credentials.md) | 部署形态、凭证投递与桌面壳（Wails v3 子进程托管、共用前端目录由服务托管、便携数据位置） | Accepted |
@@ -26,5 +26,5 @@
 | [0018](0018-self-hosted-fonts.md) | 字体：同源自托管的 CJK 无衬线与衬线（Noto Sans SC Variable、Noto Serif SC Variable、IBM Plex Mono） | Accepted |
 | [0019](0019-outbound-proxy-follows-the-system.md) | 出站代理：跟随系统、手动或直连（Windows WinHTTP 含 PAC；Linux KDE／GNOME／环境变量） | Accepted |
 | [0020](0020-wire-contract-schema.md) | 线格式契约：Go 类型生成 JSON Schema（请求、响应、错误信封、SSE 与各 Task kind 载荷）、后端按 schema 校验、前端 wire 类型与事件联合由 schema 生成、AJV 运行时校验只在开发和测试中按需编译启用，生产构建检查剔除 | Accepted |
-| [0021](0021-task-automation-and-intake.md) | Task 自动化与入库整理：固定顺序的自动化运行、Task 无人值守判定、手动扫描成功或自动扫描成功且有新入账时派发整理、共用每库唯一工作集（忙或超上限即拒绝） | Draft |
-| [0022](0022-automatic-scan-never-wakes-storage.md) | 自动扫描：变化监听只标脏、醒盘时机补扫、共用库扫描入口并在触盘前复核窗口、`hdd` 库无定时、用户标记远程库（符号链接文件为已知边界） | Draft |
+| [0021](0021-task-automation-and-intake.md) | Task 自动化与入库整理：固定顺序的自动化运行、Task 无人值守判定、手动扫描成功或自动扫描成功且有新入账时派发整理、共用每库唯一工作集（忙或超上限即拒绝） | Accepted |
+| [0022](0022-automatic-scan-never-wakes-storage.md) | 自动扫描：变化监听只标脏、醒盘时机补扫、共用库扫描入口并在触盘前复核窗口、`hdd` 库无定时、用户标记远程库（符号链接文件为已知边界） | Accepted |

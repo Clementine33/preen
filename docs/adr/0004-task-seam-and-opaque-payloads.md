@@ -1,4 +1,4 @@
-Status: Draft — 2026-12-12
+Status: Accepted — 2026-12-15
 
 # 0004 Task 接缝、不透明载荷与工作集共享批次
 

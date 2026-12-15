@@ -34,9 +34,9 @@ export function intakeRunNotice(run: IntakeRun): { text: string, tone: TaskTone 
     case 'refused':
       return { text: `入库整理未运行：${reason}。副本仍留在入库整理中，手动扫描会重试，自动扫描发现新副本时重试`, tone: 'warning' }
     case 'stopped':
-      return { text: `入库整理已停止：${reason}。剩余副本留待下次扫描`, tone: 'stopped' }
+      return { text: `入库整理已停止：${reason}。剩余副本仍留在入库整理中，手动扫描会重试，自动扫描发现新副本时重试`, tone: 'stopped' }
     case 'interrupted':
-      return { text: '入库整理被中断，剩余副本留待下次扫描', tone: 'interrupted' }
+      return { text: '入库整理被中断，剩余副本仍留在入库整理中，手动扫描会重试，自动扫描发现新副本时重试', tone: 'interrupted' }
     default:
       return { text: `入库整理失败：${reason}`, tone: 'failed' }
   }

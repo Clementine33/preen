@@ -166,9 +166,7 @@ func (s *Server) refreshMemberTree(w http.ResponseWriter, r *http.Request) {
 		writeScanAdmissionError(w, admitErr)
 		return
 	}
-	if s.deps.AutoScan != nil {
-		defer s.deps.AutoScan.Wake(member.Library.ID)
-	}
+	defer s.wake(member.Library.ID)
 	defer release()
 
 	if err := s.deps.Inventory.RefreshMember(r.Context(), member.AbsPath, member.Library.RootPath); err != nil {

@@ -73,11 +73,7 @@ func commitLibrary(tx *sql.Tx, id string) (*library.Library, error) {
 
 // ListLibraries returns all libraries ordered by created_at (newest first).
 func (r *Repository) ListLibraries() ([]*library.Library, error) {
-	rows, err := r.db.Query(`
-		SELECT id, name, root_path, created_at, updated_at, last_scan_at, last_scan_status, last_scan_error, storage_class,
-		       intake_metadata_refresh, intake_rename, intake_enabled_at, remote, auto_scan
-		FROM libraries ORDER BY created_at DESC
-	`)
+	rows, err := r.db.Query(selectLibrary + " ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}

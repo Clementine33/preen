@@ -19,6 +19,12 @@ func (s *Server) memberRoutes(mux *http.ServeMux, protect func(http.Handler) htt
 	mux.Handle("POST /api/v1/libraries/{id}/file-operations", protect(http.HandlerFunc(s.applyFileOperation)))
 }
 
+func (s *Server) wake(id string) {
+	if s.deps.AutoScan != nil {
+		s.deps.AutoScan.Wake(id)
+	}
+}
+
 // fileOperationRequest is the POST /api/v1/libraries/{id}/file-operations
 // payload. The member is addressed by its library-relative path; the items are
 // addressed relative to that member.
@@ -140,9 +146,7 @@ func (s *Server) applyFileOperation(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "REQUEST_REFUSED", err.Error())
 		return
 	}
-	if s.deps.AutoScan != nil {
-		s.deps.AutoScan.Wake(lib.ID)
-	}
+	s.wake(lib.ID)
 	writeJSON(w, http.StatusOK, toFileOperationResponse(result))
 }
 
@@ -204,9 +208,7 @@ func (s *Server) renameMemberFolder(w http.ResponseWriter, r *http.Request) {
 		writeInternal(w, err, "failed to rename the folder")
 		return
 	}
-	if s.deps.AutoScan != nil {
-		s.deps.AutoScan.Wake(lib.ID)
-	}
+	s.wake(lib.ID)
 	writeJSON(w, http.StatusOK, folderRenameResponse{
 		DirID: library.DirID(lib.ID, lib.RootPath, rel), MemberPath: rel,
 	})

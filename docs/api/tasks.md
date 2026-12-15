@@ -333,7 +333,8 @@ The parents named by the selected Works' applicable dynamic reports are requeste
 together, in the same batches as the Works, before any Work is imported; any
 other ancestor is requested alone when traversal reaches it. Batching changes no
 traversal rule. A failed batch is reported for each parent in it and those
-parents are not requested from DLsite again in that refresh.
+parents are not requested from DLsite again in that refresh. ASMR.one is never
+asked for an ancestor: it has no edition pages.
 
 After all selected Works finish, every mode checks which of their stored
 `CHI_HANS`/`CHI_HANT` edition pages DLsite has. The distinct numbers go through

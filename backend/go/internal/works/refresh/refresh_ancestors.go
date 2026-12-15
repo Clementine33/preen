@@ -115,6 +115,7 @@ func (r *refreshRun) follow(
 }
 
 // refreshAncestor imports only relation evidence; source pages never become catalog works.
+// Only DLsite is asked: ASMR.one has translations but not their edition pages.
 func (r *refreshRun) refreshAncestor(ctx context.Context, req Request, id works.WorkCode) ([]Issue, error) {
 	states, err := r.service.states.MetadataStates(ctx, []works.WorkCode{id})
 	if err != nil {
@@ -124,7 +125,6 @@ func (r *refreshRun) refreshAncestor(ctx context.Context, req Request, id works.
 		return nil, nil
 	}
 	issues := []Issue{}
-	rejected := make(rejections)
 	data := r.dynamic[id]
 	if data.Relations == nil {
 		parent, fetched := r.parents[id]
@@ -141,24 +141,12 @@ func (r *refreshRun) refreshAncestor(ctx context.Context, req Request, id works.
 			data = parent.data
 		}
 	}
-	if data.Relations == nil {
-		fallback, fetchErr := r.fetch(ctx, id, works.SourceASMRone, req.Locale, false)
-		if fetchErr != nil {
-			issues = append(
-				issues,
-				Issue{Source: works.SourceASMRone, Code: "BACKUP_FAILED", Message: fetchErr.Error()},
-			)
-		} else {
-			data.Relations = fallback.Relations
-			rejected.add(works.SourceASMRone, fallback.Rejected)
-		}
-	}
 	data = chineseSnapshot(data)
 	if ctx.Err() != nil {
 		return nil, nil
 	}
 	if data.Relations == nil {
-		issues = append(issues, rejected.unavailable(works.GroupRelations))
+		issues = append(issues, rejections(nil).unavailable(works.GroupRelations))
 	} else if _, refusal := r.service.catalog.ImportRelationReport(id, *data.Relations); refusal != nil {
 		if refusal.Kind == works.KindInternal {
 			return issues, refusal

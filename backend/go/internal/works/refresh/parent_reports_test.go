@@ -21,6 +21,7 @@ type reportSource struct {
 	failures map[works.WorkCode]bool
 	calls    []works.WorkCode
 	requests int
+	backups  []works.WorkCode
 }
 
 func (s *reportSource) FetchDynamic(
@@ -47,7 +48,10 @@ func (s *reportSource) FetchDynamic(
 func (*reportSource) FetchStatic(context.Context, works.WorkCode, string) (refresh.Snapshot, error) {
 	return refresh.Snapshot{}, errors.New("no static snapshot")
 }
-func (*reportSource) FetchASMR(context.Context, works.WorkCode, string) (refresh.Snapshot, error) {
+func (s *reportSource) FetchASMR(_ context.Context, id works.WorkCode, _ string) (refresh.Snapshot, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.backups = append(s.backups, id)
 	return refresh.Snapshot{}, errors.New("no backup snapshot")
 }
 
@@ -162,6 +166,9 @@ func TestFailedAncestorRefreshKeepsExistingEvidenceAndFollowsItsParent(t *testin
 			}
 			if !slices.Equal(source.calls, want) {
 				t.Fatalf("failure lost stored parent: %v, want %v", source.calls, want)
+			}
+			if slices.Contains(source.backups, page) {
+				t.Fatal("ASMR.one was asked for an edition page")
 			}
 		})
 	}

@@ -319,19 +319,31 @@ shared by Work/source/locale within one refresh; ancestor reports are deduplicat
 and cycles terminate. Upstream failures are attached to the selected Work's
 issues with the upstream ID; progress/results still describe only selected Works.
 
-Static workers: 8; dynamic batches: 500, recursively split on HTTP 414. Shared
-client limits: DLsite 8 in flight / 10 starts per second; ASMR.one 2 in flight /
-3 starts per second; default timeout 10 seconds; response limit 16 MiB; at most
-3 attempts for network/5xx errors. Both sources share these cooldown rules. HTTP
-429 opens a throttle window of at least 60 seconds, honoring longer `Retry-After`;
-requests wait it out and then resume at the start interval, and the rate-limited
-request is resent at most once. One request waits at most 10 minutes in total for
-throttle windows; a longer remaining window fails it at once, naming the time
-left. HTTP 403 or challenge headers (including a 429 with them) fail further source
-requests at once for at least 60 seconds, honoring longer `Retry-After`, without
-shortening an open throttle window. Five consecutive requests to one source that
-get no HTTP response fail its requests the same way for 60 seconds; any HTTP
-response resets the count, and one failure after the cooldown starts it again.
+After all selected Works finish, every mode checks which of their stored
+`CHI_HANS`/`CHI_HANT` edition pages DLsite has. The distinct numbers go through
+the dynamic endpoint in the same batches; a number in the answer is listed, one
+left out is unlisted, and the result applies to every stored edition list
+naming it. This is only an existence check: no title, statistics, relation or
+cover of those pages is imported. A failed batch keeps the previous results, is
+logged and changes neither the refresh nor any Work's result. Works planning
+skipped as complete are not checked, and cancellation skips the check.
+Re-importing an edition list keeps the result for numbers it still names.
+Unlisted pages are hidden from [`edition_tree`](works.md) only.
+
+Static workers: 8; dynamic batches: 200 (DLsite answers HTTP 400 to more),
+recursively split on HTTP 414. Shared client limits: DLsite 8 in flight / 10
+starts per second; ASMR.one 2 in flight / 3 starts per second; default timeout
+10 seconds; response limit 16 MiB; at most 3 attempts for network/5xx errors.
+Both sources share these cooldown rules. HTTP 429 opens a throttle window of at
+least 60 seconds, honoring longer `Retry-After`; requests wait it out and then
+resume at the start interval, and the rate-limited request is resent at most
+once. One request waits at most 10 minutes in total for throttle windows; a
+longer remaining window fails it at once, naming the time left. HTTP 403 or
+challenge headers (including a 429 with them) fail further source requests at
+once for at least 60 seconds, honoring longer `Retry-After`, without shortening
+an open throttle window. Five consecutive requests to one source that get no
+HTTP response fail its requests the same way for 60 seconds; any HTTP response
+resets the count, and one failure after the cooldown starts it again.
 Cancellation stops new requests/imports. Neither scanning nor startup triggers
 refresh automatically.
 

@@ -61,6 +61,10 @@ func TestCatalogColumnConstraints(t *testing.T) {
 			"INSERT INTO work_source_state (work_id, data_group, source, fetched_at) VALUES ('RJ00000001', 'everything', 'dlsite', '" + testStamp + "')",
 		},
 		{
+			"an unknown edition page listing",
+			"INSERT INTO work_language_editions (work_id, version_root_rj, language, display_order, listed) VALUES ('RJ00000001', 'RJ00000002', 'JPN', 1, 2)",
+		},
+		{
 			"an unknown relation role",
 			"INSERT INTO relation_reports (subject_rj, role, source, fetched_at) VALUES ('RJ00000001', 'sequel', 'dlsite', '" + testStamp + "')",
 		},

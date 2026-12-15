@@ -51,13 +51,13 @@ func TestCancellationStopsBeforeTheNextDynamicBatch(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	source := &cancelBatch{cancel: cancel}
-	codes := make([]string, 501)
+	codes := make([]string, 201)
 	for i := range codes {
-		codes[i] = fmt.Sprintf("RJ%08d", 501-i)
+		codes[i] = fmt.Sprintf("RJ%08d", 201-i)
 	}
 	_, err := refresh.NewService(batchCatalog{}, batchCatalog{}, source, source).
 		Refresh(ctx, refresh.Request{WorkCodes: codes, Mode: refresh.RefreshDynamic})
-	if err == nil || len(source.batches) != 1 || len(source.batches[0]) != 500 || source.batches[0][0] != "RJ00000001" {
+	if err == nil || len(source.batches) != 1 || len(source.batches[0]) != 200 || source.batches[0][0] != "RJ00000001" {
 		t.Fatalf("batch cancellation: %d batches, err=%v", len(source.batches), err)
 	}
 }
@@ -67,4 +67,10 @@ func (batchCatalog) ImportRelationReport(works.WorkCode, works.ImportRelations) 
 }
 func (batchCatalog) RelationParent(context.Context, works.WorkCode) (*works.WorkCode, error) {
 	panic("cancelled refresh read relation")
+}
+func (batchCatalog) ChineseEditionPages(context.Context, []works.WorkCode) ([]works.WorkCode, error) {
+	panic("cancelled refresh checked edition pages")
+}
+func (batchCatalog) SetEditionPagesListed(context.Context, []works.WorkCode, []works.WorkCode) error {
+	panic("cancelled refresh stored an edition page check")
 }

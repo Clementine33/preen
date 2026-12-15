@@ -117,14 +117,46 @@ func BuildEditionTree(
 		slots = append(slots, slot)
 	}
 
+	if onlySelf(slots, self) {
+		return nil
+	}
+	return slots
+}
+
+// DropUnlistedPages removes the Chinese slots whose root the source is known to
+// have no page for. A slot stays when it is held, or when its root is the work
+// itself or the work's resolved parent. The slots carry their final Held flags.
+// It returns nil when only the work itself remains.
+func DropUnlistedPages(
+	slots []EditionSlot,
+	self WorkCode,
+	parent *WorkCode,
+	editions []LanguageEdition,
+) []EditionSlot {
+	unlisted := map[WorkCode]bool{}
+	for _, e := range editions {
+		if e.Listed != nil && !*e.Listed {
+			unlisted[e.VersionRootRJ] = true
+		}
+	}
+	slots = slices.DeleteFunc(slots, func(slot EditionSlot) bool {
+		root := slot.Root.RJ
+		return isChineseSlot(slot.Language) && unlisted[root] && !slot.Held &&
+			root != self && (parent == nil || root != *parent)
+	})
+	if onlySelf(slots, self) {
+		return nil
+	}
+	return slots
+}
+
+// onlySelf reports whether the slots hold no node besides the work itself.
+func onlySelf(slots []EditionSlot, self WorkCode) bool {
 	nodes := 0
 	for _, slot := range slots {
 		nodes += 1 + len(slot.Translations)
 	}
-	if nodes == 0 || (nodes == 1 && slots[0].Root.RJ == self) {
-		return nil
-	}
-	return slots
+	return nodes == 0 || (nodes == 1 && slots[0].Root.RJ == self)
 }
 
 func isChineseSlot(language string) bool {

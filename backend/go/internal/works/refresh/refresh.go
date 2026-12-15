@@ -10,6 +10,10 @@ import (
 	"github.com/Clementine33/preen/backend/internal/works"
 )
 
+// dynamicBatch bounds the work numbers of one dynamic request: DLsite answers
+// HTTP 400 to more than 200.
+const dynamicBatch = 200
+
 // Refresh validates its whole request before sending anything to an upstream.
 func (s *Service) Refresh(ctx context.Context, req Request) (Result, error) {
 	return s.RefreshWithProgress(ctx, req, nil)
@@ -96,6 +100,9 @@ func (s *Service) RefreshWithProgress(
 	close(jobs)
 	workers.Wait()
 
+	if err := s.checkEditionPages(ctx, ids, req.Locale); err != nil && ctx.Err() == nil {
+		return result, err
+	}
 	return result, context.Cause(ctx)
 }
 
@@ -135,7 +142,7 @@ func (s *Service) dynamic(
 ) (map[works.WorkCode]works.ImportRequest, map[works.WorkCode]error) {
 	out := map[works.WorkCode]works.ImportRequest{}
 	failures := map[works.WorkCode]error{}
-	for batch := range slices.Chunk(ids, 500) {
+	for batch := range slices.Chunk(ids, dynamicBatch) {
 		if ctx.Err() != nil {
 			break
 		}

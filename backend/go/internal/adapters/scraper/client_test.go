@@ -158,6 +158,24 @@ func TestDynamicSplitsOversizedRequestsAndAcceptsNumericStrings(t *testing.T) {
 	})
 }
 
+// DLsite answers [] instead of {} when it has no page for any requested number.
+func TestDynamicReadsAnEmptyArrayAsNoPages(t *testing.T) {
+	for body, valid := range map[string]bool{
+		`[]`: true, `{}`: true,
+		`[{"dl_count":1}]`: false, `[null]`: false, `null`: false, `""`: false, `0`: false,
+	} {
+		t.Run(body, func(t *testing.T) {
+			client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+				return response(200, body), nil
+			})})
+			result, err := client.FetchDynamic(t.Context(), []works.WorkCode{"RJ00000001"}, "ja-jp")
+			if len(result) != 0 || (err == nil) != valid {
+				t.Fatalf("result = %v, err = %v, want valid = %v", result, err, valid)
+			}
+		})
+	}
+}
+
 func TestMalformedCreditsNeverBecomeAnEmptySnapshot(t *testing.T) {
 	for _, body := range []string{
 		`[{"workno":"RJ000001","product_name":"title","genres":[],"creaters":{"voice_by":[{"id":1,"name":""}]},"language_editions":[]}]`,

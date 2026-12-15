@@ -85,7 +85,7 @@ func loadRelationDetail(tx *sql.Tx, detail *works.WorkDetail) error {
 			slot.Held = slot.Held || slot.Translations[j].Held
 		}
 	}
-	detail.EditionTree = tree
+	detail.EditionTree = works.DropUnlistedPages(tree, detail.ID, detail.Relation.ParentID, detail.Editions)
 	return nil
 }
 

@@ -581,7 +581,8 @@ CREATE INDEX idx_work_translations_parent
     ON work_translations(parent_work_id) WHERE parent_work_id IS NOT NULL;
 
 -- The language editions a work declared. version_root_rj is a declared list
--- entry, not a relation edge, so it carries no foreign key.
+-- entry, not a relation edge, so it carries no foreign key. listed says whether
+-- the source has a page for that number; NULL is unknown (ADR 0009).
 CREATE TABLE work_language_editions (
     work_id TEXT NOT NULL REFERENCES works(id) ON DELETE CASCADE,
     version_root_rj TEXT NOT NULL,
@@ -589,6 +590,7 @@ CREATE TABLE work_language_editions (
     label TEXT,
     source_edition_id TEXT,
     display_order INTEGER NOT NULL,
+    listed INTEGER CHECK (listed IN (0, 1)),
     PRIMARY KEY (work_id, language)
 ) STRICT;
 

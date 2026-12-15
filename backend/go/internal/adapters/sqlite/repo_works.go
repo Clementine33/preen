@@ -696,7 +696,7 @@ func loadUserTags(q workDetailReader, id works.WorkCode) ([]works.UserTag, error
 // loadEditions reads the language editions a work declared.
 func loadEditions(q workDetailReader, id works.WorkCode) ([]works.LanguageEdition, error) {
 	rows, err := q.Query(`
-		SELECT version_root_rj, language, label, source_edition_id, display_order
+		SELECT version_root_rj, language, label, source_edition_id, display_order, listed
 		FROM work_language_editions
 		WHERE work_id = ?
 		ORDER BY display_order, language
@@ -712,13 +712,22 @@ func loadEditions(q workDetailReader, id works.WorkCode) ([]works.LanguageEditio
 			root      string
 			label     sql.NullString
 			editionID sql.NullString
+			listed    sql.NullInt64
 		)
-		if scanErr := rows.Scan(&root, &edition.Language, &label, &editionID, &edition.DisplayOrder); scanErr != nil {
+		if scanErr := rows.Scan(
+			&root,
+			&edition.Language,
+			&label,
+			&editionID,
+			&edition.DisplayOrder,
+			&listed,
+		); scanErr != nil {
 			return nil, scanErr
 		}
 		edition.VersionRootRJ = works.WorkCode(root)
 		edition.Label = nullString(label)
 		edition.EditionID = nullString(editionID)
+		edition.Listed = nullBool(listed)
 		out = append(out, edition)
 	}
 	return out, rows.Err()

@@ -384,7 +384,8 @@ func applyStatisticsGroup(
 	return touchSourceState(tx, target, works.GroupStatistics, works.StatisticsSource, group.FetchedAt)
 }
 
-// applyEditionsGroup replaces the work's declared language editions.
+// applyEditionsGroup replaces the work's declared language editions, keeping
+// what is known about a page's listing while the list still names it.
 func applyEditionsGroup(
 	tx *sql.Tx,
 	target works.WorkCode,
@@ -397,16 +398,25 @@ func applyEditionsGroup(
 	if !recordGroup(outcome, works.GroupEditions, decision, works.AppliedGroup{DataGroup: works.GroupEditions}) {
 		return nil
 	}
+	previous, err := loadEditions(tx, target)
+	if err != nil {
+		return err
+	}
+	listed := map[works.WorkCode]*bool{}
+	for _, edition := range previous {
+		listed[edition.VersionRootRJ] = edition.Listed
+	}
 	if _, err := tx.Exec("DELETE FROM work_language_editions WHERE work_id = ?", string(target)); err != nil {
 		return err
 	}
 	for _, edition := range group.Items {
 		if _, err := tx.Exec(`
 			INSERT INTO work_language_editions
-			    (work_id, version_root_rj, language, label, source_edition_id, display_order)
-			VALUES (?, ?, ?, ?, ?, ?)
+			    (work_id, version_root_rj, language, label, source_edition_id, display_order, listed)
+			VALUES (?, ?, ?, ?, ?, ?, ?)
 		`, string(target), string(edition.VersionRootRJ), edition.Language,
 			nullableString(edition.Label), nullableString(edition.EditionID), edition.DisplayOrder,
+			nullableBool(listed[edition.VersionRootRJ]),
 		); err != nil {
 			return err
 		}

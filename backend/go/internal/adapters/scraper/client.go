@@ -118,11 +118,11 @@ func (c *Client) FetchDynamic(
 		codes = append(codes, requestCode(id))
 	}
 	query := url.Values{"product_id": {strings.Join(codes, ",")}, "locale": {locale}}
-	var records map[string]record
+	var body json.RawMessage
 	if err := c.get(
 		ctx,
 		"https://www.dlsite.com/maniax-touch/product/info/ajax?"+query.Encode(),
-		&records,
+		&body,
 	); err != nil {
 		var status *httpError
 		if errors.As(err, &status) && status.code == http.StatusRequestURITooLong && len(ids) > 1 {
@@ -139,7 +139,28 @@ func (c *Client) FetchDynamic(
 		}
 		return nil, err
 	}
+	records, err := dynamicRecords(body)
+	if err != nil {
+		return nil, err
+	}
 	return decodeDynamic(ids, records, time.Now().UTC().Format(works.TimestampFormat))
+}
+
+// dynamicRecords reads the answer's object. DLsite answers [] when it has no
+// page for any requested number; every other non-object is an error.
+func dynamicRecords(body json.RawMessage) (map[string]record, error) {
+	var list []json.RawMessage
+	if err := json.Unmarshal(body, &list); err == nil && list != nil && len(list) == 0 {
+		return nil, nil
+	}
+	var records map[string]record
+	if err := json.Unmarshal(body, &records); err != nil {
+		return nil, err
+	}
+	if records == nil {
+		return nil, fmt.Errorf("dynamic response is null")
+	}
+	return records, nil
 }
 
 func decodeDynamic(

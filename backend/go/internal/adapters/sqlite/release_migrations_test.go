@@ -240,15 +240,16 @@ func TestFailedInitialMigrationCanBeRetried(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if version := migrationVersion(t, repo.DB()); version != 12 {
+	if version := migrationVersion(t, repo.DB()); version != 13 {
 		t.Fatalf("initial retry version = %d", version)
 	}
 }
 
-// TestFrozenInitialUpgradeKeepsLibrariesWithSettingDefaults opens a database
-// at the frozen 00008 release with a library row, then upgrades it with the
-// current migrations: the row survives and takes remote=false, auto_scan=true.
-func TestFrozenInitialUpgradeKeepsLibrariesWithSettingDefaults(t *testing.T) {
+// TestFrozenInitialUpgradeKeepsRowsWithDefaults opens a database at the frozen
+// 00008 release with a library and a declared edition, then upgrades it with
+// the current migrations: both survive, the library takes remote=false and
+// auto_scan=true, and the edition page's listing is unknown.
+func TestFrozenInitialUpgradeKeepsRowsWithDefaults(t *testing.T) {
 	initial, err := os.ReadFile(filepath.Join("migrations", "00008_initial.sql"))
 	if err != nil {
 		t.Fatal(err)
@@ -259,7 +260,9 @@ func TestFrozenInitialUpgradeKeepsLibrariesWithSettingDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, execErr := old.DB().Exec(
-		"INSERT INTO libraries (id, name, root_path, root_path_key, storage_class) VALUES ('lib', 'Music', '/music', '/music', 'ssd')",
+		"INSERT INTO libraries (id, name, root_path, root_path_key, storage_class) VALUES ('lib', 'Music', '/music', '/music', 'ssd');" +
+			"INSERT INTO works (id, collected_at, updated_at) VALUES ('RJ00000001', '" + testStamp + "', '" + testStamp + "');" +
+			"INSERT INTO work_language_editions (work_id, version_root_rj, language, display_order) VALUES ('RJ00000001', 'RJ00000002', 'CHI_HANS', 1)",
 	); execErr != nil {
 		t.Fatal(execErr)
 	}
@@ -271,12 +274,17 @@ func TestFrozenInitialUpgradeKeepsLibrariesWithSettingDefaults(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer repo.Close()
-	if version := migrationVersion(t, repo.DB()); version != 12 {
+	if version := migrationVersion(t, repo.DB()); version != 13 {
 		t.Fatalf("upgraded version = %d", version)
 	}
 	lib, err := repo.GetLibrary("lib")
 	if err != nil || lib.Name != "Music" || lib.StorageClass != "ssd" || lib.Remote || !lib.AutoScan {
 		t.Fatalf("upgraded library = %+v, err = %v", lib, err)
+	}
+	detail, found, err := repo.GetWork("RJ00000001")
+	if err != nil || !found || len(detail.Editions) != 1 || detail.Editions[0].VersionRootRJ != "RJ00000002" ||
+		detail.Editions[0].Listed != nil {
+		t.Fatalf("upgraded edition = %+v, err = %v", detail, err)
 	}
 }
 

@@ -133,6 +133,14 @@ self-report or remain ambiguous are never tree edges. External reports
 participate in resolution even when their subject is absent from the catalog, so
 B → X → A retains X as B's parent and A as its original.
 
+A Chinese slot is left out when its root is an Unlisted Edition Page: a number
+the edition list names but DLsite is confirmed to have no page for (see
+[metadata refresh](tasks.md#callable-metadata-refresh-service)). A page never
+checked counts as unknown and stays. An unlisted slot also stays when it is
+held, or when its root is the detail Work or that Work's resolved parent. This
+affects `edition_tree` only: `language_editions`, `relation_nodes`,
+`relation_warnings` and the list filters still include the number.
+
 `is_work` means a collected works row exists; `held` means
 at least one Copy in any Library right now, online or not. A slot is held when its
 root or any translation under it is held. `translations` lists every definite resolved

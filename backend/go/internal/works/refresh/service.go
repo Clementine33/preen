@@ -13,10 +13,13 @@ type Catalog interface {
 	ImportRelationReport(works.WorkCode, works.ImportRelations) (works.ImportOutcome, *works.Error)
 }
 
-// States reads group freshness and resolved parent links, including external reports.
+// States reads group freshness and resolved parent links, including external
+// reports, and keeps whether the source has each declared edition page.
 type States interface {
 	MetadataStates(context.Context, []works.WorkCode) (map[works.WorkCode]map[works.DataGroup]works.SourceState, error)
 	RelationParent(context.Context, works.WorkCode) (*works.WorkCode, error)
+	ChineseEditionPages(context.Context, []works.WorkCode) ([]works.WorkCode, error)
+	SetEditionPagesListed(ctx context.Context, checked, listed []works.WorkCode) error
 }
 
 // Snapshot keeps a fetched main URL independent of whole-group validation.
@@ -29,7 +32,8 @@ type Snapshot struct {
 	Rejected map[works.DataGroup]string
 }
 
-// DLsite exposes the two independent upstream channels.
+// DLsite exposes the two independent upstream channels. A number FetchDynamic
+// leaves out of a successful answer has no page on DLsite.
 type DLsite interface {
 	FetchStatic(context.Context, works.WorkCode, string) (Snapshot, error)
 	FetchDynamic(context.Context, []works.WorkCode, string) (map[works.WorkCode]works.ImportRequest, error)

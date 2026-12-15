@@ -85,6 +85,12 @@ Work Numbers even when their titles match. Several translations may share one
 edition page. Chains that share an original are sibling chains.
 _Avoid_: Treating the edition page as an alias that replaces a translation's identity.
 
+**Unlisted Edition Page** (未上架版本页):
+An edition page whose Work Number a source's edition list names, while the
+source itself has no page for that number. It may never have been published, or
+may have been withdrawn together with its translations.
+_Avoid_: "占位作品", "幽灵 B"; treating a number the source could not be asked about as unlisted.
+
 **Chain Lookup**:
 A search by Work Number that answers with that number's own Work, Held or not,
 and the Held Works of every original the number connects to: each original and

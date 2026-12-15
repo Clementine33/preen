@@ -141,6 +141,9 @@ type LanguageEdition struct {
 	Label         *string
 	EditionID     *string
 	DisplayOrder  int
+	// Listed says whether the source has a page for VersionRootRJ; nil is
+	// unknown. Only a stored edition carries it, never a submission.
+	Listed *bool
 }
 
 // WorkSummary is one row of the ordinary listing. It is deliberately not the
@@ -181,7 +184,8 @@ type WorkDetail struct {
 	RelationWarnings []RelationWarning
 	RelationNodes    []TreeNode
 	LocalCover       *LocalCover
-	// EditionTree is the resolved edition lines (BuildEditionTree); nil when
+	// EditionTree is the resolved edition lines (BuildEditionTree) without
+	// unlisted edition pages (DropUnlistedPages); nil when
 	// the work has no edition besides itself.
 	EditionTree []EditionSlot
 	Copies      []Copy

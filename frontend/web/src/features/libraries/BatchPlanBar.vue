@@ -67,7 +67,7 @@ watch(overLimit, (over) => {
     <div class="contents rail:ml-auto rail:flex rail:shrink-0 rail:items-center rail:gap-2">
       <Button
         data-testid="clear-selection"
-        class="h-10 justify-self-end rail:h-7"
+        class="h-10 pointer-coarse:min-h-11 justify-self-end rail:h-7"
         variant="ghost"
         size="sm"
         :disabled="loading"
@@ -81,7 +81,7 @@ watch(overLimit, (over) => {
           v-for="task in TASKS"
           :key="task.target"
           :data-testid="`enter-${task.target}`"
-          class="h-10 w-full rail:h-7 rail:w-auto"
+          class="h-10 w-full pointer-coarse:min-h-11 rail:h-7 rail:w-auto"
           size="sm"
           :variant="task.target === 'conversion' ? 'default' : 'outline'"
           :disabled="loading || overLimit"

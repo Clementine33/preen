@@ -862,4 +862,26 @@ describe('task settings column', () => {
     expect(confirm).toHaveBeenCalled()
     expect(router.currentRoute.value.path).toBe('/worksets/lib-1/rename')
   })
+
+  it('asks before switching library while narrow inline cabin holds unapplied edits', async () => {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(500)
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    const { wrapper, router } = await mountPage('/worksets/lib-1/rename')
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="rename-template"]').setValue('{rj} EDITED')
+    await flushPromises()
+
+    await router.push('/worksets/lib-2/rename')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(router.currentRoute.value.params.libraryId).toBe('lib-1')
+    expect((wrapper.get('[data-testid="rename-template"]').element as HTMLInputElement).value).toBe('{rj} EDITED')
+
+    await router.push('/worksets/lib-2/rename')
+    await flushPromises()
+    expect(confirm).toHaveBeenCalledTimes(2)
+    expect(router.currentRoute.value.params.libraryId).toBe('lib-2')
+    expect(wrapper.find('[data-testid="workbench-cabin-inline"]').exists()).toBe(false)
+  })
 })

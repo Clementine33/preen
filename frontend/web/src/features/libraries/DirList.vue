@@ -84,7 +84,7 @@ function dirAt(index: number): LibraryDir {
     <!-- Desktop keeps the precision column labels; the phone tier shows the
          count and the select-all control instead. -->
     <div
-      class="grid h-9 shrink-0 grid-cols-[44px_minmax(0,1fr)_auto] items-center border-b border-[var(--wire-strong)] bg-muted/35 px-2 text-xs font-medium text-muted-foreground rail:grid-cols-[38px_minmax(0,1fr)_32px] rail:px-4"
+      class="grid min-h-9 pointer-coarse:min-h-11 shrink-0 grid-cols-[44px_minmax(0,1fr)_auto] items-center border-b border-[var(--wire-strong)] bg-muted/35 px-2 text-xs font-medium text-muted-foreground rail:grid-cols-[38px_minmax(0,1fr)_minmax(32px,auto)] rail:px-4"
     >
       <label class="flex h-full w-full cursor-pointer items-center justify-center rail:justify-start">
         <input
@@ -100,7 +100,7 @@ function dirAt(index: number): LibraryDir {
         <span class="hidden rail:inline">文件夹</span>
         <span class="rail:hidden" data-testid="dir-count">共 {{ dirs.length }} 个文件夹</span>
       </div>
-      <div class="flex items-center justify-end rail:block">
+      <div class="flex items-center justify-end">
         <slot name="header-end" />
       </div>
     </div>

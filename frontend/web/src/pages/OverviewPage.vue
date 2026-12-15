@@ -3,7 +3,7 @@ import type { TaskTarget } from '@/features/libraries/BatchPlanBar.vue'
 import type { CreateLibraryInput, LibraryDir, ScanMode, SkippedFolder, SkippedReason, UpdateLibraryInput } from '@/lib/api/types'
 import { AlertTriangle, ArrowUpDown, RefreshCw, ScanLine, Search, SlidersHorizontal, Square, X } from '@lucide/vue'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/vue-query'
-import { computed, ref, watch, watchEffect } from 'vue'
+import { computed, nextTick, ref, watch, watchEffect } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import WorkbenchShell from '@/components/layout/WorkbenchShell.vue'
 import { Button } from '@/components/ui/button'
@@ -38,8 +38,8 @@ import { useScanStore } from '@/stores/scan'
  *
  * The library IS the workbench: entering it provides unified folder,
  * intake-attention and current-batch lenses alongside a right control cabin
- * (inline on wide screens, drawer on mid/narrow) for scanning, intake
- * automation switches and library properties.
+ * (inline on wide screens, drawer on mid, inline cabin on narrow) for
+ * scanning, intake automation switches and library properties.
  */
 const route = useRoute()
 const router = useRouter()
@@ -115,6 +115,8 @@ const lens = ref<OverviewLens>(intake.page.value > 1
 const cabinOpen = ref(false)
 const fileDrawerOpen = ref(false)
 const searchOpen = ref(false)
+const searchInput = ref<HTMLInputElement | null>(null)
+const searchVisible = computed(() => searchOpen.value || search.value.length > 0)
 
 watch(libraryId, () => {
   lens.value = intake.page.value > 1
@@ -510,6 +512,29 @@ function toggleNarrowCabin() {
   else
     cabinOpen.value = !cabinOpen.value
 }
+
+async function toggleNarrowSearch() {
+  if (searchVisible.value) {
+    search.value = ''
+    searchOpen.value = false
+    return
+  }
+  searchOpen.value = true
+  await nextTick()
+  searchInput.value?.focus()
+}
+
+function selectIndexLens(value: OverviewLens, closeIndex?: () => void) {
+  lens.value = value
+  cabinOpen.value = false
+  closeIndex?.()
+  if (filesOpen.value) {
+    void router.push({
+      name: 'workbench-overview',
+      params: { libraryId: libraryId.value },
+    })
+  }
+}
 </script>
 
 <template>
@@ -535,7 +560,7 @@ function toggleNarrowCabin() {
           type="button"
           :disabled="scanningThisLibrary"
           data-testid="scan-button"
-          class="inline-flex h-9 shrink-0 items-center gap-1 px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="inline-flex h-9 shrink-0 items-center gap-1 px-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
           @click="runScan()"
         >
           <ScanLine class="size-3.5 shrink-0" aria-hidden="true" />
@@ -545,7 +570,7 @@ function toggleNarrowCabin() {
           v-if="scanningThisLibrary"
           type="button"
           data-testid="cancel-scan"
-          class="inline-flex h-9 shrink-0 items-center gap-1 px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="inline-flex h-9 shrink-0 items-center gap-1 px-2 text-xs text-[var(--text-secondary)] transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
           @click="libraryScan.cancel"
         >
           <Square class="size-3 shrink-0" aria-hidden="true" />
@@ -555,16 +580,16 @@ function toggleNarrowCabin() {
       <button
         v-if="!lensEmpty"
         type="button"
-        :aria-expanded="searchOpen || search.length > 0"
-        :aria-label="searchOpen ? '收起搜索' : '搜索文件夹'"
+        :aria-expanded="searchVisible"
+        :aria-label="searchVisible ? '清空并收起搜索' : '搜索文件夹'"
         data-testid="overview-search-toggle"
-        class="inline-flex size-9 shrink-0 items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-        :class="searchOpen || search.length > 0
+        class="inline-flex size-9 shrink-0 items-center justify-center transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        :class="searchVisible
           ? 'bg-muted text-foreground'
           : 'text-[var(--text-secondary)] hover:bg-muted hover:text-foreground'"
-        @click="searchOpen = !searchOpen"
+        @click="toggleNarrowSearch"
       >
-        <X v-if="searchOpen" class="size-4" aria-hidden="true" />
+        <X v-if="searchVisible" class="size-4" aria-hidden="true" />
         <Search v-else class="size-4" aria-hidden="true" />
       </button>
     </template>
@@ -600,19 +625,20 @@ function toggleNarrowCabin() {
       >
         <template v-if="indexMode" #index-context>
           <section aria-label="视图筛选">
-            <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+            <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-caps)] text-[var(--text-muted)]">
               LENS
             </p>
             <ul class="border-t border-[var(--wire-fine)]">
               <li v-for="item in lensTabs" :key="item.value" class="border-b border-[var(--wire-fine)]">
                 <button
                   type="button"
+                  :aria-pressed="lens === item.value"
                   class="flex min-h-11 w-full items-center justify-between px-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                   :class="lens === item.value
                     ? 'bg-primary font-medium text-primary-foreground'
                     : 'text-foreground hover:bg-muted'"
                   :data-testid="`lens-${item.value}`"
-                  @click="lens = item.value; cabinOpen = false; closeIndex?.()"
+                  @click="selectIndexLens(item.value, closeIndex)"
                 >
                   <span class="truncate">{{ item.label }}</span>
                   <span
@@ -754,11 +780,12 @@ function toggleNarrowCabin() {
 
           <!-- Narrow: on-demand clean inline search bar -->
           <div
-            v-if="tier === 'narrow' && !lensEmpty && (searchOpen || search.length > 0)"
+            v-if="tier === 'narrow' && !lensEmpty && searchVisible"
             class="flex h-11 shrink-0 items-center gap-2 border-b border-[var(--wire-fine)] bg-card px-3"
           >
             <Search class="size-4 shrink-0 text-[var(--text-muted)]" aria-hidden="true" />
             <input
+              ref="searchInput"
               v-model="search"
               type="search"
               placeholder="搜索文件夹"
@@ -769,15 +796,15 @@ function toggleNarrowCabin() {
             <button
               type="button"
               aria-label="清空并关闭搜索"
-              class="flex size-8 shrink-0 items-center justify-center text-[var(--text-muted)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              class="flex size-8 shrink-0 items-center justify-center text-[var(--text-muted)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               @click="search = ''; searchOpen = false"
             >
               <X class="size-3.5" aria-hidden="true" />
             </button>
           </div>
 
-          <!-- Non-wide transient telemetry lines -->
-          <template v-if="tier !== 'wide'">
+          <!-- Non-wide transient telemetry lines (omitted when inline cabin shows them) -->
+          <template v-if="tier !== 'wide' && !(tier === 'narrow' && isCabinActive)">
             <ScanProgressBar
               v-if="scan.libraryId === libraryId"
               class="substrate-panel"
@@ -900,7 +927,7 @@ function toggleNarrowCabin() {
                     type="button"
                     :data-testid="`sort-${sort === 'rjid' ? 'added' : 'rjid'}`"
                     :aria-label="`当前排序：${sort === 'rjid' ? 'RJ号' : '最近添加'}，点击切换`"
-                    class="flex h-7 shrink-0 items-center gap-1 border border-[var(--wire-control)] bg-background px-2 text-xs text-[var(--text-secondary)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    class="flex h-7 shrink-0 items-center gap-1 whitespace-nowrap border border-[var(--wire-control)] bg-background px-2 text-xs text-[var(--text-secondary)] hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
                     @click="sort = sort === 'rjid' ? 'added' : 'rjid'"
                   >
                     <ArrowUpDown class="size-3 shrink-0" aria-hidden="true" />
@@ -1016,9 +1043,9 @@ function toggleNarrowCabin() {
 
     <!-- The scope bar belongs to the selection and lives in the page's own
        column, so it is reachable at every container tier. -->
-    <template #bottom>
+    <template #bottom="{ tier }">
       <BatchPlanBar
-        v-if="!filesOpen && !isCabinActive && lens !== 'attention' && ui.selectedDirPaths.length > 0"
+        v-if="!filesOpen && !(tier === 'narrow' && isCabinActive) && lens !== 'attention' && ui.selectedDirPaths.length > 0"
         :selected-count="ui.selectedDirPaths.length"
         :member-limit="memberLimit"
         :loading="creating"

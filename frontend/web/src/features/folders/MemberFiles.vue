@@ -533,7 +533,7 @@ function submitDelete() {
           </p>
         </div>
         <Button
-          class="h-9 shrink-0 rail:order-1 rail:ml-auto rail:h-7"
+          class="h-9 shrink-0 pointer-coarse:min-h-11 rail:order-1 rail:ml-auto rail:h-7"
           variant="ghost"
           size="sm"
           :disabled="busyApplying"
@@ -547,7 +547,7 @@ function submitDelete() {
       <div class="flex flex-wrap items-center gap-1.5 rail:order-2 rail:shrink-0">
         <Button
           v-if="single"
-          class="h-9 flex-1 rail:h-7 rail:flex-none"
+          class="h-9 flex-1 pointer-coarse:min-h-11 rail:h-7 rail:flex-none"
           size="sm"
           variant="outline"
           :disabled="modifyDisabled"
@@ -559,7 +559,7 @@ function submitDelete() {
         </Button>
         <Button
           v-if="single"
-          class="h-9 flex-1 rail:h-7 rail:flex-none"
+          class="h-9 flex-1 pointer-coarse:min-h-11 rail:h-7 rail:flex-none"
           size="sm"
           variant="outline"
           :disabled="modifyDisabled"
@@ -570,7 +570,7 @@ function submitDelete() {
           移动
         </Button>
         <Button
-          class="h-9 flex-1 border-[var(--danger-border)] text-[var(--danger-ink)] hover:bg-[var(--danger-weak)] hover:text-[var(--danger-ink)] rail:h-7 rail:flex-none"
+          class="h-9 flex-1 pointer-coarse:min-h-11 border-[var(--danger-border)] text-[var(--danger-ink)] hover:bg-[var(--danger-weak)] hover:text-[var(--danger-ink)] rail:h-7 rail:flex-none"
           size="sm"
           variant="outline"
           :disabled="modifyDisabled"

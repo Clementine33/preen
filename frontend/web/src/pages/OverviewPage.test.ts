@@ -4,6 +4,7 @@ import type { Library, LibraryDir, MediaFactsStatus, Workset } from '@/lib/api/t
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { installAddressHygiene } from '@/app/route-params'
 import { useToast } from '@/composables/use-toast'
@@ -185,7 +186,11 @@ async function selectLens(wrapper: VueWrapper, target: 'all' | 'attention' | 'ba
   await flushPromises()
 }
 
-afterEach(() => document.body.replaceChildren())
+afterEach(() => {
+  vi.restoreAllMocks()
+  vi.unstubAllGlobals()
+  document.body.replaceChildren()
+})
 enableAutoUnmount(afterEach)
 
 beforeEach(() => {
@@ -222,6 +227,31 @@ it.each([
   expect(scanLibrary).toHaveBeenCalledWith('lib-1', expect.any(AbortSignal), undefined, mode)
   expect(wrapper.get('[data-testid="scan-button"]').attributes('disabled')).toBeDefined()
   expect(wrapper.find('[data-testid="cancel-scan"]').exists()).toBe(true)
+  finish()
+  await flushPromises()
+})
+
+it('disables full-rescan inside the mid-tier cabin sheet while scanning', async () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(800)
+  let finish = () => {}
+  const scanLibrary = vi.fn(async function* () {
+    yield {
+      type: 'started',
+      data: { stage: 'scan' },
+    } as const
+    await new Promise<void>((resolve) => { finish = resolve })
+    yield {
+      type: 'completed',
+      data: { stage: 'scan', scan_id: 'scan-1' },
+    } as const
+  })
+  const { wrapper } = await mountOverview({ scanLibrary })
+  await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+  await flushPromises()
+  await wrapper.get('[data-testid="scan-button"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[data-testid="scan-button"]').attributes('disabled')).toBeDefined()
+  expect((document.body.querySelector('[data-testid="full-rescan-button"]') as HTMLButtonElement).disabled).toBe(true)
   finish()
   await flushPromises()
 })
@@ -1121,5 +1151,88 @@ describe('intake lenses, attention table and control cabin', () => {
     await wrapper.get('[data-testid="open-cabin"]').trigger('click')
     await flushPromises()
     expect(document.body.querySelector('[data-testid="library-control-cabin"]')).not.toBeNull()
+  })
+
+  it('restores BatchPlanBar when resizing from narrow with inline cabin open to wide tier', async () => {
+    let width = 420
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(() => width)
+    const observers: Array<() => void> = []
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push(() => cb([], this as unknown as ResizeObserver))
+      }
+
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    })
+
+    const { wrapper } = await mountOverview()
+    ui().toggleDir('albumA', dirs)
+    await flushPromises()
+    expect(wrapper.find('[data-testid="enter-conversion"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="enter-conversion"]').exists()).toBe(false)
+
+    width = 1400
+    for (const notify of observers)
+      notify()
+    await nextTick()
+    await flushPromises()
+    expect(wrapper.find('[data-testid="enter-conversion"]').exists()).toBe(true)
+  })
+
+  it('navigates back from overview-files when selecting a lens inside the fullscreen Index', async () => {
+    const { wrapper, router } = await mountOverview({
+      getIntakeLedger: vi.fn().mockResolvedValue({
+        pending: 0,
+        attention: 0,
+        items: [],
+        run: null,
+      }),
+    })
+    await router.push({
+      name: 'overview-files',
+      params: { libraryId: 'lib-1', dirId: 'dir-albumA' },
+    })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="overview-files-stub"]').exists()).toBe(true)
+
+    await selectLens(wrapper, 'attention')
+    expect(router.currentRoute.value.name).toBe('workbench-overview')
+    expect(wrapper.find('[data-testid="overview-files-stub"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="intake-no-attention"]').exists()).toBe(true)
+  })
+
+  it('clears query and closes narrow search bar when tapping header search toggle again', async () => {
+    const { wrapper } = await mountOverview()
+    await wrapper.get('[data-testid="overview-search-toggle"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="dir-search"]').setValue('albumA')
+    expect(wrapper.get('[data-testid="dir-list"]').text()).toContain('共 1 个文件夹')
+
+    await wrapper.get('[data-testid="overview-search-toggle"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="dir-search"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="dir-list"]').text()).toContain('共 2 个文件夹')
+  })
+
+  it('mounts media-facts-status only once when narrow inline cabin is active', async () => {
+    const { wrapper } = await mountOverview()
+    useMediaFactsStore().status = {
+      state: 'running',
+      libraries: [
+        { library_id: 'lib-1', pending: 5, unmeasurable: 0 },
+      ],
+    }
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="media-facts-status"]')).toHaveLength(1)
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="media-facts-status"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="library-control-cabin"]').text()).toContain('媒体事实 · 测量中 · 剩 5')
   })
 })

@@ -3,10 +3,11 @@ import type { Operation, Workset } from '@/lib/api/types'
 import { VueQueryPlugin } from '@tanstack/vue-query'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { useToast } from '@/composables/use-toast'
 import { apiClientKey } from '@/lib/api/client'
+import { desktopAdapterKey } from '@/lib/desktop/desktop-adapter'
 import { queryKeys } from '@/queries/query-keys'
 import { useWorksetEditorStore } from '@/stores/workset-editor'
 import { useWorksetUiStore } from '@/stores/workset-ui'
@@ -376,5 +377,148 @@ describe('member files', () => {
 
     await wrapper.get('[data-testid="files"]').trigger('click')
     expect(wrapper.get('[data-testid="drawer"] [data-testid="dossier"]').attributes('data-drawer')).toBe('true')
+  })
+})
+
+describe('narrow workbench carrier and dock', () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  async function mountNarrow(
+    path: string,
+    hasRecord = true,
+  ) {
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420)
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/worksets/:libraryId/conversion',
+          name: 'conversion',
+          component: ConversionPage,
+          children: [
+            {
+              path: 'execution',
+              name: 'conversion-execution',
+              meta: { carrier: true, title: '执行结果' },
+              component: { template: '<div data-testid="child-exec" />' },
+            },
+            {
+              path: 'settings',
+              name: 'conversion-settings',
+              meta: { carrier: true, title: '转换全局设置' },
+              component: { template: '<div data-testid="child-settings" />' },
+            },
+            {
+              path: ':memberId',
+              name: 'conversion-member',
+              meta: { carrier: true, title: '文件夹详情' },
+              component: { template: '<div data-testid="child-member" />' },
+            },
+          ],
+        },
+        {
+          path: '/worksets/:libraryId',
+          name: 'workbench-overview',
+          component: { template: '<div />' },
+        },
+        {
+          path: '/worksets',
+          name: 'worksets',
+          component: { template: '<div />' },
+        },
+      ],
+    })
+    await router.push(path)
+    await router.isReady()
+    const api = apiStub({
+      getCurrentRecord: vi.fn().mockResolvedValue({
+        workset: hasRecord ? workset : null,
+      }),
+      getWorkset: vi.fn().mockResolvedValue(workset),
+      getOperation: vi.fn().mockResolvedValue(operation),
+      getRevision: vi.fn().mockResolvedValue(revision()),
+      getOperationDraft: vi.fn().mockResolvedValue({
+        version: 1,
+        document: {
+          schema_version: 1,
+          no_effect_tags: [],
+          matched: {},
+          unmatched: {},
+          members: [],
+        },
+      }),
+    })
+    const wrapper = mount({ template: '<RouterView />' }, {
+      global: {
+        plugins: [
+          createPinia(),
+          router,
+          [
+            VueQueryPlugin,
+            {
+              queryClient: createTestQueryClient(),
+            },
+          ],
+        ],
+        provide: {
+          [apiClientKey as symbol]: api,
+          [desktopAdapterKey as symbol]: {
+            platform: 'browser',
+            lyricsWindow: false,
+            openLyricsWindow: async () => null,
+            resolveApi: async () => ({ baseUrl: '', token: null }),
+          },
+        },
+        stubs: {
+          WorkbenchNav: true,
+          MemberList: { template: '<div data-testid="member-list-stub" />' },
+          ExecutionDetailPage: true,
+        },
+      },
+    })
+    await flushPromises()
+    return { wrapper, router }
+  }
+
+  it('switches between execution and global settings tabs inside the narrow inline cabin', async () => {
+    const { wrapper, router } = await mountNarrow('/worksets/lib/conversion')
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('conversion-execution')
+    expect(wrapper.find('[data-testid="workbench-cabin-inline"] [data-testid="child-exec"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="cabin-tab-settings"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('conversion-settings')
+    expect(wrapper.find('[data-testid="workbench-cabin-inline"] [data-testid="child-settings"]').exists()).toBe(true)
+  })
+
+  it('shows no-record when visiting /conversion/execution directly with no active workset', async () => {
+    const { wrapper } = await mountNarrow('/worksets/lib/conversion/execution', false)
+    expect(wrapper.find('[data-testid="no-record"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="workbench-cabin-inline"]').exists()).toBe(false)
+  })
+
+  it('returns to the originating member detail route after toggling cabin from member detail', async () => {
+    const { wrapper, router } = await mountNarrow('/worksets/lib/conversion/a')
+    expect(wrapper.find('[data-testid="child-member"]').exists()).toBe(true)
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('conversion-execution')
+
+    await wrapper.get('[data-testid="open-cabin"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.name).toBe('conversion-member')
+    expect(router.currentRoute.value.params.memberId).toBe('a')
+  })
+
+  it('renders narrow batch-toolbar inside bottom slot when members are selected', async () => {
+    const { wrapper } = await mountNarrow('/worksets/lib/conversion')
+    useWorksetUiStore().toggleMember('a')
+    await flushPromises()
+    const toolbar = wrapper.get('[data-testid="batch-toolbar"]')
+    expect(toolbar.text()).toContain('已选 1 个文件夹')
+    expect(wrapper.find('[data-testid="workbench-bottom-dock"]').exists()).toBe(true)
   })
 })

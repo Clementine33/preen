@@ -28,7 +28,7 @@ import { workbenchNav, workbenchNavPosition, workbenchSectionRoute } from './wor
  *
  * One list, two carriers: desktop renders either the full 200px labelled sidebar or
  * the collapsed 48px rail (Folder icon for overview + mechanical 01/02/03 steps);
- * narrow mobile screens render the full labelled list inside the modal drawer.
+ * narrow mobile screens render the fullscreen architectural Index.
  */
 const props = withDefaults(
   defineProps<{
@@ -106,7 +106,7 @@ function switchLibrary(nextLibraryId: string): void {
   <!-- Fullscreen mobile architectural index -->
   <div v-if="indexMode" class="space-y-6">
     <section aria-label="工作台页面">
-      <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+      <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-caps)] text-[var(--text-muted)]">
         WORKBENCH
       </p>
       <ul class="border-t border-[var(--wire-fine)]">
@@ -162,16 +162,17 @@ function switchLibrary(nextLibraryId: string): void {
     <slot name="index-context" />
 
     <section aria-label="媒体库切换">
-      <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+      <p class="mb-2 font-mono text-2xs uppercase tracking-[var(--track-caps)] text-[var(--text-muted)]">
         LIBRARY
       </p>
       <ul v-if="libraries.length > 0" class="border-t border-[var(--wire-fine)]" data-testid="nav-library-list">
         <li v-for="lib in libraries" :key="lib.id" class="border-b border-[var(--wire-fine)]">
           <button
             type="button"
+            :aria-current="lib.id === libraryId ? 'true' : undefined"
             class="flex min-h-11 w-full items-center justify-between gap-2 px-2.5 text-left text-sm transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
             :class="lib.id === libraryId
-              ? 'bg-muted/70 font-medium text-foreground'
+              ? 'bg-primary font-medium text-primary-foreground'
               : 'text-[var(--text-secondary)] hover:bg-muted hover:text-foreground'"
             :data-testid="`nav-library-${lib.id}`"
             @click="switchLibrary(lib.id)"
@@ -179,7 +180,7 @@ function switchLibrary(nextLibraryId: string): void {
             <span class="min-w-0 flex-1 truncate">{{ lib.name }}</span>
             <span
               v-if="lib.id === libraryId"
-              class="shrink-0 font-mono text-2xs uppercase tracking-[var(--track-label)] text-[var(--text-muted)]"
+              class="shrink-0 font-mono text-2xs uppercase tracking-[var(--track-label)] text-[var(--invert-fg)]/80"
             >
               ACTIVE
             </span>

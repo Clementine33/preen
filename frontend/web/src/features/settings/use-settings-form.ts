@@ -1,6 +1,6 @@
 import type { MaybeRefOrGetter } from 'vue'
 import { computed, onBeforeUnmount, onMounted, ref, toValue } from 'vue'
-import { onBeforeRouteLeave } from 'vue-router'
+import { onBeforeRouteLeave, onBeforeRouteUpdate } from 'vue-router'
 import { sameUnitValue } from '@/features/worksets/draft-intents'
 
 /**
@@ -110,9 +110,17 @@ export function useSettingsForm<S extends object>(options: SettingsFormOptions<S
     }
   }
 
-  // Leaving with unapplied changes asks first: in-app by route, and by closing
-  // the tab.
+  // Leaving with unapplied changes asks first: in-app by route (both leaving
+  // and switching libraries on a reused route), and by closing the tab.
   onBeforeRouteLeave(() => !dirty.value || window.confirm('有未应用的设置修改，确定放弃吗？'))
+  onBeforeRouteUpdate((to, from) => {
+    if (to.params.libraryId === from.params.libraryId || !dirty.value)
+      return true
+    if (!window.confirm('有未应用的设置修改，确定放弃吗？'))
+      return false
+    discard()
+    return true
+  })
   const warnBeforeUnload = (event: BeforeUnloadEvent) => {
     if (dirty.value)
       event.preventDefault()

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { RouteLocationRaw } from 'vue-router'
 import type { MemberFilter } from '@/app/route-params'
 import type { MemberConclusion } from '@/features/worksets/plan-readers'
 import type { ExecutionScope, WorksetMember } from '@/lib/api/types'
@@ -39,10 +40,11 @@ import { useWorksetUiStore } from '@/stores/workset-ui'
  * points back to the overview, where a scope is chosen.
  *
  * Detail and edit entries are child routes rendered in the carrier the
- * container chose: inline beside the list on wide, a modal sheet on mid, the
- * full main view on narrow, one carrier at a time. A member's file page takes
- * the main area while the list stays mounted behind it, so returning keeps the
- * selection, the filters and the scroll position.
+ * container chose: inline beside the list on wide, a modal sheet on mid; on
+ * narrow, member drill-downs take the main area while execution & settings
+ * live in the inline control cabin. A member's file page takes the main area
+ * while the list stays mounted behind it, so returning keeps the selection,
+ * the filters and the scroll position.
  */
 const route = useRoute()
 const router = useRouter()
@@ -115,7 +117,7 @@ const { librariesData } = useLibraryList()
 const activeLibrary = computed(() => librariesData.value.find(library => library.id === libraryId.value) ?? null)
 const rootPath = computed(() => activeLibrary.value?.root_path ?? null)
 const libraryDisplayName = computed(() => record.value?.library?.name ?? activeLibrary.value?.name ?? null)
-/** Below the wide tier the dossier is a drawer, closed again by any jump. */
+/** Below the wide tier the dossier is a drawer (mid) or inline cabin (narrow), closed again by any jump. */
 const fileDrawerOpen = ref(false)
 watch(filesDirId, () => {
   fileDrawerOpen.value = false
@@ -440,7 +442,7 @@ const narrowDockLabel = computed(() => {
   if (filesOpen.value)
     return '目录文件'
   if (isCabinRoute.value)
-    return settingsOpen.value ? '全局设置' : '执行与计划'
+    return settingsOpen.value ? '全局设置' : '执行结果'
   if (isMemberDrilldown.value)
     return carrierTitle.value
   return '转换'
@@ -450,15 +452,34 @@ const narrowDockCount = computed(() => (!filesOpen.value && !detailOpen.value &&
   ? members.value.length
   : null))
 
+const narrowCabinOpen = computed(() => (filesOpen.value
+  ? fileDrawerOpen.value
+  : (record.value ? isCabinRoute.value : settingsOpen.value)))
+
+const cabinReturnRoute = ref<RouteLocationRaw | null>(null)
+watch([
+  libraryId,
+  () => route.name,
+], ([, name]) => {
+  if (name !== 'conversion-execution' && name !== 'conversion-settings')
+    cabinReturnRoute.value = null
+})
+
 function toggleNarrowCabin() {
   if (filesOpen.value) {
     fileDrawerOpen.value = !fileDrawerOpen.value
     return
   }
-  if (isCabinRoute.value) {
-    void closeDetail()
+  if (narrowCabinOpen.value) {
+    const backTo = cabinReturnRoute.value
+    cabinReturnRoute.value = null
+    if (backTo)
+      void router.push(backTo)
+    else
+      void closeDetail()
     return
   }
+  cabinReturnRoute.value = isMemberDrilldown.value ? route.fullPath : null
   void router.push({
     name: record.value ? 'conversion-execution' : 'conversion-settings',
     params: { libraryId: libraryId.value },
@@ -491,9 +512,8 @@ const parentLink = computed(() => {
     :context-page="currentPage"
     :context-back-to="parentLink.to"
     :context-back-label="parentLink.label"
-    :cabin-open="filesOpen ? fileDrawerOpen : isCabinRoute"
+    :cabin-open="narrowCabinOpen"
     :cabin-label="filesOpen ? '档案' : '控制舱'"
-    :cabin-dirty="!filesOpen && editor.isDirty"
     :has-cabin="filesOpen ? Boolean(filesDirId) : true"
     dock-tag="03"
     :dock-label="narrowDockLabel"
@@ -546,7 +566,7 @@ const parentLink = computed(() => {
       <!-- The record is gone or the library has none: the workbench says which
            and offers the one action that makes sense (ADR 0001). -->
       <div
-        v-if="!recordQuery.isPending.value && !record && !(tier === 'narrow' && isCabinRoute)"
+        v-if="!recordQuery.isPending.value && !record && !(tier === 'narrow' && settingsOpen)"
         class="grid min-h-0 flex-1 place-items-center px-6 text-center"
         data-testid="no-record"
       >
@@ -747,7 +767,7 @@ const parentLink = computed(() => {
               : 'border-transparent text-[var(--text-secondary)] hover:bg-muted/60'"
             @click="openExecution()"
           >
-            执行与计划
+            执行结果
           </button>
           <button
             type="button"

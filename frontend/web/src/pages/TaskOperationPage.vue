@@ -54,8 +54,8 @@ import {
  * Laid out like the overview: the centre column holds the long lists (the
  * rename preview, the members a run needs a look at) under the shared
  * operation header and a 48px toolbar; the cabin — the settings plate, the
- * EXECUTION plate and, for 识别, the COVERS plate — is the wide tier's detail
- * column and the 控制舱 sheet below it.
+ * EXECUTION plate and, for 识别, the COVERS plate — sits in the wide tier's
+ * detail column, the mid tier's 控制舱 sheet, and the narrow inline cabin.
  */
 const props = defineProps<{ operation: OperationType }>()
 const operation = computed(() => props.operation)
@@ -394,7 +394,7 @@ watch(
 
 <template>
   <!-- The cabin is drawn once and mounted where the tier puts it: the wide
-       detail column, or the 控制舱 sheet. -->
+       detail column, the mid 控制舱 sheet, or the narrow inline cabin. -->
   <DefineCabin v-slot="{ inDrawer }">
     <component
       :is="isMetadata ? MetadataSettingsFields : RenameSettingsFields"

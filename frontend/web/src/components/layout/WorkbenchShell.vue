@@ -43,7 +43,6 @@ const props = withDefaults(
     dockTag?: string
     dockLabel?: string
     dockCount?: number | null
-    hideBottomDock?: boolean
   }>(),
   {
     navTitle: '工作集',
@@ -60,7 +59,6 @@ const props = withDefaults(
     dockTag: '',
     dockLabel: '',
     dockCount: null,
-    hideBottomDock: false,
   },
 )
 
@@ -157,7 +155,7 @@ function onDrawerClick(event: MouseEvent) {
             <ChevronLeft class="size-4" />
           </RouterLink>
           <div class="min-w-0 flex-1">
-            <p class="truncate font-heading text-sm font-semibold leading-tight" :title="contextTitle">{{ contextTitle }}</p>
+            <h1 class="truncate font-heading text-sm font-semibold leading-tight" :title="contextTitle">{{ contextTitle }}</h1>
             <p v-if="contextPage" class="truncate text-xs leading-tight text-[var(--text-muted)]" :title="contextPage">
               {{ contextPage }}
             </p>
@@ -213,6 +211,8 @@ function onDrawerClick(event: MouseEvent) {
           <!-- Narrow: inline Control Cabin replaces the modal Sheet drawer. -->
           <div
             v-if="narrow && cabinOpen"
+            role="region"
+            :aria-label="cabinLabel"
             class="flex min-h-0 min-w-0 flex-1 flex-col overflow-y-auto substrate"
             data-testid="workbench-cabin-inline"
           >
@@ -235,10 +235,11 @@ function onDrawerClick(event: MouseEvent) {
            unified narrow thumb dock so selections remain actionable without losing dock access. -->
       <slot name="bottom" :tier="tier" />
 
-      <!-- Narrow unified thumb dock: Index trigger + current context indicator + inline cabin toggle. -->
+      <!-- Narrow unified thumb dock: Index trigger + current context indicator + inline cabin toggle.
+           The outer safe area lives on AppShell's main column (DESIGN.md §8). -->
       <footer
-        v-if="narrow && !hideBottomDock"
-        class="flex min-h-[52px] shrink-0 items-center gap-2 border-t border-[var(--wire-strong)] bg-background px-2.5 py-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))]"
+        v-if="narrow"
+        class="flex min-h-[52px] shrink-0 items-center gap-2 edge-top bg-background px-2.5 py-1.5"
         data-testid="workbench-bottom-dock"
       >
         <button
@@ -248,7 +249,7 @@ function onDrawerClick(event: MouseEvent) {
           aria-controls="workbench-nav"
           :aria-label="drawerOpen ? '关闭索引' : '打开导航'"
           data-testid="workbench-nav-toggle"
-          class="flex size-10 shrink-0 items-center justify-center border border-[var(--wire-control)] bg-card text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="flex size-10 shrink-0 items-center justify-center border border-[var(--wire-control)] bg-card text-foreground transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           @click="toggleNav"
         >
           <Equal class="size-4" aria-hidden="true" />
@@ -258,7 +259,7 @@ function onDrawerClick(event: MouseEvent) {
           type="button"
           :aria-expanded="drawerOpen"
           data-testid="workbench-dock-indicator"
-          class="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="flex min-h-10 min-w-0 flex-1 items-center gap-1.5 px-2 py-1 text-left transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
           @click="toggleNav"
         >
           <span
@@ -283,7 +284,7 @@ function onDrawerClick(event: MouseEvent) {
           type="button"
           :aria-pressed="cabinOpen"
           data-testid="open-cabin"
-          class="flex h-10 shrink-0 items-center gap-1.5 border px-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+          class="flex h-10 shrink-0 items-center gap-1.5 border px-3 text-xs font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none pointer-coarse:min-h-11"
           :class="cabinOpen
             ? 'border-[var(--wire-strong)] bg-primary text-primary-foreground'
             : 'border-[var(--wire-control)] bg-card text-foreground hover:bg-muted'"
@@ -323,7 +324,7 @@ function onDrawerClick(event: MouseEvent) {
         <DialogTitle class="sr-only">{{ navTitle }}</DialogTitle>
         <DialogDescription class="sr-only">工作台内的页面入口，一次展示一层</DialogDescription>
         <div class="flex h-12 shrink-0 items-center justify-between border-b border-[var(--wire-fine)] px-5">
-          <span class="font-mono text-2xs uppercase tracking-[var(--track-eyebrow)] text-[var(--text-muted)]">
+          <span class="font-mono text-2xs uppercase tracking-[var(--track-caps)] text-[var(--text-muted)]">
             INDEX
           </span>
           <button

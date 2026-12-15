@@ -19,7 +19,7 @@ const (
 	// written back after every batch, and once more when the pass is stopped.
 	mediaBatchSize = 64
 	// mediaRetryDelay paces the retries of a pass that was refused admission or
-	// preempted; a kicked pass keeps retrying until it has run to the end.
+	// preempted. Only global requests retry indefinitely.
 	mediaRetryDelay = 2 * time.Second
 )
 
@@ -64,7 +64,7 @@ type MediaEnricher struct {
 	// every root, and distinct roots in arrival order. kick only wakes Run.
 	pendingMu     sync.Mutex
 	pendingGlobal bool
-	pendingRoots  []string
+	pendingRoots  []mediaRequest
 
 	// status is the pass's published state (see publish); statusHub signals its
 	// changes, separately from hub so measured facts and progress stay distinct.
@@ -77,6 +77,15 @@ type MediaEnricher struct {
 	Workers int
 }
 
+type mediaRequest struct {
+	root      string
+	requested time.Time
+}
+
+func (r mediaRequest) expired() bool {
+	return r.root != "" && time.Since(r.requested) >= 10*time.Minute
+}
+
 // NewMediaEnricher creates the enricher. A nil begin runs every pass without
 // admission, the state tests run in.
 func NewMediaEnricher(store MediaFactsStore, prober MediaProber, begin BeginBackground) *MediaEnricher {
@@ -84,6 +93,10 @@ func NewMediaEnricher(store MediaFactsStore, prober MediaProber, begin BeginBack
 		store: store, prober: prober, begin: begin, kick: make(chan struct{}, 1),
 		status: MediaFactsStatus{State: MediaFactsIdle, Libraries: []LibraryMediaCounts{}},
 	}
+}
+
+func (e *MediaEnricher) pendingIndex(root string) int {
+	return slices.IndexFunc(e.pendingRoots, func(r mediaRequest) bool { return r.root == root })
 }
 
 // Kick asks for a pass over every root. It never blocks: a kick that arrives
@@ -97,8 +110,14 @@ func (e *MediaEnricher) KickRoot(root string) {
 	e.pendingMu.Lock()
 	if root == "" {
 		e.pendingGlobal = true
-	} else if !slices.Contains(e.pendingRoots, root) {
-		e.pendingRoots = append(e.pendingRoots, root)
+	} else {
+		// Drop the monotonic reading so suspend counts toward the admission window.
+		req := mediaRequest{root, time.Now().Round(0)}
+		if i := e.pendingIndex(root); i >= 0 {
+			e.pendingRoots[i] = req
+		} else {
+			e.pendingRoots = append(e.pendingRoots, req)
+		}
 	}
 	e.pendingMu.Unlock()
 	select {
@@ -122,15 +141,15 @@ func (e *MediaEnricher) Run(ctx context.Context) {
 // pass serves the pending requests one scope at a time and publishes idle once
 // none is left, so a request arriving meanwhile keeps it running.
 func (e *MediaEnricher) pass(ctx context.Context) {
-	root, ok := e.take()
+	req, ok := e.take()
 	if !ok {
 		return
 	}
 	for ok {
-		if !e.serve(ctx, root) {
+		if !e.serve(ctx, req) {
 			return
 		}
-		root, ok = e.take()
+		req, ok = e.take()
 	}
 	e.settle(ctx, MediaFactsIdle, "", pastEveryPath)
 }
@@ -141,16 +160,16 @@ func (e *MediaEnricher) pass(ctx context.Context) {
 // scope (see restart) sends it back to the beginning before its next admission
 // attempt, so files before the cursor are always ones measured since the latest
 // such request. False means the process is shutting down.
-func (e *MediaEnricher) serve(ctx context.Context, root string) bool {
+func (e *MediaEnricher) serve(ctx context.Context, req mediaRequest) bool {
 	after := ""
 	for {
-		if e.restart(&root) {
+		if e.restart(&req) {
 			after = ""
 		}
-		if e.admitted(ctx, root, &after) {
+		if req.expired() || e.admitted(ctx, req, &after) {
 			return ctx.Err() == nil
 		}
-		e.settle(ctx, MediaFactsPaused, root, after)
+		e.settle(ctx, MediaFactsPaused, req.root, after)
 		if !sleep(ctx, mediaRetryDelay) {
 			return false
 		}
@@ -159,32 +178,33 @@ func (e *MediaEnricher) serve(ctx context.Context, root string) bool {
 
 // take removes the next request to serve: a global one first, which covers
 // every pending root, otherwise the oldest root.
-func (e *MediaEnricher) take() (string, bool) {
+func (e *MediaEnricher) take() (mediaRequest, bool) {
 	e.pendingMu.Lock()
 	defer e.pendingMu.Unlock()
 	if e.pendingGlobal {
 		e.pendingGlobal, e.pendingRoots = false, nil
-		return "", true
+		return mediaRequest{}, true
 	}
 	if len(e.pendingRoots) == 0 {
-		return "", false
+		return mediaRequest{}, false
 	}
-	root := e.pendingRoots[0]
+	req := e.pendingRoots[0]
 	e.pendingRoots = e.pendingRoots[1:]
-	return root, true
+	return req, true
 }
 
 // restart takes a pending request that covers the running scope: a global one,
 // which widens a root's pass to every root, or a repeat of the same scope.
 // Other roots stay pending for their own passes.
-func (e *MediaEnricher) restart(root *string) bool {
+func (e *MediaEnricher) restart(req *mediaRequest) bool {
 	e.pendingMu.Lock()
 	defer e.pendingMu.Unlock()
 	if e.pendingGlobal {
-		e.pendingGlobal, e.pendingRoots, *root = false, nil, ""
+		e.pendingGlobal, e.pendingRoots, *req = false, nil, mediaRequest{}
 		return true
 	}
-	if i := slices.Index(e.pendingRoots, *root); i >= 0 {
+	if i := e.pendingIndex(req.root); i >= 0 {
+		*req = e.pendingRoots[i]
 		e.pendingRoots = slices.Delete(e.pendingRoots, i, i+1)
 		return true
 	}
@@ -202,7 +222,7 @@ func (e *MediaEnricher) settle(ctx context.Context, state MediaFactsState, root,
 // admitted runs batches while it holds the slot. It reports true when the pass
 // is over: every candidate visited, or the store failing (the next kick tries
 // again). False means refused or preempted: retry later.
-func (e *MediaEnricher) admitted(ctx context.Context, root string, after *string) bool {
+func (e *MediaEnricher) admitted(ctx context.Context, req mediaRequest, after *string) bool {
 	passCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	release := func() {}
@@ -213,6 +233,10 @@ func (e *MediaEnricher) admitted(ctx context.Context, root string, after *string
 		}
 	}
 	defer release()
+	if req.expired() {
+		return true
+	}
+	root := req.root
 	e.settle(ctx, MediaFactsRunning, root, *after)
 
 	for passCtx.Err() == nil {

@@ -151,6 +151,12 @@ HDD stops the listener and closes the change window while allowing a running
 scan to finish. Marking a library remote also cancels automatic attempts in
 progress. Both transitions retain dirty directories and set `catch_up_pending`.
 
+Automatic scans request background media facts only for their own library.
+Each admission, including retries after refusal or preemption, must occur
+within ten minutes of the latest request for that library. Queue time and
+system suspend count. Expiry leaves missing facts for a future request.
+An admitted pass can continue, and global requests have no expiry.
+
 ### Local change signals
 
 Enabled local libraries listen for changes: with inotify on Linux, and on

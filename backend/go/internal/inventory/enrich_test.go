@@ -508,3 +508,69 @@ func TestMediaFactsRootKickStaysInItsRoot(t *testing.T) {
 		}
 	})
 }
+
+func TestMediaFactsRootExpiry(t *testing.T) {
+	for _, preempt := range []bool{false, true} {
+		t.Run(fmt.Sprintf("preempt=%t", preempt), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gate := admission.NewGate(nil)
+				store := newFactsStore(1)
+				store.missing["/other/song"] = "audio/mpeg"
+				e := inventory.NewMediaEnricher(store, &slowProber{}, gate.BeginBackground)
+				runEnricher(t, e)
+				if preempt {
+					e.KickRoot("/lib")
+					synctest.Wait()
+				}
+				release, err := gate.BeginScan()
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !preempt {
+					e.KickRoot("/lib")
+				}
+				e.KickRoot("/other")
+				synctest.Wait()
+				if e.Status().State != inventory.MediaFactsPaused {
+					t.Fatal(e.Status())
+				}
+				signals, stop := e.SubscribeStatus()
+				defer stop()
+				<-signals
+				time.Sleep(10 * time.Minute)
+				synctest.Wait()
+				if len(signals) == 0 || e.Status().State != inventory.MediaFactsIdle {
+					t.Errorf("missing idle notification: %+v", e.Status())
+				}
+				release()
+				time.Sleep(time.Minute)
+				if _, written := store.counts(); written != 0 {
+					t.Errorf("expired requests wrote %d files", written)
+				}
+				e.KickRoot("/lib")
+				time.Sleep(time.Second)
+				if _, written := store.counts(); written != 1 {
+					t.Errorf("fresh request wrote %d files", written)
+				}
+			})
+		})
+	}
+}
+
+func TestMediaFactsRootExpiresDuringAdmission(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := newFactsStore(1)
+		released := false
+		e := inventory.NewMediaEnricher(store, &slowProber{}, func(func()) (func(), error) {
+			time.Sleep(10 * time.Minute)
+			return func() { released = true }, nil
+		})
+		runEnricher(t, e)
+		e.KickRoot("/lib")
+		time.Sleep(11 * time.Minute)
+		synctest.Wait()
+		if _, written := store.counts(); !released || written != 0 || e.Status().State != inventory.MediaFactsIdle {
+			t.Fatalf("released=%v written=%d status=%+v", released, written, e.Status())
+		}
+	})
+}

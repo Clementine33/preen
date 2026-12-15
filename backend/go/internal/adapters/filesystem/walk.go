@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"unicode/utf8"
 
 	"golang.org/x/sync/errgroup"
@@ -21,7 +22,7 @@ var dirEntryInfoFunc func(fs.DirEntry) (fs.FileInfo, error)
 // WalkRootEntriesParallel discovers work roots while bounded workers scan each
 // work sequentially. Classification directories are traversed by the discoverer.
 // Observed entries are emitted once; reusable directories carry their direct files.
-// The library root is observed as a classification directory; recovery subtrees are excluded.
+// The library root is observed as a classification directory; recovery subtrees and symbolic links are excluded.
 func WalkRootEntriesParallel(
 	ctx context.Context,
 	rootPath, basePath string,
@@ -181,6 +182,8 @@ func listObservedDirectory(
 	if err != nil {
 		return nil, err
 	}
+	// Links stay out of the inventory: reading one could reach another library's disk (ADR 0022).
+	entries = slices.DeleteFunc(entries, func(d fs.DirEntry) bool { return d.Type()&fs.ModeSymlink != 0 })
 	if directory != nil {
 		if directory.Carried {
 			directory.Carried = matchingEntries(entries, retained.Entries, basePath)

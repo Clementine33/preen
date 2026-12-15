@@ -64,7 +64,7 @@ func TestWorkWalkSkipsRecoveryDirectoriesAtEveryDepth(t *testing.T) {
 	}
 }
 
-func TestWorkWalkDoesNotFollowLinksOrRepeatNestedWorkRoots(t *testing.T) {
+func TestWorkWalkSkipsLinksAndDoesNotRepeatNestedWorkRoots(t *testing.T) {
 	root := t.TempDir()
 	work := filepath.Join(root, "分类", "RJ000001", "RJ000002")
 	if err := os.MkdirAll(work, 0o755); err != nil {
@@ -96,11 +96,11 @@ func TestWorkWalkDoesNotFollowLinksOrRepeatNestedWorkRoots(t *testing.T) {
 			roots++
 		}
 	}
-	if len(seen) != 6 || roots != 1 {
+	if len(seen) != 5 || roots != 1 {
 		t.Fatalf("entries=%d roots=%d: %+v", len(seen), roots, seen)
 	}
-	if seen[filepath.Join(root, "RJ000003 link")].IsDir {
-		t.Fatal("directory link followed")
+	if _, found := seen[filepath.Join(root, "RJ000003 link")]; found {
+		t.Fatal("directory link observed")
 	}
 }
 

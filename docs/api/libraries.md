@@ -267,6 +267,13 @@ is logged at `warn` (`scan skipped unaddressable name`, see
 Member refreshes and selected-folder scans skip such names without reporting
 them. Rename the entry outside Preen and rescan.
 
+Symbolic links below the library root, to files or directories, are left out of
+the inventory by every scan and refresh: not followed, not counted and not
+reported. The configured root itself may be a link. A link row stored by an
+earlier version disappears when a scan next lists its directory; an unchanged
+directory can be carried over without listing, so run one Full Rescan to remove
+them all.
+
 `Delete/` is a reserved recovery directory name at every depth. Such directories
 and their descendants are skipped before reading their metadata or traversing
 them, including old library-level recovery directories. They are not stored in

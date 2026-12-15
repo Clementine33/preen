@@ -151,29 +151,51 @@ func TestScanNonleafSameNameReplacementWaitsForFreshMtime(t *testing.T) {
 	}
 }
 
-func TestScanNonleafReuseTreatsDirectorySymlinkAsFile(t *testing.T) {
+func TestScanLeavesSymlinksOutOfInventory(t *testing.T) {
 	f := newScanTree(t)
+	other := filepath.Join(t.TempDir(), "cover.jpg")
+	if err := os.WriteFile(other, []byte("other library"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	f.write("branch/child/track.mp3", "child")
 	f.write("branch/track.mp3", "old")
-	if err := os.Symlink(
-		filepath.FromSlash(f.root+"/branch/child"),
-		filepath.FromSlash(f.root+"/branch/link"),
-	); err != nil {
-		t.Skipf("symlink unavailable: %v", err)
-	}
-	setDirectoryMtime(t, f.root+"/branch", time.Now().Add(-time.Hour).Unix())
+	f.write("branch/cover.jpg", "cover")
+	old := time.Now().Add(-time.Hour).Unix()
+	setDirectoryMtime(t, f.root+"/branch", old)
 	f.scan()
-	before := inventoryEntry(t, f.repo, f.root+"/branch/track.mp3")
-	link := inventoryEntry(t, f.repo, f.root+"/branch/link")
-	if link.IsDir {
-		t.Fatalf("symlink became a directory: %+v", link)
+	inventoryEntry(t, f.repo, f.root+"/branch/cover.jpg")
+
+	link := func(target, rel string) {
+		t.Helper()
+		if err := os.Symlink(target, filepath.FromSlash(f.root+"/"+rel)); err != nil {
+			t.Skipf("symlink unavailable: %v", err)
+		}
 	}
+	requireNoLinks := func() {
+		t.Helper()
+		for _, rel := range []string{"branch/cover.jpg", "branch/link"} {
+			if rows, err := f.repo.ListEntriesUnderPath(f.root + "/" + rel); err != nil || len(rows) != 0 {
+				t.Fatalf("link %s is in the inventory: %+v, %v", rel, rows, err)
+			}
+		}
+	}
+	// A stored row goes away once its name is a link, even with a stale directory mtime.
+	if err := os.Remove(filepath.FromSlash(f.root + "/branch/cover.jpg")); err != nil {
+		t.Fatal(err)
+	}
+	link(other, "branch/cover.jpg")
+	link(filepath.FromSlash(f.root+"/branch/child"), "branch/link")
+	setDirectoryMtime(t, f.root+"/branch", old)
+	f.scan()
+	requireNoLinks()
+
+	// Skipped links do not count as a listing mismatch, so the directory is still reused.
+	before := inventoryEntry(t, f.repo, f.root+"/branch/track.mp3")
 	f.write("branch/track.mp3", "rewritten longer audio")
 	f.scan()
 	if got := inventoryEntry(t, f.repo, f.root+"/branch/track.mp3"); !reflect.DeepEqual(before, got) {
-		t.Fatalf("symlink caused false listing mismatch: %+v", got)
+		t.Fatalf("link caused a false listing mismatch: %+v", got)
 	}
-	if got := inventoryEntry(t, f.repo, f.root+"/branch/link"); !reflect.DeepEqual(link, got) {
-		t.Fatalf("carried symlink changed: %+v", got)
-	}
+	f.scan(inventory.WithFullScan())
+	requireNoLinks()
 }

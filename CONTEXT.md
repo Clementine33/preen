@@ -234,7 +234,7 @@ A directory organizing paths above Work Roots, with no work binding of its own. 
 _Avoid_: Selecting a category as one processing member.
 
 **Library Scan**:
-Observing one whole Library root and reconciling its inventory with what is on disk. When a directory's entries have provably not been added, removed or renamed since it was last listed, and no change has been signalled inside it since, the files directly inside it are carried over rather than observed again. A file rewritten in place inside such a directory is therefore noticed only by an Automatic Scan of a watched Library, a Full Rescan or a Member Files refresh, and a change made moments before the scan, while the client still reports the directory's earlier state, may be noticed by a later scan rather than this one.
+Observing one whole Library root and reconciling its inventory with what is on disk. Symbolic links below the root are left out of the inventory. When a directory's entries have provably not been added, removed or renamed since it was last listed, and no change has been signalled inside it since, the files directly inside it are carried over rather than observed again. A file rewritten in place inside such a directory is therefore noticed only by an Automatic Scan of a watched Library, a Full Rescan or a Member Files refresh, and a change made moments before the scan, while the client still reports the directory's earlier state, may be noticed by a later scan rather than this one.
 _Avoid_: "Incremental scan" — the scan still accounts for every directory, it only re-observes fewer files.
 
 **Automatic Scan**:

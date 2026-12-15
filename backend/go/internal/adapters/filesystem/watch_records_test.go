@@ -31,7 +31,7 @@ func notifyRecords(names ...[]uint16) []byte {
 func units(s string) []uint16 { return utf16.Encode([]rune(s)) }
 
 func TestWatchNotifyRecords(t *testing.T) {
-	parents, err := filesystem.ParseNotifyRecordsForTest(`C:\Music`, notifyRecords(
+	parents, err := filesystem.NotifyParserForTest(`C:\Music`)(notifyRecords(
 		units(`a\b\song`),
 		units(`旧\RJ1`), units(`新\分类\RJ1`), // Both ends of one rename.
 		units(`song`),
@@ -45,9 +45,40 @@ func TestWatchNotifyRecords(t *testing.T) {
 	if want := []string{"a/b", "旧", "新/分类", "", "a"}; !slices.Equal(parents, want) {
 		t.Fatalf("parents %q, want %q", parents, want)
 	}
-	parents, _ = filesystem.ParseNotifyRecordsForTest("/music", notifyRecords(units(`delete\x`)))
+	parents, _ = filesystem.NotifyParserForTest("/music")(notifyRecords(units(`delete\x`)))
 	if len(parents) != 1 {
 		t.Fatal("POSIX roots compare recovery names case-sensitively", parents)
+	}
+}
+
+// A folder's own modified record repeats the change beneath it, until the path
+// stops being that folder.
+func TestWatchNotifyFolderModification(t *testing.T) {
+	parse := filesystem.NotifyParserForTest(`C:\Music`)
+	const added, removed, modified, renamedOld = 1, 2, 3, 4
+	for i, step := range []struct {
+		action uint32
+		path   string
+		want   []string
+	}{
+		{modified, `artist\work`, []string{"artist"}}, // Not yet known to be a folder.
+		{added, `artist\work\song`, []string{"artist/work"}},
+		{modified, `artist\work`, nil},
+		{modified, `artist`, nil},
+		{modified, `artist\work\song`, []string{"artist/work"}},
+		{removed, `artist\work`, []string{"artist"}},
+		{added, `artist\work`, []string{"artist"}},
+		{modified, `artist\work`, []string{"artist"}}, // Now a file of that name.
+		{added, `artist\work2\cd\song`, []string{"artist/work2/cd"}},
+		{renamedOld, `artist`, []string{""}},
+		{modified, `artist\work2\cd`, []string{"artist/work2"}}, // Moved away with its parent.
+	} {
+		buf := notifyRecords(units(step.path))
+		binary.LittleEndian.PutUint32(buf[4:], step.action)
+		parents, err := parse(buf)
+		if err != nil || !slices.Equal(parents, step.want) {
+			t.Fatalf("step %d %s: parents %q, err %v, want %q", i, step.path, parents, err, step.want)
+		}
 	}
 }
 
@@ -69,7 +100,7 @@ func TestWatchNotifyRecordsOverflow(t *testing.T) {
 		"odd name length": oddName,
 		"empty name":      make([]byte, 12),
 	} {
-		parents, err := filesystem.ParseNotifyRecordsForTest(`C:\Music`, buf)
+		parents, err := filesystem.NotifyParserForTest(`C:\Music`)(buf)
 		if !errors.Is(err, autoscan.ErrOverflow) || parents != nil {
 			t.Errorf("%s: %q, %v", name, parents, err)
 		}

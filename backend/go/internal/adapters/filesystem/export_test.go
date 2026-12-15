@@ -24,4 +24,8 @@ func SetDirEntryInfoFuncForTest(fn func(fs.DirEntry) (fs.FileInfo, error)) (rest
 	return func() { dirEntryInfoFunc = nil }
 }
 
-var ParseNotifyRecordsForTest = parseNotifyRecords
+// NotifyParserForTest parses completions of one watch, which share known folders.
+func NotifyParserForTest(root string) func([]byte) ([]string, error) {
+	folders := notifyFolders{}
+	return func(buf []byte) ([]string, error) { return parseNotifyRecords(root, buf, folders) }
+}

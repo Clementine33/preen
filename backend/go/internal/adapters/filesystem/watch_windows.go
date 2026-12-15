@@ -61,6 +61,7 @@ type windowsWatch struct {
 func (w *windowsWatch) read(ctx context.Context, root string, events autoscan.WatchEvents) error {
 	buf := unsafe.Slice((*byte)(unsafe.Pointer(&w.buf[0])), notifyBufferSize)
 	ready := events.Ready
+	folders := notifyFolders{}
 	for {
 		if err := windows.ResetEvent(w.overlapped.HEvent); err != nil {
 			return err
@@ -87,7 +88,7 @@ func (w *windowsWatch) read(ctx context.Context, root string, events autoscan.Wa
 		if err != nil {
 			return watchError(err)
 		}
-		parents, err := parseNotifyRecords(root, buf[:n])
+		parents, err := parseNotifyRecords(root, buf[:n], folders)
 		if err != nil {
 			return err
 		}

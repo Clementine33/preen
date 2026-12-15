@@ -112,6 +112,34 @@ func TestWindowsWatchSubtree(t *testing.T) {
 	wait("new/deep")
 }
 
+// A change inside a work must not signal the folder above it: that folder is
+// outside every Work Root, so the scan would widen to the whole library.
+func TestWindowsWatchFileChangeStaysInItsDirectory(t *testing.T) {
+	root := t.TempDir()
+	for _, dir := range []string{`artist\work`, `end`} {
+		if err := os.MkdirAll(filepath.Join(root, dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait, _ := startWindowsWatch(t, root)
+	song := filepath.Join(root, `artist\work\song`)
+	for _, data := range []string{"track", "longer track"} {
+		if err := os.WriteFile(song, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Remove(song); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second) // The folder's own timestamp record may trail the file's.
+	if err := os.WriteFile(filepath.Join(root, `end\marker`), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if seen := wait("end"); !slices.Contains(seen, "artist/work") || slices.Contains(seen, "artist") {
+		t.Fatalf("signals = %q, want artist/work without artist", seen)
+	}
+}
+
 func TestWindowsWatchLongPath(t *testing.T) {
 	root := longDir(t)
 	if err := os.Mkdir(filepath.Join(root, "work"), 0o700); err != nil {

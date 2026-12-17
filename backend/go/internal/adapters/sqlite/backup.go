@@ -7,13 +7,14 @@ import (
 	"path/filepath"
 )
 
-// backupDatabase snapshots committed WAL content as well as the main file.
-func backupDatabase(db *sql.DB, dbPath string) (string, error) {
+// backupDatabase snapshots committed WAL content as well as the main file. label
+// goes into the file name.
+func backupDatabase(db *sql.DB, dbPath, label string) (string, error) {
 	dir := filepath.Join(filepath.Dir(dbPath), "backups")
 	if checkErr := os.MkdirAll(dir, 0700); checkErr != nil {
 		return "", checkErr
 	}
-	file, err := os.CreateTemp(dir, filepath.Base(dbPath)+"-*.db")
+	file, err := os.CreateTemp(dir, filepath.Base(dbPath)+"-"+label+"*.db")
 	if err != nil {
 		return "", err
 	}

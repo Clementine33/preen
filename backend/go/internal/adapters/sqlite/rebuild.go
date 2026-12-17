@@ -61,5 +61,5 @@ func backupDevelopmentDatabase(dbPath string) (string, error) {
 	if _, ok := tables["goose_db_version"]; ok {
 		return "", fmt.Errorf("%w: cannot rebuild a release database", ErrIncompatibleDatabase)
 	}
-	return backupDatabase(db, dbPath)
+	return backupDatabase(db, dbPath, "")
 }

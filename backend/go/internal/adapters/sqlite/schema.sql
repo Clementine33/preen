@@ -188,7 +188,7 @@ CREATE TABLE libraries (
     intake_rename INTEGER NOT NULL DEFAULT 0 CHECK (intake_rename IN (0, 1)),
     intake_enabled_at TEXT,
     remote INTEGER NOT NULL DEFAULT 0 CHECK (remote IN (0, 1)),
-    auto_scan INTEGER NOT NULL DEFAULT 1 CHECK (auto_scan IN (0, 1))
+    auto_scan INTEGER NOT NULL DEFAULT 0 CHECK (auto_scan IN (0, 1))
 );
 
 CREATE UNIQUE INDEX idx_libraries_root_path ON libraries(root_path);

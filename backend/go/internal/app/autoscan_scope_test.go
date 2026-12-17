@@ -18,6 +18,18 @@ import (
 	"github.com/Clementine33/preen/backend/internal/librarypath"
 )
 
+func createAutoScanLibrary(t *testing.T, libs *library.Service, root string) *library.Library {
+	t.Helper()
+	lib, err := libs.Create("Music", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lib, err = libs.Patch(lib.ID, library.PatchRequest{AutoScan: new(true)}); err != nil {
+		t.Fatal(err)
+	}
+	return lib
+}
+
 // A change batch inside one Work Root rescans only that root against a real
 // library; a Classification Directory change rescans the whole library.
 func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
@@ -49,10 +61,7 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 		write("音乐/RJ000001/a.mp3")
 		write("音乐/RJ000002/b.mp3")
 		libs := library.NewService(repo, nil, repo, filesystem.ResolveMember)
-		lib, err := libs.Create("Music", root)
-		if err != nil {
-			t.Fatal(err)
-		}
+		lib := createAutoScanLibrary(t, libs, root)
 		entry := inventory.NewService(
 			inventory.NewPipeline(
 				sqlite.NewScanStaging(repo), filesystem.WalkRootEntriesParallel, filesystem.WalkFolderEntries, nil,
@@ -82,8 +91,7 @@ func TestChangedWorkRootScanOnRealLibrary(t *testing.T) {
 			t.Fatalf("initial work roots %q, %v", works, listErr)
 		}
 
-		on := true
-		if _, err = libs.Patch(lib.ID, library.PatchRequest{MetadataRefresh: &on}); err != nil {
+		if _, err = libs.Patch(lib.ID, library.PatchRequest{MetadataRefresh: new(true)}); err != nil {
 			t.Fatal(err)
 		}
 		write("音乐/RJ000001/new.mp3")

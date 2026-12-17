@@ -102,18 +102,18 @@ func TestLibraryEditRollsBackUnreadableRow(t *testing.T) {
  BEGIN UPDATE libraries SET created_at = NULL WHERE id = NEW.id; END`); err != nil {
 		t.Fatal(err)
 	}
-	disable := func(l *library.Library) error { l.AutoScan = false; return nil }
-	if _, err = repo.UpdateLibrary(lib.ID, disable); err == nil {
+	enable := func(l *library.Library) error { l.AutoScan = true; return nil }
+	if _, err = repo.UpdateLibrary(lib.ID, enable); err == nil {
 		t.Fatal("expected unreadable row")
 	}
 	got, err := repo.GetLibrary(lib.ID)
-	if err != nil || !got.AutoScan {
+	if err != nil || got.AutoScan {
 		t.Fatalf("edit escaped rollback: %+v, %v", got, err)
 	}
 }
 
 // TestLibrarySettingsEditOnlyTheirOwnField covers the remote and auto-scan
-// settings: a new library takes the defaults, an explicit false applies, and an
+// settings: a new library has both off, an explicit false applies, and an
 // edit of one field leaves another field's earlier edit in place.
 func TestLibrarySettingsEditOnlyTheirOwnField(t *testing.T) {
 	repo := newTestRepository(t)
@@ -121,18 +121,18 @@ func TestLibrarySettingsEditOnlyTheirOwnField(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if lib.Remote || !lib.AutoScan {
+	if lib.Remote || lib.AutoScan {
 		t.Fatalf("defaults: remote=%v auto_scan=%v", lib.Remote, lib.AutoScan)
 	}
 	if _, err = repo.UpdateLibrary(lib.ID, func(l *library.Library) error { l.Remote = true; return nil }); err != nil {
 		t.Fatal(err)
 	}
-	disable := func(l *library.Library) error { l.AutoScan = false; return nil }
-	if _, err = repo.UpdateLibrary(lib.ID, disable); err != nil {
+	enable := func(l *library.Library) error { l.AutoScan = true; return nil }
+	if _, err = repo.UpdateLibrary(lib.ID, enable); err != nil {
 		t.Fatal(err)
 	}
 	got, err := repo.GetLibrary(lib.ID)
-	if err != nil || !got.Remote || got.AutoScan || got.StorageClass != library.StorageHDD {
+	if err != nil || !got.Remote || !got.AutoScan || got.StorageClass != library.StorageHDD {
 		t.Fatalf("after separate edits: %+v, err = %v", got, err)
 	}
 	if _, err = repo.UpdateLibrary(
@@ -142,7 +142,7 @@ func TestLibrarySettingsEditOnlyTheirOwnField(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed, err := repo.ListLibraries()
-	if err != nil || len(listed) != 1 || listed[0].Remote || listed[0].AutoScan {
+	if err != nil || len(listed) != 1 || listed[0].Remote || !listed[0].AutoScan {
 		t.Fatalf("listed after explicit false: %+v, err = %v", listed, err)
 	}
 }

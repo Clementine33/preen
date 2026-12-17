@@ -34,7 +34,7 @@ func migrateRelease(db *sql.DB, dbPath string, migrations fs.FS) error {
 		return err
 	}
 	if current > 0 {
-		backup, err := backupDatabase(db, dbPath)
+		backup, err := backupDatabase(db, dbPath, fmt.Sprintf("v%d-", current))
 		if err != nil {
 			return fmt.Errorf("backup before migration: %w", err)
 		}

@@ -27,7 +27,7 @@ requires `root_path` to exist as a directory on the machine the backend runs on,
 otherwise 400 `LIBRARY_ROOT_INVALID`. Overlap and duplicate checks below stay
 lexical. The web client shows the root read-only once the library exists.
 New libraries default to `storage_class: "hdd"`, `remote: false` and
-`auto_scan: true`; the creation body carries none of them. `PATCH` applies only
+`auto_scan: false`; the creation body carries none of them. `PATCH` applies only
 the fields present (`name`, `storage_class`, `remote`, `auto_scan`, the intake
 switches in [libraryPatchRequest](schema/libraryPatchRequest.json)); any other
 `storage_class` value (including `""` and `null`) returns
@@ -109,12 +109,12 @@ disk are never touched. Deletion is blocked by active operation generation
 
 ## Automatic catch-up
 
-`catch_up_pending` means the inventory may need a catch-up scan. This flag
-lives in memory independently of `last_scan_*`. Enabled libraries start pending
-on every process start, creation or re-enablement. Loading an HDD configuration
-does no media checks or traversal. Turning off `auto_scan` or successfully
-deleting the library cancels its automatic work and discards the flag.
-Disabling automatic scanning leaves manual scans alone.
+`catch_up_pending` means the inventory may need a catch-up scan. This flag lives
+in memory independently of `last_scan_*`. Enabled libraries start pending on
+every process start and whenever `auto_scan` is turned on. Loading an HDD
+configuration does no media checks or traversal. Turning off `auto_scan` or
+successfully deleting the library cancels its automatic work and discards the
+flag. Disabling automatic scanning leaves manual scans alone.
 
 An explicit Member Files refresh (including opening that view), a file
 operation returning item results, a successful member folder rename, or the end

@@ -28,7 +28,7 @@ import (
 //go:embed build/appicon.png
 var appIcon []byte
 
-var version = "0.2.0-dev"
+var version = "0.0.0-dev"
 
 // Desktop exposes only the native host operations; all media operations use HTTP.
 type Desktop struct {

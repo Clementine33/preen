@@ -185,18 +185,18 @@ try {
   command(['start', missing])
   assert.notEqual(command(['wait', missing]), '0', 'LAN startup without a key must fail')
   assert(!command(['logs', missing]).includes('PREEN_BACKEND_READY'))
-  // A prior-release database exercises backup and fail-closed startup in the container.
-  // shortcut: no release has shipped goose migrations, so the baseline stands in for the previous
-  // release at version 7 and a successful 'upgrade' cannot be built; restore it with the first real migration.
+  // A v0.2.x database (the frozen baseline, migration 8) exercises upgrade, backup and fail-closed
+  // startup in the container.
   const migrations = new URL('../backend/go/internal/adapters/sqlite/migrations/', import.meta.url)
   const baseline = readdirSync(migrations).find(file => file.endsWith('_initial.sql'))
-  for (const scenario of ['backup-failure', 'migration-failure']) {
+  for (const scenario of ['upgrade', 'backup-failure', 'migration-failure']) {
     const path = join(scratch, `${scenario}.db`)
     const db = new DatabaseSync(path)
     db.exec(readFileSync(new URL(baseline, migrations), 'utf8'))
     db.exec(`CREATE TABLE goose_db_version (id INTEGER PRIMARY KEY AUTOINCREMENT, version_id INTEGER NOT NULL, is_applied INTEGER NOT NULL, tstamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
-      INSERT INTO goose_db_version(version_id,is_applied) VALUES (0,1),(7,1);`)
-    if (scenario === 'migration-failure') db.exec('CREATE TABLE cover_candidates (conflict TEXT)')
+      INSERT INTO goose_db_version(version_id,is_applied) VALUES (0,1),(8,1);
+      INSERT INTO libraries(id,name,root_path,root_path_key) VALUES ('kept','Kept','/media/audio','/media/audio');`)
+    if (scenario === 'migration-failure') db.exec('CREATE TABLE intake_ledger (conflict TEXT)')
     db.close()
     const migrationData = volume(scenario)
     init(migrationData, media)
@@ -206,8 +206,9 @@ try {
       `chown 1000:1000 /data/cache.db${scenario === 'backup-failure' ? '; mkdir /data/backups; chmod 500 /data/backups; chown 1000:1000 /data/backups' : ''}`])
     if (scenario === 'upgrade') {
       const upgraded = await ready(container)
-      assert.deepEqual((await api(upgraded, '/libraries')).libraries, [])
-      assert.match(command(['exec', container, 'sh', '-ec', 'ls /data/backups/cache.db-*.db']), /cache.db-/)
+      const [library] = (await api(upgraded, '/libraries')).libraries
+      assert.deepEqual([library.id, library.name, library.auto_scan], ['kept', 'Kept', false])
+      assert.match(command(['exec', container, 'sh', '-ec', 'ls /data/backups']), /^cache\.db-v8-\d+\.db$/)
       stop(container)
     } else {
       command(['start', container])
@@ -218,7 +219,7 @@ try {
       assert(!logs.includes(token))
     }
   }
-  console.log('Container smoke passed: login, read-only UID1000, pinned media tools, six audio inputs × five fd outputs (including covers), scan, thumbnail, conversion, move, recovery, persistence, missing key, release migration/backup failures, SIGTERM.')
+  console.log('Container smoke passed: login, read-only UID1000, pinned media tools, six audio inputs × five fd outputs (including covers), scan, thumbnail, conversion, move, recovery, persistence, missing key, release upgrade and migration/backup failures, SIGTERM.')
 } finally {
   for (const name of containers.reverse()) command(['rm', '-f', name])
   for (const name of volumes.reverse()) command(['volume', 'rm', name])

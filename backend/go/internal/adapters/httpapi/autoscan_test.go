@@ -17,6 +17,14 @@ import (
 	"github.com/Clementine33/preen/backend/internal/library/scan"
 )
 
+func setAutoScan(t *testing.T, engine http.Handler, id string, enabled bool) {
+	t.Helper()
+	w := doRequest(t, engine, http.MethodPatch, "/api/v1/libraries/"+id, map[string]bool{"auto_scan": enabled}, nil)
+	if w.Code != http.StatusOK {
+		t.Fatal(w.Body.String())
+	}
+}
+
 type wakeRecorder struct {
 	ids    []string
 	reason string
@@ -59,6 +67,8 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 			t.Fatalf("want pending=%t: %s", want, w.Body.String())
 		}
 	}
+	check(false)
+	setAutoScan(t, engine, id, true)
 	check(true)
 	scheduler.Wake(id)
 	select {
@@ -99,17 +109,18 @@ func TestLibraryCatchUpLifecycle(t *testing.T) {
 	scan(map[string]string{}, "completed")
 	check(false)
 	for _, enabled := range []bool{false, true} {
-		w := doRequest(t, engine, http.MethodPatch, path, map[string]bool{"auto_scan": enabled}, nil)
-		if w.Code != http.StatusOK {
-			t.Fatal(w.Body.String())
-		}
+		setAutoScan(t, engine, id, enabled)
 		check(enabled)
 	}
 	scan(map[string]string{"mode": "full"}, "completed")
 	check(false)
 	other := createLibraryViaAPI(t, engine, "Other", t.TempDir())
+	if pending, _ := scheduler.Status(other); pending {
+		t.Fatal("new library should not scan automatically")
+	}
+	setAutoScan(t, engine, other, true)
 	if pending, _ := scheduler.Status(other); !pending {
-		t.Fatal("new library should be pending")
+		t.Fatal("enabled library should be pending")
 	}
 	w := doRequest(t, engine, http.MethodDelete, "/api/v1/libraries/"+other, nil, nil)
 	if pending, _ := scheduler.Status(other); w.Code != http.StatusNoContent || pending {
@@ -121,6 +132,7 @@ func TestLibraryWatchReason(t *testing.T) {
 	w := &wakeRecorder{reason: "watch_limit"}
 	engine := newTestServer(t, func(d *httpapi.Dependencies, _ *sqlite.Repository) { d.AutoScan = w })
 	id := createLibraryViaAPI(t, engine, "Music", t.TempDir())
+	setAutoScan(t, engine, id, true)
 	path := "/api/v1/libraries"
 	for _, url := range []string{path, path + "/" + id} {
 		response := doRequest(t, engine, http.MethodGet, url, nil, nil)

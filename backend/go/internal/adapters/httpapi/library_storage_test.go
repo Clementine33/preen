@@ -109,7 +109,7 @@ func TestLibraryRemoteAndAutoScanPatch(t *testing.T) {
 		return [2]bool{*lib.Remote, *lib.AutoScan}
 	}
 	created := request("POST", "/libraries", `{"name":"music","root_path":"/music"}`, 201)
-	if got := settings(created); got != [2]bool{false, true} {
+	if got := settings(created); got != ([2]bool{}) {
 		t.Fatalf("new library remote, auto_scan = %v", got)
 	}
 	route := "/libraries/" + created.ID
@@ -117,9 +117,10 @@ func TestLibraryRemoteAndAutoScanPatch(t *testing.T) {
 		body string
 		want [2]bool
 	}{
-		{`{"remote":true}`, [2]bool{true, true}},
+		{`{"remote":true}`, [2]bool{true, false}},
+		{`{"auto_scan":true}`, [2]bool{true, true}},
+		{`{"name":"renamed"}`, [2]bool{true, true}},
 		{`{"auto_scan":false}`, [2]bool{true, false}},
-		{`{"name":"renamed"}`, [2]bool{true, false}},
 		{`{"remote":false,"auto_scan":true}`, [2]bool{false, true}},
 	} {
 		if got := settings(request("PATCH", route, step.body, 200)); got != step.want {

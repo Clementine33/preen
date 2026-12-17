@@ -33,7 +33,7 @@ To report a problem, use **Settings → Maintenance → Diagnostic log → Expor
 1. Stop the current instance with `docker compose down`.
 2. Back up the complete stopped `/data` and separately back up media. Database backups do not undo file changes.
 3. Set `PREEN_VERSION` in `.env` to the chosen exact release version, run `docker compose pull`, then `docker compose up -d` using the same mounts and UID/GID.
-4. Inspect `docker compose logs preen`. The credential-free `PREEN_BACKEND_READY version=… http_port=8765` line signals readiness. Existing release databases are backed up under `/data/backups/` before pending migrations; a backup or migration error stops startup. Configuration remains user-owned; new optional fields use defaults.
+4. Inspect `docker compose logs preen`. The credential-free `PREEN_BACKEND_READY version=… http_port=8765` line signals readiness. Existing release databases are backed up under `/data/backups/` before pending migrations, as `cache.db-v<migration version before the upgrade>-….db`; a backup or migration error stops startup. Configuration remains user-owned; new optional fields use defaults.
 
 Migration backups are retained without automatic cleanup. A failed migration may leave earlier successful migrations applied; after fixing the cause, restart the same new image to retry the remaining migrations. Never run multiple instances to work around an upgrade failure.
 
@@ -56,7 +56,7 @@ Source downloads use HTTP/1.1, a 15-second connect timeout and three retries; th
 
 The media build enables WAV, FLAC, MP3, AAC, M4A and Ogg/Opus inputs, the backend's five output formats, PCM precision variants, and PNG/JPEG cover streams. Keep the Dockerfile's codec/filter/container whitelist and the smoke test aligned when adding backend formats; a source build may take several minutes on a cold cache.
 
-The smoke test uses Node's built-in SQLite, the host FFmpeg to generate independent fixtures, and a Docker-compatible CLI. It creates uniquely named disposable containers and volumes, then removes only those resources. It probes all six input formats (including embedded MP3/M4A covers) and converts each into all five outputs over real `fd:` handles, then decodes and probes the results. It also checks login, read-only/non-root operation, scan, thumbnails, application conversion, file move, sibling recycling, persistence, missing-key rejection, graceful SIGTERM, and migration backup/failure behavior (a successful upgrade is not covered until the first post-baseline migration exists). To use Podman: `CONTAINER_ENGINE=podman node scripts/docker-smoke.mjs <local-image>`.
+The smoke test uses Node's built-in SQLite, the host FFmpeg to generate independent fixtures, and a Docker-compatible CLI. It creates uniquely named disposable containers and volumes, then removes only those resources. It probes all six input formats (including embedded MP3/M4A covers) and converts each into all five outputs over real `fd:` handles, then decodes and probes the results. It also checks login, read-only/non-root operation, scan, thumbnails, application conversion, file move, sibling recycling, persistence, missing-key rejection, graceful SIGTERM, a successful upgrade from a v0.2.x database, and fail-closed startup when the migration or its backup fails. To use Podman: `CONTAINER_ENGINE=podman node scripts/docker-smoke.mjs <local-image>`.
 
 
 ## Publish a release (maintainers)

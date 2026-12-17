@@ -2,7 +2,6 @@ package sqlite_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
@@ -10,23 +9,15 @@ import (
 	"github.com/Clementine33/preen/backend/internal/works"
 )
 
-func TestInitialReleaseCollectionsPreservePersonalData(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "cache.db")
-	repo, err := sqlite.NewRepository(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = repo.Close() })
-	if _, err := repo.DB().Exec(`
+func TestFrozenInitialUpgradePreservesPersonalData(t *testing.T) {
+	repo := upgradeFrozenInitial(t, `
         INSERT INTO works(id,collected_at,updated_at) VALUES
         ('RJ00000001','now','now'),('RJ00000002','now','now'),
         ('RJ00000003','now','now'),('RJ00000004','now','now');
         INSERT INTO work_user_data(work_id,rating,note) VALUES
         ('RJ00000001',8,'keep'),('RJ00000004',9,'not favorite');
         INSERT INTO collection_works(collection_id,work_id,position) VALUES
-        ('favorites','RJ00000002',0),('favorites','RJ00000001',1),('favorites','RJ00000003',2);`); err != nil {
-		t.Fatal(err)
-	}
+        ('favorites','RJ00000002',0),('favorites','RJ00000001',1),('favorites','RJ00000003',2);`)
 	assertUpgradedCollections(t, repo)
 }
 

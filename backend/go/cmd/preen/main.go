@@ -18,7 +18,7 @@ import (
 
 // version is the single default development version. Release builds override it
 // with -X main.version; the startup handshake passes it to the client.
-var version = "0.2.0-dev"
+var version = "0.0.0-dev"
 
 func main() {
 	watchStdin := flag.Bool("watch-stdin", false, "shut down gracefully when stdin reaches EOF")

@@ -25,7 +25,10 @@ const { current, dismiss } = useToast()
 
 <!-- Unscoped: reka renders the viewport and the toast outside this component's scope. -->
 <style>
-.app-toast-viewport { position: fixed; left: 50%; bottom: 44px; transform: translateX(-50%); z-index: 60; display: flex; max-width: calc(100vw - 2 * var(--sp-4)); outline: none; list-style: none; margin: 0; padding: 0; }
+/* `bottom` clears the PlayerBar: 44px, 60px on touch, 90px in two rows on a narrow screen. */
+.app-toast-viewport { position: fixed; left: 50%; bottom: 60px; transform: translateX(-50%); z-index: 60; display: flex; max-width: calc(100vw - 2 * var(--sp-4)); outline: none; list-style: none; margin: 0; padding: 0; }
+@media (pointer: coarse) { .app-toast-viewport { bottom: 76px; } }
+@media (max-width: 768px) { .app-toast-viewport { bottom: 106px; } }
 .app-toast {
   display: flex; align-items: center; gap: var(--sp-4); padding: var(--sp-2) var(--sp-3);
   background: var(--invert-bg); color: var(--invert-fg); border: 1px solid var(--wire-strong);

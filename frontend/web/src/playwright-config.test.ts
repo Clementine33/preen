@@ -32,6 +32,7 @@ describe('playwright stack configuration', () => {
       '**/task-toast.spec.ts',
       '**/member-list.spec.ts',
       '**/lyrics-pane.spec.ts',
+      '**/player-bar.spec.ts',
     ])
   })
 
@@ -46,6 +47,7 @@ describe('playwright stack configuration', () => {
       'task-toast.spec.ts',
       'member-list.spec.ts',
       'lyrics-pane.spec.ts',
+      'player-bar.spec.ts',
     ])
     expect(config.webServer).toMatchObject({
       command: 'pnpm exec vite --port 5174 --strictPort --host 127.0.0.1',

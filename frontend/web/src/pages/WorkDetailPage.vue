@@ -128,7 +128,7 @@ useKeymap({
 </template>
 
 <style scoped>
-/* App rows: header 48, main area 1fr, bottom bar 28. The two outer edges carry
+/* App rows: header 48, main area 1fr, bottom bar 44. The two outer edges carry
    the only double bar; everything inside uses single 1px lines. */
 .detail {
   display: grid; grid-template-rows: 48px minmax(0, 1fr) auto;

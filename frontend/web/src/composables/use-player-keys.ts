@@ -10,13 +10,9 @@ import { usePlayerStore } from '@/stores/player'
  */
 export function usePlayerKeys(lyricsWindow?: LyricsWindow): void {
   const player = usePlayerStore()
-  const seekBy = (seconds: number): void => {
-    if (player.rj !== null)
-      player.seek(Math.min(Math.max(player.elapsed + seconds, 0), player.duration ?? Infinity))
-  }
   useKeymap({
     'player.toggle': () => player.togglePause(),
-    'player.seek': event => seekBy(event.key === 'ArrowRight'
+    'player.seek': event => player.seekBy(event.key === 'ArrowRight'
       ? 10
       : -10),
     'player.volume': event => player.setVolume(Math.round((player.volume + (event.key === 'ArrowUp'
@@ -48,7 +44,7 @@ export function usePlayerKeys(lyricsWindow?: LyricsWindow): void {
   session.setActionHandler('pause', () => !player.paused && player.togglePause())
   session.setActionHandler('previoustrack', () => player.step(-1))
   session.setActionHandler('nexttrack', () => player.step(1))
-  session.setActionHandler('seekbackward', d => seekBy(-(d.seekOffset ?? 10)))
-  session.setActionHandler('seekforward', d => seekBy(d.seekOffset ?? 10))
+  session.setActionHandler('seekbackward', d => player.seekBy(-(d.seekOffset ?? 10)))
+  session.setActionHandler('seekforward', d => player.seekBy(d.seekOffset ?? 10))
   session.setActionHandler('seekto', d => d.seekTime != null && player.rj !== null && player.seek(d.seekTime))
 }

@@ -218,6 +218,48 @@ describe('player store, real track', () => {
     expect(store.elapsed).toBe(60)
   })
 
+  it('steps playback by a relative offset clamped to track bounds and ignores when idle', () => {
+    const store = usePlayerStore()
+    store.seekBy(10)
+    expect(store.elapsed).toBe(0)
+
+    store.play(work.rj, [
+      { title: work.title, source },
+    ])
+    store.seekBy(-10)
+    expect(store.elapsed).toBe(0)
+    expect(FakeAudio.made[0].currentTime).toBe(0)
+
+    store.seekBy(10)
+    expect(store.elapsed).toBe(10)
+    expect(FakeAudio.made[0].currentTime).toBe(10)
+
+    store.seekBy(300)
+    expect(store.elapsed).toBe(252)
+    expect(FakeAudio.made[0].currentTime).toBe(252)
+  })
+
+  it('steps a silent play with no upper bound', () => {
+    const store = usePlayerStore()
+    store.play(work.rj, [
+      { title: work.title },
+    ])
+    store.seekBy(10)
+    expect(store.elapsed).toBe(10)
+    store.seekBy(-30)
+    expect(store.elapsed).toBe(0)
+  })
+
+  it('keeps a step made before a resumed track can play', () => {
+    const store = usePlayerStore()
+    store.play(work.rj, [
+      { title: work.title, source },
+    ], 0, 100)
+    store.seekBy(10)
+    FakeAudio.made[0].dispatchEvent(new Event('canplay'))
+    expect(FakeAudio.made[0].currentTime).toBe(110)
+  })
+
   it('ignores the superseded track, and pauses on a real failure', async () => {
     const store = usePlayerStore()
     // The first play() settles only after the second track started.

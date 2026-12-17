@@ -28,6 +28,7 @@ export default defineConfig({
     '**/task-toast.spec.ts',
     '**/member-list.spec.ts',
     '**/lyrics-pane.spec.ts',
+    '**/player-bar.spec.ts',
   ],
   // The stack is a single shared state machine — one spec, one worker.
   workers: 1,

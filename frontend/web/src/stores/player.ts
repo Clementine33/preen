@@ -104,6 +104,8 @@ export const usePlayerStore = defineStore('player', {
     queue: [] as QueueItem[],
     /** 0–1, kept across tracks and visits; muting leaves it as it was. */
     ...readVolume(),
+    /** The baseline's clock counts down instead of showing the length; kept across pages. */
+    showRemaining: false,
     /**
      * The last server-acknowledged Listening Position write, for the cache
      * sync: the row the server now holds (null after a clear), and whether the
@@ -174,6 +176,12 @@ export const usePlayerStore = defineStore('player', {
         audio.currentTime = seconds
       this.elapsed = seconds
     },
+    /** Step within the playing track, clamped to [0, duration]; no-op when idle. */
+    seekBy(delta: number) {
+      if (this.rj === null)
+        return
+      this.seek(Math.min(Math.max(this.elapsed + delta, 0), this.duration ?? Infinity))
+    },
     setVolume(volume: number) {
       this.volume = Math.min(1, Math.max(0, volume))
       // Turning the volume up is the way out of mute.
@@ -207,8 +215,9 @@ export const usePlayerStore = defineStore('player', {
       let last = 0
       if (resumeAt > 0) {
         el.addEventListener('canplay', () => {
+          // `elapsed` is resumeAt, or where a seek made while loading moved it.
           if (current())
-            el.currentTime = resumeAt
+            el.currentTime = this.elapsed
         }, { once: true })
       }
       el.addEventListener('timeupdate', () => {

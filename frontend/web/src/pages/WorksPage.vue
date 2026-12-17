@@ -619,7 +619,7 @@ useKeymap({
 
 <style scoped>
 /* App rows: top row (library, filters, SORT, FIND, R18) min 48, work area 1fr,
-   bottom bar 28. The top row's lower edge and the bottom bar's upper edge are
+   bottom bar 44. The top row's lower edge and the bottom bar's upper edge are
    the two outer edges and carry the only double bar (1px fine + 2px strong);
    everything inside uses single 1px lines. A phone splits the top row into a
    48px bar (menu, library, R18) that keeps the double bar, and the rail. */

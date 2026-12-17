@@ -597,6 +597,15 @@ describe('parseLyrics', () => {
     expect(parseLyrics('1\n00:00:02,000 --> 00:00:01,000\nbackwards', 'a.srt')).toEqual([])
     expect(parseLyrics('[00:10]later\n[00:01]first', 'a.lrc').map(line => line.time)).toEqual([1, 10])
   })
+
+  it('ends a cue when the next one starts', () => {
+    const text = '1\n00:00:01,000 --> 00:00:10,000\nlong\n\n2\n00:00:03,000 --> 00:00:05,000\nshort\n\n3\n00:00:07,000 --> 00:00:08,000\nlast'
+    expect(parseLyrics(text, 'a.srt').map(line => [line.time, line.endTime])).toEqual([
+      [1, 3],
+      [3, 5],
+      [7, 8],
+    ])
+  })
 })
 
 describe('lenient WebVTT and SRT cues', () => {

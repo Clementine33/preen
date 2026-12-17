@@ -446,7 +446,12 @@ export function parseLyrics(text: string, relPath: string): LrcLine[] {
       }
     }
   }
-  return lines.sort((a, b) => a.time - b.time)
+  lines.sort((a, b) => a.time - b.time)
+  // Overlaps are mostly mistimed cues, so a cue ends when the next one starts.
+  return lines.map((line, i) => ({
+    ...line,
+    endTime: Math.min(line.endTime!, lines[i + 1]?.time ?? Infinity),
+  }))
 }
 
 function cueTime(value: string): number | null {

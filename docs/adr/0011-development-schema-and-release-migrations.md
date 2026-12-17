@@ -1,4 +1,4 @@
-Status: Draft — 2026-12-17
+Status: Accepted — 2026-12-17
 
 # 0011 开发 schema 与发布迁移双轨
 

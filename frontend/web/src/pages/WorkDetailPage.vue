@@ -114,7 +114,7 @@ useKeymap({
     </header>
 
     <main class="main">
-      <section class="stage" :class="{ read: store.leaf === 'script' }">
+      <section class="stage" :class="{ read: store.leaf === 'script', listen: store.leaf === 'lrc' }">
         <WorkDeck />
         <WorkLeaf />
       </section>
@@ -152,12 +152,13 @@ useKeymap({
 [data-dock='bottom'] .stage.read { grid-template-columns: 240px minmax(0, 1fr); }
 [data-dock='right'] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
 [data-dock='right'] .stage.read { grid-template-rows: 180px minmax(0, 1fr); }
+[data-dock='right'] .stage.listen { grid-template-rows: minmax(0, 1fr) minmax(0, 1.5fr); }
 
 @media (max-width: 768px) {
   .h-title { display: none !important; }
   [data-dock='bottom'] .main, [data-dock='right'] .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
   [data-dock='bottom'] .stage, [data-dock='bottom'] .stage.read,
-  [data-dock='right'] .stage, [data-dock='right'] .stage.read {
+  [data-dock='right'] .stage, [data-dock='right'] .stage.read, [data-dock='right'] .stage.listen {
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto;
     overflow-y: auto; padding: var(--sp-4); gap: var(--sp-5); align-content: start;
   }

@@ -7,8 +7,8 @@ import { fmtT } from '@/features/work-detail/derive'
 import { usePlayerStore } from '@/stores/player'
 import { useWorkDetailStore } from '@/stores/work-detail'
 
-// LISTEN (v3): the paired lyric, framed like subtitles (30% above, 60% below),
-// the current line inverted with its ■ marker and scrolled to 38% of the pane,
+// LISTEN (v3): the paired lyric, starting right under the strip, the current
+// line inverted with its ■ marker and scrolled to 38% of the pane,
 // past lines dimmed, sound-effect lines smaller. Clicking a line seeks the
 // playing track.
 
@@ -68,8 +68,9 @@ const lineTime = (line: LrcLine): string => fmtT(line.time)
 </template>
 
 <style scoped>
-.lrc-scroll { height: 100%; overflow-y: auto; }
-.lrc { padding: 30% var(--sp-2) 60%; display: flex; flex-direction: column; gap: 2px; }
+/* The bottom padding lets the last line scroll up to 38%; in cqh, as a plain % follows the pane's width. */
+.lrc-scroll { container-type: size; height: 100%; overflow-y: auto; }
+.lrc { padding: var(--sp-2) var(--sp-2) 60cqh; display: flex; flex-direction: column; gap: 2px; }
 .lrc-line { display: grid; grid-template-columns: 44px 1fr; gap: var(--sp-3); padding: 6px var(--sp-2); font-size: var(--text-sm); line-height: 22px; color: var(--fg-meta); transition: color var(--dur-out) linear; position: relative; background: none; border: none; cursor: pointer; text-align: left; font-family: inherit; white-space: pre-line; }
 .lrc-line:disabled { cursor: default; }
 .lrc-scroll > p { padding: var(--sp-3); color: var(--fg-meta); }
@@ -80,6 +81,7 @@ const lineTime = (line: LrcLine): string => fmtT(line.time)
 .lrc-line.sfx { font-size: var(--text-xs); }
 
 @media (max-width: 768px) {
+  .lrc-scroll { container-type: normal; } /* as tall as its lines here; size containment would collapse it */
   .lrc { padding: var(--sp-2) var(--sp-2) var(--sp-4); }
 }
 </style>

@@ -355,7 +355,7 @@ number need not be a Work. DLsite is the only source; ASMR.one is not asked.
 
 - `title` is never empty. It follows the edition's own language. `source_tags`
   use the `locale` of the stored `metadata_refresh`
-  [Task settings](tasks.md#task-settings), `ja-jp` when none is stored.
+  [Task settings](tasks.md#task-settings), `zh-cn` when none is stored.
 - `circle` of a Chinese edition is the Japanese original's. It is `null` when the
   original's circle cannot be obtained; the rest is still answered.
 - `language`, `release_date` and `cover_url` are `null` when unknown.

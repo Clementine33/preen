@@ -191,11 +191,11 @@ func TestPreviewFollowsRefreshLanguageAndCircleRules(t *testing.T) {
 	}{
 		{
 			translation, "", "title RJ00000013:zh-cn", "circle RJ00000010:ja-jp", all,
-			[]string{"RJ00000013:ja-jp", "RJ00000013:zh-cn", "RJ00000010:ja-jp"},
+			[]string{"RJ00000013:zh-cn", "RJ00000010:ja-jp"},
 		},
 		{
-			translation, "zh-cn", "title RJ00000013:zh-cn", "circle RJ00000010:ja-jp", all,
-			[]string{"RJ00000013:zh-cn", "RJ00000010:ja-jp"},
+			translation, "ja-jp", "title RJ00000013:zh-cn", "circle RJ00000010:ja-jp", all,
+			[]string{"RJ00000013:ja-jp", "RJ00000013:zh-cn", "RJ00000010:ja-jp"},
 		},
 		{
 			hansPage, "zh-tw", "title RJ00000011:zh-cn", "circle RJ00000010:ja-jp", all,
@@ -204,12 +204,17 @@ func TestPreviewFollowsRefreshLanguageAndCircleRules(t *testing.T) {
 		{
 			familyOriginal, "", "title RJ00000010:ja-jp", "circle RJ00000010:ja-jp",
 			"JPN:10[] CHI_HANS:11[] CHI_HANT:12[]",
+			[]string{"RJ00000010:zh-cn", "RJ00000010:ja-jp"},
+		},
+		{
+			familyOriginal, "ja-jp", "title RJ00000010:ja-jp", "circle RJ00000010:ja-jp",
+			"JPN:10[] CHI_HANS:11[] CHI_HANT:12[]",
 			[]string{"RJ00000010:ja-jp"},
 		},
 	} {
 		t.Run(string(tc.id)+tc.locale, func(t *testing.T) {
 			repo, _ := catalog(t)
-			tag := "tag ja-jp"
+			tag := "tag zh-cn"
 			if tc.locale != "" {
 				setTagLocale(t, repo, tc.locale)
 				tag = "tag " + tc.locale
@@ -292,6 +297,7 @@ func TestPreviewFailures(t *testing.T) {
 	})
 	t.Run("title snapshot fails after the tag snapshot was kept", func(t *testing.T) {
 		repo, _ := catalog(t)
+		setTagLocale(t, repo, "ja-jp")
 		source := newPreviewSource()
 		source.staticErr["RJ00000013:zh-cn"] = refresh.ErrSourceWorkNotFound
 		_, err := refresh.NewPreviewer(repo, source).Preview(t.Context(), translation)
@@ -315,6 +321,7 @@ func TestPreviewFailures(t *testing.T) {
 	})
 	t.Run("the title snapshot has no relation report", func(t *testing.T) {
 		repo, _ := catalog(t)
+		setTagLocale(t, repo, "ja-jp")
 		source := newPreviewSource()
 		source.bare = "RJ00000013:zh-cn"
 		got := preview(t, repo, source, translation)
@@ -333,6 +340,7 @@ func TestPreviewFailures(t *testing.T) {
 	})
 	t.Run("failed writes", func(t *testing.T) {
 		repo, _ := catalog(t)
+		setTagLocale(t, repo, "ja-jp")
 		execSQL(t, repo, `CREATE TRIGGER refuse BEFORE INSERT ON source_preview_snapshots
 			BEGIN SELECT RAISE(ABORT, 'disk full'); END`)
 		source := newPreviewSource()
@@ -346,7 +354,7 @@ func TestPreviewFailures(t *testing.T) {
 func fill(t *testing.T, repo *sqlite.Repository, cat *works.Service, source *previewSource, mode refresh.Mode) {
 	t.Helper()
 	result, err := refresh.NewService(cat, repo, source, source).Refresh(t.Context(), refresh.Request{
-		WorkCodes: []string{string(translation)}, Mode: mode,
+		WorkCodes: []string{string(translation)}, Mode: mode, Locale: "ja-jp",
 	})
 	if err != nil || len(result.Works[0].Issues) != 0 {
 		t.Fatalf("refresh: %+v, %v", result, err)
@@ -377,6 +385,7 @@ func TestFillMissingUsesPreviewSnapshots(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			repo, cat := catalog(t, string(translation))
+			setTagLocale(t, repo, "ja-jp")
 			source := newPreviewSource()
 			preview(t, repo, source, translation)
 			if tc.change != "" {
@@ -413,6 +422,7 @@ func TestFillMissingUsesPreviewSnapshots(t *testing.T) {
 
 func TestStoredRelationsAreNeverImported(t *testing.T) {
 	repo, cat := catalog(t, string(translation))
+	setTagLocale(t, repo, "ja-jp")
 	source := newPreviewSource()
 	preview(t, repo, source, translation)
 	source.reset()
@@ -440,7 +450,7 @@ func TestPreviewWriteDeletesExpiredSnapshots(t *testing.T) {
 	preview(t, repo, newPreviewSource(), familyOriginal)
 	var left string
 	if err := repo.DB().QueryRow(
-		`SELECT group_concat(rj) FROM (SELECT rj FROM source_preview_snapshots ORDER BY rj)`,
+		`SELECT group_concat(rj) FROM (SELECT DISTINCT rj FROM source_preview_snapshots ORDER BY rj)`,
 	).Scan(&left); err != nil || left != "RJ00000010,RJ00000091" {
 		t.Fatalf("left %s, %v", left, err)
 	}

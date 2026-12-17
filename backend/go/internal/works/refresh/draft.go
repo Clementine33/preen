@@ -27,7 +27,7 @@ type Draft struct {
 }
 
 func defaults() Common {
-	return Common{Mode: FillMissing, Locale: "ja-jp", DownloadCover: false}
+	return Common{Mode: FillMissing, Locale: "zh-cn", DownloadCover: false}
 }
 
 // commonFrom reads stored common settings; absent or unusable ones are the defaults.

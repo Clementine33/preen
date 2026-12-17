@@ -1,6 +1,7 @@
 package refresh_test
 
 import (
+	"cmp"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 
 func TestChineseTranslationRefreshFollowsAncestorsAndSeparatesTagLocale(t *testing.T) {
 	for _, scenario := range []struct{ language, locale, title string }{
+		{"CHI_HANS", "", "简体中文版标题"},
 		{"CHI_HANS", "ja-jp", "简体中文版标题"},
 		{"CHI_HANS", "zh-cn", "简体中文版标题"},
 		{"CHI_HANS", "zh-tw", "简体中文版标题"},
@@ -23,12 +25,12 @@ func TestChineseTranslationRefreshFollowsAncestorsAndSeparatesTagLocale(t *testi
 		{"CHI_HANT", "zh-tw", "繁體中文版標題"},
 	} {
 		t.Run(scenario.language+"/"+scenario.locale, func(t *testing.T) {
-			locale := scenario.locale
+			tagLocale := cmp.Or(scenario.locale, "zh-cn")
 			repo, cat := catalog(t, "RJ01449056")
 			server := translationServer(t, false, scenario.language)
 			client := scraper.New(&http.Client{Transport: localTransport{server}})
 			result, err := refresh.NewService(cat, repo, client, client).Refresh(t.Context(), refresh.Request{
-				WorkCodes: []string{"RJ01449056"}, Mode: refresh.RefreshAll, Locale: locale,
+				WorkCodes: []string{"RJ01449056"}, Mode: refresh.RefreshAll, Locale: scenario.locale,
 			})
 			if err != nil || len(result.Works) != 1 || len(result.Works[0].Issues) != 0 {
 				t.Fatalf("refresh: %+v, %v", result, err)
@@ -42,7 +44,7 @@ func TestChineseTranslationRefreshFollowsAncestorsAndSeparatesTagLocale(t *testi
 			if e != nil || detail.Title == nil || *detail.Title != scenario.title || detail.CircleName == nil ||
 				*detail.CircleName != "桃色CODE" ||
 				len(detail.SourceTags) != 1 ||
-				detail.SourceTags[0].Name != locale ||
+				detail.SourceTags[0].Name != tagLocale ||
 				len(detail.Editions) != 1 {
 				t.Fatalf("target metadata: %+v, %v", detail, e)
 			}

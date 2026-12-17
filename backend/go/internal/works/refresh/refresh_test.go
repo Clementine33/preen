@@ -95,7 +95,7 @@ func TestRefreshImportsRequestedWorkWithoutChangingPersonalData(t *testing.T) {
 	svc := refresh.NewService(worksSvc, repo, client, client)
 	result, err := svc.Refresh(
 		context.Background(),
-		refresh.Request{WorkCodes: []string{"RJ000001", "RJ00000001"}, Mode: refresh.RefreshAll},
+		refresh.Request{WorkCodes: []string{"RJ000001", "RJ00000001"}, Mode: refresh.RefreshAll, Locale: "ja-jp"},
 	)
 	if err != nil {
 		t.Fatal(err)

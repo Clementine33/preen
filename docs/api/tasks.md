@@ -148,7 +148,7 @@ their old names. Results and interrupted repair are described in
 Use the operation routes with `{type}=metadata_refresh`. Audio files are not
 required. Draft schemas: [refresh_Draft](schema/refresh_Draft.json) /
 [refresh_Draft_request](schema/refresh_Draft_request.json) (default common:
-`mode: "fill_missing"`, `locale: "ja-jp"`, `download_cover: false`).
+`mode: "fill_missing"`, `locale: "zh-cn"`, `download_cover: false`).
 
 Only `member_id` / `excluded` are stored per member; unknown fields and
 duplicate/unknown members are rejected. Dynamic refresh normalizes
@@ -287,8 +287,8 @@ No permanent central cover cache or scaled variants are created.
 `metadata.Service.Refresh(ctx, Request)` accepts `WorkCodes`, `Mode`, `Locale`.
 The entire request is validated before network activity; IDs are canonicalized,
 deduplicated and sorted. Unknown works get per-work issues and are never fetched.
-Defaults: `fill_missing`, `ja-jp`; alternatives: `refresh_dynamic`, `refresh_all`,
-`zh-cn`, `zh-tw`. Results keep canonical ID order, with import outcomes and
+Defaults: `fill_missing`, `zh-cn`; alternatives: `refresh_dynamic`, `refresh_all`,
+`ja-jp`, `zh-tw`. Results keep canonical ID order, with import outcomes and
 source/group issues. One failed work does not abort other works.
 
 DLsite static supplies core/editions; dynamic supplies sales/relations. Static

@@ -119,7 +119,7 @@ func normalizeRequest(req *Request) ([]works.WorkCode, error) {
 		return nil, fmt.Errorf("unsupported refresh mode %q", req.Mode)
 	}
 	if req.Locale == "" {
-		req.Locale = "ja-jp"
+		req.Locale = defaults().Locale
 	}
 	if req.Locale != "ja-jp" && req.Locale != "zh-cn" && req.Locale != "zh-tw" {
 		return nil, fmt.Errorf("unsupported locale %q", req.Locale)

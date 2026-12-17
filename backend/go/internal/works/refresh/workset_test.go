@@ -500,7 +500,8 @@ func TestRefreshAllCanRunAgainWithoutChangingSettingsOrFolders(t *testing.T) {
 			t.Fatalf("a retry with the original key created new work: %+v", replay)
 		}
 	}
-	if statics.Load() != 2 {
+	// Each run asks for the zh-cn tags and the Japanese title.
+	if statics.Load() != 4 {
 		t.Fatalf("the second execution did not fetch fresh metadata: %d static requests", statics.Load())
 	}
 }

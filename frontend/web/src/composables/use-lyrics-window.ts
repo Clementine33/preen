@@ -41,7 +41,7 @@ export function createLyricsWindow() {
 
   const frame = (): LyricsFrame => {
     const track = `${player.rj}:${player.trackIndex}`
-    // A WebVTT gap keeps the last cue up, dimmed; an LRC line already holds until the next.
+    // A WebVTT or SRT gap keeps the last cue up, dimmed; an LRC line already holds until the next.
     const last = lines.value.reduce((at, line, i) => (player.elapsed >= line.time
       ? i
       : at), -1)

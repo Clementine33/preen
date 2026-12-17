@@ -187,7 +187,7 @@ func (s *Service) CoverThumbV(c LocalCover) string {
 // depends on the host (video/mp4, or empty in the Alpine image).
 func classifyContentKind(name, format string) ContentFileKind {
 	switch strings.ToLower(extOf(name)) {
-	case ".lrc", ".vtt":
+	case ".lrc", ".vtt", ".srt":
 		return KindLyrics
 	case ".txt":
 		return KindText

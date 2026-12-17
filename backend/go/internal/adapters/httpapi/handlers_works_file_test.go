@@ -188,7 +188,7 @@ func TestWorkFileServesTheBytesItStores(t *testing.T) {
 }
 
 func TestWorkTimedLyricsAreListedAndServed(t *testing.T) {
-	for _, ext := range []string{"vtt", "VTT"} {
+	for ext, mediaType := range map[string]string{"vtt": "text/vtt", "VTT": "text/vtt", "srt": "text/plain"} {
 		t.Run(ext, func(t *testing.T) {
 			name := "01_導入." + ext
 			text := "WEBVTT\n\n00:01.000 --> 00:03.000\nこんにちは\n"
@@ -221,7 +221,7 @@ func TestWorkTimedLyricsAreListedAndServed(t *testing.T) {
 			}
 			w := doRequest(t, engine, http.MethodGet, fileURL("c-1", name), nil, nil)
 			if w.Code != http.StatusOK || w.Body.String() != text ||
-				w.Header().Get("Content-Type") != "text/vtt; charset=utf-8" {
+				w.Header().Get("Content-Type") != mediaType+"; charset=utf-8" {
 				t.Fatalf("lyrics response = %d %s %q", w.Code, w.Header().Get("Content-Type"), w.Body.String())
 			}
 		})

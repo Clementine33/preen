@@ -57,7 +57,7 @@ function pin(): void {
           :aria-pressed="!store.lrcMode && store.fmt === format" @click="store.setFmt(format)"
         >{{ format }}</button>
         <button
-          v-if="store.lrcFiles.length" class="chip chip-s" type="button" :aria-pressed="store.lrcMode" title="歌词文件：选择当前音轨的 LRC / VTT"
+          v-if="store.lrcFiles.length" class="chip chip-s" type="button" :aria-pressed="store.lrcMode" title="歌词文件：选择当前音轨的 LRC / VTT / SRT"
           @click="store.showLrc()"
         >LRC</button>
       </span>

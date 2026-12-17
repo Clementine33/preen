@@ -195,6 +195,14 @@ describe('deriveTracks', () => {
       'a.lrc',
     ],
     [
+      ['a.lrc', 'a.SRT'],
+      'a.SRT',
+    ],
+    [
+      ['a.srt', 'a.vtt'],
+      'a.vtt',
+    ],
+    [
       ['other.vtt', 'a.lrc'],
       'a.lrc',
     ],
@@ -583,10 +591,48 @@ describe('parseLyrics', () => {
     ])
   })
 
-  it('rejects invalid WebVTT headers and timestamps, and keeps LRC supported', () => {
-    expect(parseLyrics('not WEBVTT\n\n00:01.000 --> 00:02.000\ntext', 'a.vtt')).toEqual([])
+  it('rejects text without valid cues, and keeps LRC supported', () => {
+    expect(parseLyrics('WebVTT\n\nno cues here', 'a.vtt')).toEqual([])
     expect(parseLyrics('WEBVTT\n\n00:99.000 --> 01:00.000\nbad\n\n00:02.000 --> 00:01.000\nbackwards', 'a.vtt')).toEqual([])
+    expect(parseLyrics('1\n00:00:02,000 --> 00:00:01,000\nbackwards', 'a.srt')).toEqual([])
     expect(parseLyrics('[00:10]later\n[00:01]first', 'a.lrc').map(line => line.time)).toEqual([1, 10])
+  })
+})
+
+describe('lenient WebVTT and SRT cues', () => {
+  it.each([
+    ['a miscased header', 'WebVTT\n\n00:01.500 --> 00:02.000\ntext', 'a.vtt'],
+    ['no header', '00:01.500 --> 00:02.000\ntext', 'a.vtt'],
+    ['no blank line after the header', 'WebVTT\n1\n00:01.500 --> 00:02.000\ntext', 'a.vtt'],
+    ['SRT timestamps in a .vtt', 'WEBVTT\n\n0:00:01,5 --> 0:00:02,000\ntext', 'a.vtt'],
+    ['a numbered SRT cue', '\uFEFF1\r\n00:00:01,500 --> 00:00:02,000\r\ntext\r\n', 'a.SRT'],
+    ['WebVTT timestamps in a .srt', '1\n00:01.500 --> 00:02.000\ntext', 'a.srt'],
+    ['an indented timing row', '1\n \t00:00:01,500 --> 00:00:02,000\ntext', 'a.srt'],
+    ['a commented cue right after the header', 'WEBVTT\nNOTE off\n00:03.000 --> 00:04.000\nhidden\n\n00:01.500 --> 00:02.000\ntext', 'a.vtt'],
+    ['SRT styling', '1\n00:00:01,500 --> 00:00:02,000\n{\\an8}<i>text</i>', 'a.srt'],
+  ])('reads %s', (_, text, name) => {
+    expect(parseLyrics(text, name)).toEqual([
+      {
+        time: 1.5,
+        endTime: 2,
+        text: 'text',
+        sfx: false,
+      },
+    ])
+  })
+
+  it('separates cues that lack a blank line between them', () => {
+    const text = '1\n00:00:01,000 --> 00:00:02,000\none\n10 --> 11\n2\n00:00:99,000 --> 00:01:00,000\nbad\n3\n00:00:03,000 --> 00:00:04,000\n42'
+    expect(parseLyrics(text, 'a.srt').map(line => [line.time, line.text])).toEqual([
+      [1, 'one\n10 --> 11'],
+      [3, '42'],
+    ])
+    expect(parseLyrics('WEBVTT\n\nNOTE off\n00:01.000 --> 00:02.000\na\n00:03.000 --> 00:04.000\nb', 'a.vtt')).toEqual([])
+  })
+
+  it('keeps plain braces and reads cues separated by several blank lines', () => {
+    const text = '\n1\n00:00:01,000 --> 00:00:02,000\n{one}\n\n\n2\n00:00:03,000 --> 00:00:04,000\ntwo'
+    expect(parseLyrics(text, 'a.srt').map(line => line.text)).toEqual(['{one}', 'two'])
   })
 })
 

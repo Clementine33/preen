@@ -34,7 +34,7 @@ watch(
     }
     if (txtRel.value !== rel)
       return
-    lines.value = parseTxt(/\.(?:lrc|vtt)$/i.test(rel)
+    lines.value = parseTxt(/\.(?:lrc|vtt|srt)$/i.test(rel)
       ? parseLyrics(text, rel).map(line => line.text).join('\n')
       : text)
     // A gauge for text with no overflow reads 100% (v3), so measure after paint.

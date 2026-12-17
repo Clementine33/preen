@@ -217,7 +217,7 @@ It is served by the same content route (Range, `access_token`) and carries
 `null` `format`, `bitrate` and `duration_sec`. Its `Content-Type` is the
 sniffed `video/*` type, else `video/mp4`.
 
-The `lrc` kind includes timed lyrics with `.lrc` or `.vtt` extensions
+The `lrc` kind includes timed lyrics with `.lrc`, `.vtt` or `.srt` extensions
 (case-insensitive). The detail page pairs these when the lyric filename without
 its final extension equals the audio stem or a full filename of any audio format
 present on the track (for example, `預約電話.mp3.vtt` matches `預約電話.mp3`).
@@ -227,9 +227,10 @@ falls back to filenames with another audio extension (`.mp3`, `.wav`, `.flac`,
 `1.m4a` can use `1.mp3.vtt`. Only this fallback ignores the audio extension's case.
 Matching track stems and full audio filenames remain case-sensitive. In either matching stage,
 the same variant directory (after format-marker normalization) takes precedence,
-then `.vtt` is preferred over `.lrc` within each group. A manual pairing takes precedence. It reads
-their bytes through the content route and follows the playing track's audio position. WebVTT cue end times
-clear the highlight during gaps; clicking a line seeks only its matching track.
+then `.vtt` is preferred over `.srt`, and `.srt` over `.lrc`, within each group. A manual pairing takes precedence. It reads
+their bytes through the content route and follows the playing track's audio position. WebVTT and SRT cue end times
+clear the highlight during gaps; clicking a line seeks only its matching track. Both formats are read
+leniently: the `WEBVTT` header is not required, and either accepts `.` or `,` before the milliseconds.
 
 - Besides the `Authorization` header, this route (and only this one) accepts
   the token as `?access_token=…`, so an `<img>` or `<audio>` element can load

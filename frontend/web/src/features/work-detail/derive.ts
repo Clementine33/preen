@@ -170,7 +170,9 @@ export function deriveTracks(tree: WorkContentDir): Track[] {
   }
   const priority = (name: string) => /\.vtt$/i.test(name)
     ? 0
-    : 1
+    : /\.srt$/i.test(name)
+      ? 1
+      : 2
   lrcs.sort((a, b) => priority(a.name) - priority(b.name))
   const formats = [
     ...new Set(audio.flatMap(f => (f.format
@@ -360,7 +362,7 @@ export function pickFormat(formats: readonly string[], preference: readonly stri
 
 export interface LrcLine {
   time: number
-  /** WebVTT cues stop at this time; LRC stays until the next line. */
+  /** WebVTT and SRT cues stop at this time; LRC stays until the next line. */
   endTime?: number
   text: string
   /** A full-line parenthetical is a sound effect: set smaller (v3's sfx). */
@@ -389,56 +391,68 @@ export function parseLrc(text: string): LrcLine[] {
   return lines.sort((a, b) => a.time - b.time)
 }
 
-/** Timed text for the LISTEN pane; WebVTT layout tags are displayed as plain text. */
+/** A cue's timing row; `-->` between anything but timestamps stays text. */
+const cueTiming = /^\s*(\d+:[\d:.,]+)[ \t]+-->[ \t]+(\d+:[\d:.,]+)(?:[ \t].*)?$/
+
+/**
+ * Timed text for the LISTEN pane. WebVTT and SRT share one lenient cue reader:
+ * transcription tools misspell the WEBVTT header and mix the two timestamp
+ * styles, so only a valid timing row makes a cue. Styling tags are dropped.
+ */
 export function parseLyrics(text: string, relPath: string): LrcLine[] {
-  if (!/\.vtt$/i.test(relPath))
+  if (!/\.(?:vtt|srt)$/i.test(relPath))
     return parseLrc(text)
   const source = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n')
-  if (!/^WEBVTT(?:[ \t].*)?(?:\n|$)/.test(source))
-    return []
   const lines: LrcLine[] = []
-  for (const block of source.split(/\n[ \t]*\n/).slice(1)) {
+  for (const block of source.split(/\n(?:[ \t]*\n)+/)) {
     const rows = block.split('\n')
-    if (/^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(rows[0]))
+    const timings = rows.flatMap((row, i) => (cueTiming.test(row)
+      ? [i]
+      : []))
+    // Rows above the first timing row are a cue number, a header missing its blank line, or a comment.
+    if (rows.slice(0, timings[0]).some(row => /^(?:NOTE(?:[ \t]|$)|STYLE$|REGION$)/.test(row)))
       continue
-    const timing = rows[0].includes('-->')
-      ? 0
-      : 1
-    const match = /^(\S+)[ \t]+-->[ \t]+(\S+)(?:[ \t].*)?$/.exec(rows[timing] ?? '')
-    if (!match)
-      continue
-    const time = vttTime(match[1])
-    const endTime = vttTime(match[2])
-    if (time === null || endTime === null || endTime <= time)
-      continue
-    // Strip cue tags before decoding entities; escaped angle brackets remain text.
-    const body = rows.slice(timing + 1).join('\n').replace(/<[^>]*>/g, '').replace(
-      /&(amp|lt|gt|nbsp|lrm|rlm);/g,
-      (_, entity: string) => ({
-        amp: '&',
-        lt: '<',
-        gt: '>',
-        nbsp: '\u00A0',
-        lrm: '\u200E',
-        rlm: '\u200F',
-      })[entity]!,
-    ).trim()
-    if (body) {
-      lines.push({
-        time,
-        endTime,
-        text: body,
-        sfx: body.startsWith('（'),
-      })
+    // Cues missing the blank line between them share a block.
+    for (const [n, timing] of timings.entries()) {
+      const match = cueTiming.exec(rows[timing])!
+      const time = cueTime(match[1])
+      const endTime = cueTime(match[2])
+      if (time === null || endTime === null || endTime <= time)
+        continue
+      const next = timings[n + 1]
+      const content = rows.slice(timing + 1, next)
+      // The next cue's number is not this cue's text.
+      if (next !== undefined && /^\s*\d+\s*$/.test(content.at(-1) ?? ''))
+        content.pop()
+      // Strip cue tags before decoding entities; escaped angle brackets remain text.
+      const body = content.join('\n').replace(/<[^>]*>|\{\\[^}]*\}/g, '').replace(
+        /&(amp|lt|gt|nbsp|lrm|rlm);/g,
+        (_, entity: string) => ({
+          amp: '&',
+          lt: '<',
+          gt: '>',
+          nbsp: '\u00A0',
+          lrm: '\u200E',
+          rlm: '\u200F',
+        })[entity]!,
+      ).trim()
+      if (body) {
+        lines.push({
+          time,
+          endTime,
+          text: body,
+          sfx: body.startsWith('（'),
+        })
+      }
     }
   }
   return lines.sort((a, b) => a.time - b.time)
 }
 
-function vttTime(value: string): number | null {
-  const match = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)\.(\d{3})$/.exec(value)
+function cueTime(value: string): number | null {
+  const match = /^(?:(\d+):)?([0-5]\d):([0-5]\d)[.,](\d{1,3})$/.exec(value)
   return match
-    ? Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(match[4]) / 1000
+    ? Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]) + Number(`0.${match[4]}`)
     : null
 }
 

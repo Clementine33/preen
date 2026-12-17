@@ -194,7 +194,7 @@ Desired Audio Profile, and never planned, converted or judged obsolete.
 _Avoid_: Treating a video as a track or as an audio source.
 
 **Timed Lyrics**:
-The time-coded lyrics (LRC or WebVTT) paired with one track of a Work: a pair
+The time-coded lyrics (LRC, WebVTT or SRT) paired with one track of a Work: a pair
 the user made by hand wins over the file sharing the track's base name. A track
 may have none; plain text a Work ships is a script to read, not Timed Lyrics.
 _Avoid_: Subtitles, script (a script is read, not followed).

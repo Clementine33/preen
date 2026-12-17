@@ -147,18 +147,18 @@ function choose(value: string): void {
   menu.close(true)
 }
 
-const chevron = 'M0 2.5h10L5 8z'
+const chevron = 'M1.5 3.25L5 6.75l3.5-3.5'
 </script>
 
 <template>
-  <div ref="root" class="rs" :class="{ open, active, up }" @focusout="menu.onFocusOut">
+  <div ref="root" class="rs" :class="{ open, active, up, filter: marksActive }" @focusout="menu.onFocusOut">
     <button
       ref="trigger" class="rs-trigger" type="button" aria-haspopup="listbox" :aria-expanded="open"
       @click="menu.setOpen(!open)"
     >
       <span class="lbl rs-lbl">{{ label }}</span>
       <span v-if="current && (current.value !== '' || !marksActive)" class="rs-value">{{ current.label }}</span>
-      <svg class="rs-chev" viewBox="0 0 10 10" aria-hidden="true"><path :d="chevron" /></svg>
+      <svg v-if="!marksActive" class="rs-chev" viewBox="0 0 10 10" aria-hidden="true"><path :d="chevron" /></svg>
     </button>
     <component
       :is="narrow ? 'dialog' : 'div'" ref="menuEl" class="rs-menu" data-own-keys :aria-label="narrow ? label : undefined"
@@ -197,36 +197,62 @@ const chevron = 'M0 2.5h10L5 8z'
 <style scoped>
 .rs { position: relative; }
 
-/* The trigger is a rail tab: the same 24px block, the same left-to-right wipe. */
+/* Filter tabs share TagIndex's underline-on-hover/open grammar with no chevron;
+   value pickers (SORT, SIZE) keep a muted hairline chevron beside their value. */
 .rs-trigger {
   position: relative; isolation: isolate;
   height: 24px; padding: 0 var(--sp-2) 0 var(--sp-3); white-space: nowrap;
   display: inline-flex; align-items: center; gap: var(--sp-2); color: var(--fg-muted);
 }
+.rs.filter .rs-trigger { padding: 0 var(--sp-3); }
 .rs-trigger::before {
   content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bg-subtle);
   clip-path: inset(0 100% 0 0); transition: clip-path var(--dur-out) var(--ease-out);
 }
+.rs.filter .rs-trigger::after {
+  content: ''; position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: 2px; height: 1px;
+  background: var(--wire-strong); opacity: 0; transform: scaleX(.35);
+  transition: opacity var(--dur-out) linear, transform var(--dur-out) var(--ease-out);
+}
 .rs-trigger:focus-visible::before, .rs.open .rs-trigger::before {
   clip-path: inset(0 0 0 0); transition: clip-path var(--dur-in) var(--ease-out);
+}
+.rs.filter:not(.active) .rs-trigger:focus-visible::after,
+.rs.filter.open:not(.active) .rs-trigger::after {
+  opacity: 1; transform: scaleX(1);
+  transition: opacity var(--dur-in) linear, transform var(--dur-in) var(--ease-out);
 }
 @media (hover: hover) and (pointer: fine) {
   .rs-trigger:hover::before {
     clip-path: inset(0 0 0 0); transition: clip-path var(--dur-in) var(--ease-out);
   }
+  .rs.filter:not(.active) .rs-trigger:hover::after {
+    opacity: 1; transform: scaleX(1);
+    transition: opacity var(--dur-in) linear, transform var(--dur-in) var(--ease-out);
+  }
+  .rs:not(.active) .rs-trigger:hover .rs-lbl,
+  .rs:not(.active) .rs-trigger:hover .rs-chev { color: var(--fg-base); }
 }
 .rs-trigger:hover, .rs.open .rs-trigger { color: var(--fg-base); }
+.rs:not(.active) .rs-trigger:focus-visible .rs-lbl,
+.rs:not(.active) .rs-trigger:focus-visible .rs-chev,
+.rs.open:not(.active) .rs-lbl,
+.rs.open:not(.active) .rs-chev { color: var(--fg-base); }
 .rs-trigger:focus-visible { outline: 1px solid var(--wire-strong); outline-offset: 2px; }
 .rs-value {
   font-size: var(--text-xs); font-weight: 700; color: var(--fg-base); letter-spacing: 0;
   max-width: 160px; overflow: hidden; text-overflow: ellipsis;
 }
-.rs-chev { width: 8px; height: 8px; fill: currentColor; transition: transform var(--dur-in) var(--ease-out); }
+.rs-chev {
+  width: 8px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.25;
+  stroke-linecap: square; stroke-linejoin: miter; color: var(--fg-meta);
+  transition: transform var(--dur-in) var(--ease-out), color var(--dur-out) linear;
+}
 .rs.open .rs-chev { transform: rotate(180deg); }
 
 /* A set filter reads as a pressed tab: the bone block, inverted text. */
 .rs.active .rs-trigger { background: var(--invert-bg); color: var(--invert-fg); }
-.rs.active .rs-trigger::before { display: none; }
+.rs.active .rs-trigger::before, .rs.active .rs-trigger::after { display: none; }
 .rs.active .rs-lbl, .rs.active .rs-value { color: var(--invert-fg); }
 
 /* The panel: the library switcher's specimen on a 4px ghost frame. */
@@ -303,6 +329,7 @@ const chevron = 'M0 2.5h10L5 8z'
 /* A finger needs 44px: the trigger and the rows (the virtualizer's `rowHeight`). */
 @media (pointer: coarse) {
   .rs-trigger { height: auto; min-height: 44px; }
+  .rs.filter .rs-trigger::after { bottom: 10px; }
   .rs-item { height: 44px; }
 }
 

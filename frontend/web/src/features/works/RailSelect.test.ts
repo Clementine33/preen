@@ -80,7 +80,7 @@ const OPTIONS: RailOption[] = [
   ...Array.from({ length: 1000 }, (_, i) => ({ value: `va-${i}`, label: `声優${String(i).padStart(4, '0')}`, count: 1 })),
 ]
 
-async function mountSelect(initial = '', searchable = true) {
+async function mountSelect(initial = '', searchable = true, marksActive = true) {
   const value = ref(initial)
   const wrapper = mount(
     defineComponent(() => () =>
@@ -88,7 +88,7 @@ async function mountSelect(initial = '', searchable = true) {
         'label': 'VOICE',
         'options': OPTIONS,
         searchable,
-        'marksActive': true,
+        marksActive,
         'modelValue': value.value,
         'onUpdate:modelValue': (next: string) => (value.value = next),
       }),
@@ -167,5 +167,13 @@ describe('railSelect', () => {
     finally {
       window.matchMedia = real
     }
+  })
+
+  it('omits the chevron on filter tabs and keeps it on value pickers', async () => {
+    const filter = await mountSelect('', false, true)
+    expect(filter.wrapper.find('.rs-chev').exists()).toBe(false)
+
+    const picker = await mountSelect('va-1', false, false)
+    expect(picker.wrapper.find('.rs-chev').exists()).toBe(true)
   })
 })

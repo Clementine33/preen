@@ -178,7 +178,7 @@ const active = computed(() => applied.value > 0)
 </script>
 
 <template>
-  <div class="ti" :class="{ active }">
+  <div class="ti" :class="{ active, open }">
     <button class="ti-trigger" type="button" aria-haspopup="dialog" :aria-expanded="open" @click="openIndex">
       <span class="lbl ti-lbl">TAG</span>
       <span v-if="active" class="ti-value">{{ applied }} · {{ model.mode === 'all' ? 'AND' : 'OR' }}</span>
@@ -246,23 +246,41 @@ const active = computed(() => applied.value > 0)
   content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bg-subtle);
   clip-path: inset(0 100% 0 0); transition: clip-path var(--dur-out) var(--ease-out);
 }
-.ti-trigger:focus-visible::before {
+.ti-trigger::after {
+  content: ''; position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: 2px; height: 1px;
+  background: var(--wire-strong); opacity: 0; transform: scaleX(.35);
+  transition: opacity var(--dur-out) linear, transform var(--dur-out) var(--ease-out);
+}
+.ti-trigger:focus-visible::before, .ti.open .ti-trigger::before {
   clip-path: inset(0 0 0 0); transition: clip-path var(--dur-in) var(--ease-out);
+}
+.ti:not(.active) .ti-trigger:focus-visible::after,
+.ti.open:not(.active) .ti-trigger::after {
+  opacity: 1; transform: scaleX(1);
+  transition: opacity var(--dur-in) linear, transform var(--dur-in) var(--ease-out);
 }
 /* A finger needs 44px. */
 @media (pointer: coarse) {
   .ti-trigger { height: auto; min-height: 44px; }
+  .ti-trigger::after { bottom: 10px; }
 }
 @media (hover: hover) and (pointer: fine) {
   .ti-trigger:hover::before {
     clip-path: inset(0 0 0 0); transition: clip-path var(--dur-in) var(--ease-out);
   }
+  .ti:not(.active) .ti-trigger:hover::after {
+    opacity: 1; transform: scaleX(1);
+    transition: opacity var(--dur-in) linear, transform var(--dur-in) var(--ease-out);
+  }
+  .ti:not(.active) .ti-trigger:hover .ti-lbl { color: var(--fg-base); }
 }
-.ti-trigger:hover { color: var(--fg-base); }
+.ti-trigger:hover, .ti.open .ti-trigger { color: var(--fg-base); }
+.ti:not(.active) .ti-trigger:focus-visible .ti-lbl,
+.ti.open:not(.active) .ti-lbl { color: var(--fg-base); }
 .ti-trigger:focus-visible { outline: 1px solid var(--wire-strong); outline-offset: 2px; }
 .ti-value { font-size: var(--text-xs); font-weight: 700; letter-spacing: 0; }
 .ti.active .ti-trigger { background: var(--invert-bg); color: var(--invert-fg); }
-.ti.active .ti-trigger::before { display: none; }
+.ti.active .ti-trigger::before, .ti.active .ti-trigger::after { display: none; }
 .ti.active .ti-lbl, .ti.active .ti-value { color: var(--invert-fg); }
 
 /* The dialog is a flex column capped at the viewport: the body takes what the

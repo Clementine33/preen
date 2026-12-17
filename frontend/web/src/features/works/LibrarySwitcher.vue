@@ -31,7 +31,7 @@ function selectLibrary(id: string): void {
   menu.close(true)
 }
 
-const chevron = 'M0 2.5h10L5 8z'
+const chevron = 'M1.5 3.25L5 6.75l3.5-3.5'
 </script>
 
 <template>
@@ -118,8 +118,17 @@ const chevron = 'M0 2.5h10L5 8z'
 .lib-chev {
   width: 16px; height: 16px; display: grid; place-items: center;
   border-left: 1px solid var(--wire-fine); padding-left: var(--sp-2); box-sizing: content-box;
+  color: var(--fg-meta); transition: color var(--dur-out) linear;
 }
-.lib-chev svg { width: 8px; height: 8px; fill: currentColor; transition: transform var(--dur-in) var(--ease-out); }
+.lib-trigger:focus-visible .lib-chev, .lib.open .lib-chev { color: var(--fg-base); }
+@media (hover: hover) and (pointer: fine) {
+  .lib-trigger:hover .lib-chev { color: var(--fg-base); }
+}
+.lib-chev svg {
+  width: 8px; height: 8px; fill: none; stroke: currentColor; stroke-width: 1.25;
+  stroke-linecap: square; stroke-linejoin: miter;
+  transition: transform var(--dur-in) var(--ease-out);
+}
 .lib.open .lib-chev svg { transform: rotate(180deg); }
 
 /* The panel: a specimen on a 4px offset ghost frame, with a 1px tick above

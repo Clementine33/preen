@@ -561,6 +561,7 @@ useKeymap({
         <GlobalMenu />
         <LibrarySwitcher :library="wq.library.value" @select="wq.setLibrary" />
       </div>
+      <span class="rail-sep" aria-hidden="true" />
       <div class="filters" role="group" aria-label="Filter">
         <RailSelect v-model="voiceActor" label="VOICE" :options="voiceActorOptions" marks-active searchable />
         <RailSelect v-model="circle" label="CIRCLE" :options="circleOptions" marks-active searchable />
@@ -638,6 +639,11 @@ useKeymap({
 }
 .header-left, .filters, .rail-right { display: flex; align-items: center; gap: var(--sp-1); min-width: 0; }
 .header-left { gap: var(--sp-2); flex-shrink: 0; }
+.rail-sep {
+  width: 1px; height: 14px; flex-shrink: 0; background: var(--wire-fine);
+  margin-left: calc(var(--sp-3) - var(--sp-4));
+  margin-right: calc(var(--sp-2) - var(--sp-4));
+}
 /* Too narrow for one line, SORT/FIND/R18 drop to their own line on the right,
    leaving the filters the full width; only then do the tabs themselves wrap (a
    set filter widens its tab by its value). */
@@ -711,10 +717,11 @@ useKeymap({
   .rail-right { display: contents; }
   .veil { grid-area: 1 / 3; justify-self: end; z-index: 1; }
   .veil-state { display: none; }
+  .rail-sep { display: none; }
   .filters { grid-area: 2 / 1 / 3 / 3; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .filters::-webkit-scrollbar { display: none; }
   .filters > * { flex-shrink: 0; }
-  .sort { grid-area: 2 / 3; }
+  .sort { grid-area: 2 / 3; padding-left: var(--sp-1); border-left: 1px solid var(--wire-fine); }
   /* The first column exists for CLEAR, pinned at the start of FIND's line; with
      no CLEAR it is empty and FIND spans the whole line. */
   .rail-clear { grid-area: 3 / 1; margin-left: 0; padding: 0 var(--sp-2); }

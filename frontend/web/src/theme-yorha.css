@@ -28,6 +28,7 @@
 
   --dur-in: 160ms; --dur-out: 90ms; --dur-cursor: 160ms;
   --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-move: cubic-bezier(.2, 0, 0, 1); /* content travelling across the screen: a softer start than --ease-out */
 
   /* Font matrix: mono telemetry, one CJK sans for UI, mincho display. Mincho is
      scoped to work titles and the work detail specimen — never a site-wide h1

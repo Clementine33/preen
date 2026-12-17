@@ -18,6 +18,20 @@ defineEmits<{ command: [LyricsCommand] }>()
 /** What the stage shows: the line, else the title; a second text line is the translation. */
 const shown = computed(() => props.frame.line ?? { key: 'title', text: props.frame.title, dim: false })
 const rows = computed(() => shown.value.text.split('\n').slice(0, 2))
+
+// Both lines of a step travel half their combined height, so they stay edge to edge whatever their row counts.
+// Vue starts the old line's leave before it inserts the new one.
+let leaving: HTMLElement | null = null
+function beforeLeave(el: Element): void {
+  leaving = el as HTMLElement
+}
+function beforeEnter(el: Element): void {
+  (el as HTMLElement).style.setProperty('--other-h', `${leaving?.offsetHeight ?? 0}px`)
+}
+function enter(el: Element): void {
+  leaving?.style.setProperty('--other-h', `${(el as HTMLElement).offsetHeight}px`)
+  leaving = null
+}
 </script>
 
 <template>
@@ -35,7 +49,7 @@ const rows = computed(() => shown.value.text.split('\n').slice(0, 2))
       <slot name="host" />
     </div>
     <div class="stage">
-      <Transition name="lw-line" :css="shown.advance === true">
+      <Transition name="lw-line" :css="shown.advance === true" @before-leave="beforeLeave" @before-enter="beforeEnter" @enter="enter">
         <p :key="shown.key" class="line" :class="{ dim: shown.dim }">
           <span v-for="(row, i) in rows" :key="i" :class="i === 0 ? 'main' : 'sub'">{{ row }}</span>
         </p>
@@ -67,11 +81,11 @@ const rows = computed(() => shown.value.text.split('\n').slice(0, 2))
 .sub { font-size: .8em; font-weight: 400; }
 .none { bottom: var(--sp-3); font-size: var(--text-xs); opacity: .6; }
 
-/* A step to the next line scrolls: the old line leaves by its own height as the new one follows from below. */
-.lw-line-enter-active { transition: transform calc(var(--dur-in) * 2) var(--ease-out), opacity calc(var(--dur-in) * 2) var(--ease-out); }
-.lw-line-leave-active { transition: transform calc(var(--dur-in) * 2) var(--ease-out), opacity calc(var(--dur-in) * 1.2) var(--ease-out); }
-.lw-line-enter-from { transform: translateY(100%); opacity: 0; }
-.lw-line-leave-to { transform: translateY(-100%); opacity: 0; }
+/* A step to the next line scrolls both lines as one. `.line` in the end states outranks `.line.dim`, so a held cue fades out too. */
+.lw-line-enter-active { transition: transform calc(var(--dur-in) * 2) var(--ease-move), opacity calc(var(--dur-in) * 2) var(--ease-move); }
+.lw-line-leave-active { transition: transform calc(var(--dur-in) * 2) var(--ease-move), opacity calc(var(--dur-in) * 1.2) var(--ease-move); }
+.line.lw-line-enter-from { transform: translateY(calc(50% + var(--other-h) / 2)); opacity: 0; }
+.line.lw-line-leave-to { transform: translateY(calc(-50% - var(--other-h) / 2)); opacity: 0; }
 
 /* Desktop-lyrics convention: the controls float over the top edge only while the pointer (or focus) is in the window. */
 .bar { position: absolute; top: 0; left: 0; right: 0; z-index: 1; display: flex; justify-content: center; gap: var(--sp-2); padding: var(--sp-2); background: linear-gradient(color-mix(in srgb, var(--invert-bg) 80%, transparent) 60%, transparent); --wails-draggable: drag; opacity: 0; transition: opacity var(--dur-in) linear; }

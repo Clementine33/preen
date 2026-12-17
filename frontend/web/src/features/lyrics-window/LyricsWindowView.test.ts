@@ -1,6 +1,6 @@
 import type { LyricsFrame } from '@/lib/desktop/desktop-adapter'
 import { mount } from '@vue/test-utils'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { compileStyle, parse } from 'vue/compiler-sfc'
 import LyricsWindowView from './LyricsWindowView.vue'
 import source from './LyricsWindowView.vue?raw'
@@ -105,4 +105,32 @@ it('hides the control bar while locked, whatever the pointer or focus state', ()
   })
   expect(code).toMatch(/\.lw:not\(\.locked\):hover[^{]*\.bar/)
   expect(code).not.toMatch(/\.bar:focus-within/)
+})
+
+it('scrolls both lines of a step by the same distance, whatever their row counts', async () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockImplementation(function (this: HTMLElement) { return this.children.length * 40 })
+  const wrapper = show({
+    line: { key: 'a', text: 'a\nb', dim: false },
+  })
+  await wrapper.setProps({
+    frame: frame({
+      line: {
+        key: 'b',
+        text: 'c',
+        dim: false,
+        advance: true,
+      },
+    }),
+  })
+  const [old, next] = wrapper.findAll<HTMLElement>('.line').map(n => n.element)
+  // Each adds half its own height (50%) to half the other's.
+  expect(old.style.getPropertyValue('--other-h')).toBe('40px')
+  expect(next.style.getPropertyValue('--other-h')).toBe('80px')
+  height.mockRestore()
+})
+
+it('fades a dimmed line out as it leaves', () => {
+  // Same specificity as `.line.dim` and later in the sheet, so opacity 0 wins.
+  expect(source.indexOf('.line.lw-line-leave-to {')).toBeGreaterThan(source.indexOf('.line.dim {'))
 })

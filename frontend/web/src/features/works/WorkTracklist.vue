@@ -94,11 +94,12 @@ function playTrack(t: number) {
 .fmt { margin-right: var(--sp-2); font-family: var(--font-mono); }
 .trk {
   display: grid; grid-template-columns: 24px minmax(0, 1fr) 44px; align-items: center; gap: var(--sp-3);
-  width: 100%; height: 28px; padding: 0 var(--sp-2); border-bottom: 1px solid var(--wire-fine);
+  width: 100%; height: 28px; padding: 0 var(--sp-2);
   text-align: left; color: var(--fg-base); font-family: inherit; cursor: pointer;
 }
 /* A variant is a folder name, usually Japanese: the mono face has no CJK, so it reads in the UI face. */
 .var { padding: var(--sp-2) var(--sp-2) var(--sp-1); font-family: var(--font-ui); letter-spacing: 0; font-size: var(--text-xs); color: var(--fg-meta); border-bottom: 1px solid var(--wire-fine); }
+.trk + .var { margin-top: var(--sp-2); }
 .trk:hover { background: var(--bg-subtle); }
 .trk:focus-visible { outline: 1px solid var(--wire-strong); outline-offset: -1px; }
 .trk .lbl { letter-spacing: var(--track-data); }
@@ -111,7 +112,7 @@ function playTrack(t: number) {
 .trk.now .no::after { content: ''; position: absolute; left: 16px; top: 3px; width: 6px; height: 6px; background: var(--now); }
 .no-tracks {
   display: flex; align-items: center; height: 28px;
-  padding: 0 var(--sp-2); border-bottom: 1px solid var(--wire-fine);
+  padding: 0 var(--sp-2);
   letter-spacing: var(--track-data); text-transform: none;
 }
 </style>

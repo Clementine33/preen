@@ -156,7 +156,7 @@ function isPlaying(entry: WorkContentDir | WorkContentFile): boolean {
 .list-head .lbl:nth-child(4), .list-head .lbl:nth-child(5), .row .info, .row .size { text-align: right; }
 .list { overflow-y: auto; flex: 1; min-height: 0; padding-bottom: var(--sp-2); }
 
-.row { position: relative; isolation: isolate; height: 28px; border-bottom: 1px solid var(--wire-fine); cursor: pointer; width: 100%; text-align: left; background: none; color: var(--fg-base); border-top: none; border-left: none; border-right: none; font-family: inherit; }
+.row { position: relative; isolation: isolate; height: 28px; cursor: pointer; width: 100%; text-align: left; background: none; color: var(--fg-base); border: none; font-family: inherit; }
 .row::before { content: ''; position: absolute; inset: 0; z-index: -1; background: var(--bg-subtle); clip-path: inset(0 100% 0 0); transition: clip-path var(--dur-out) var(--ease-out); }
 @media (hover: hover) and (pointer: fine) {
   .row:hover::before { clip-path: inset(0 0 0 0); transition: clip-path var(--dur-in) var(--ease-out); }

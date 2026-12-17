@@ -49,7 +49,8 @@ function duration(t: number): string {
     ? '—'
     : fmtT(seconds)
 }
-// A variant header only helps when the work has more than one variant.
+// A variant header only helps when the work has more than one variant; the
+// root directory (variant '') has no name to show and gets none.
 const multiVariant = computed(() => new Set(store.tracks.map(track => track.variant)).size > 1)
 function showHeader(t: number): boolean {
   return multiVariant.value && store.tracks[t].variant !== store.tracks[t - 1]?.variant
@@ -103,7 +104,7 @@ useKeymap({
   </div>
   <div v-else ref="list" class="list" lang="ja">
     <template v-for="(track, t) in store.tracks" :key="track.key">
-      <div v-if="showHeader(t)" class="var lbl lbl-xs">{{ track.variant || '/' }}</div>
+      <div v-if="showHeader(t) && track.variant" class="var lbl lbl-xs">{{ track.variant }}</div>
       <button
         class="trk" type="button"
         :class="{ missing: missing(t), now: isPlaying(t), cur: at(t) }" :aria-current="isPlaying(t) ? 'true' : undefined"
@@ -129,9 +130,10 @@ useKeymap({
 
 /* The meter is the track's weight in the whole work; the right dock and the
    phone drop it (v3). */
-.trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); height: 28px; padding: 0 var(--sp-6) 0 var(--sp-5); border-bottom: 1px solid var(--wire-fine); cursor: pointer; width: 100%; text-align: left; background: none; color: var(--fg-base); border-left: none; border-right: none; border-top: none; font-family: inherit; }
+.trk { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: var(--sp-3); height: 28px; padding: 0 var(--sp-6) 0 var(--sp-5); cursor: pointer; width: 100%; text-align: left; background: none; color: var(--fg-base); border: none; font-family: inherit; }
 /* A variant is a folder name, usually Japanese: the mono face has no CJK, so it reads in the UI face. */
 .var { padding: var(--sp-2) var(--sp-6) var(--sp-1) var(--sp-5); font-family: var(--font-ui); letter-spacing: 0; font-size: var(--text-xs); color: var(--fg-meta); border-bottom: 1px solid var(--wire-fine); }
+.trk + .var { margin-top: var(--sp-2); }
 .trk:hover { background: var(--bg-subtle); }
 .trk.cur { outline: 1px solid var(--wire-strong); outline-offset: -1px; }
 .trk .lbl { letter-spacing: var(--track-data); }

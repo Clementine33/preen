@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { useKeymap } from '@/composables/use-keymap'
+import { useReducedMotion } from '@/composables/use-motion'
 import { fmtT } from '@/features/work-detail/derive'
 import { usePlayerStore } from '@/stores/player'
 import { useWorkDetailStore } from '@/stores/work-detail'
@@ -13,6 +14,9 @@ import { useWorkDetailStore } from '@/stores/work-detail'
 // instead: a click pairs one with the current track (and may be repeated).
 // The keyboard cursor starts on the playing track (in LRC mode, the paired
 // lyric file), follows it, and Enter does what a click on that row does.
+// A format chip (WorkBay's, through `pickFmt`) moves the cursor to the first
+// track that ships in that format, so a format living in one folder is not
+// hunted for; the list glides there and the row it lands on flashes once.
 
 const store = useWorkDetailStore()
 const player = usePlayerStore()
@@ -67,8 +71,36 @@ const home = computed(() =>
 )
 const cursor = ref(home.value)
 watch(home, to => (cursor.value = to))
-watch(cursor, () => void nextTick(() => list.value?.querySelector('.cur')?.scrollIntoView?.({ block: 'nearest' })))
 const at = (t: number): boolean => cursor.value === t
+
+const reduce = useReducedMotion()
+/** The row a format jump landed on, flashing until its animation ends. */
+const landed = ref(-1)
+
+async function pickFmt(format: string): Promise<void> {
+  store.setFmt(format)
+  landed.value = -1
+  // Leaving LRC re-homes the cursor in the flush; the jump comes after it.
+  await nextTick()
+  const first = store.tracks.findIndex(track => track.files[format])
+  if (first < 0)
+    return
+  cursor.value = first
+  landed.value = first
+  await nextTick()
+  const row = list.value?.querySelector('.cur')
+  // The row's variant header, when it opens one, lands at the top with it.
+  const head = row?.previousElementSibling?.classList.contains('var')
+    ? row.previousElementSibling
+    : row
+  head?.scrollIntoView?.({
+    block: 'start',
+    behavior: reduce.value ? 'auto' : 'smooth',
+  })
+}
+defineExpose({ pickFmt })
+// A format jump scrolls itself: a second scroll here would cut its glide short.
+watch(cursor, to => to !== landed.value && void nextTick(() => list.value?.querySelector('.cur')?.scrollIntoView?.({ block: 'nearest' })))
 
 useKeymap({
   'detail.cursor': (event) => {
@@ -107,8 +139,8 @@ useKeymap({
       <div v-if="showHeader(t) && track.variant" class="var lbl lbl-xs">{{ track.variant }}</div>
       <button
         class="trk" type="button"
-        :class="{ missing: missing(t), now: isPlaying(t), cur: at(t) }" :aria-current="isPlaying(t) ? 'true' : undefined"
-        @click="store.startTrack(t)"
+        :class="{ missing: missing(t), now: isPlaying(t), cur: at(t), landed: landed === t }" :aria-current="isPlaying(t) ? 'true' : undefined"
+        @click="store.startTrack(t)" @animationend="landed = -1"
       >
         <span class="no lbl">{{ String(t + 1).padStart(2, '0') }}</span>
         <span class="nm-wrap">
@@ -153,6 +185,9 @@ useKeymap({
 .trk.now .meter i { background: color-mix(in srgb, var(--invert-fg) 25%, transparent); }
 .trk.now .meter i.on { background: var(--now); }
 .trk.missing .meter { opacity: .5; }
+/* Lasts past a smooth scroll, so the flash is still fading when the row arrives; it eases back to the row's own fill (inverted when playing). */
+@keyframes landed { from, 45% { background: color-mix(in srgb, var(--now) 32%, transparent); } }
+.trk.landed { animation: landed 1100ms var(--ease-out); }
 .trk .no { position: relative; }
 .trk.now .no::after { content: ''; position: absolute; left: 18px; top: 3px; width: 6px; height: 6px; background: var(--now); }
 

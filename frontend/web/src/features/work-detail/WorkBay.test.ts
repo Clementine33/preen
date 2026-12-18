@@ -1,3 +1,4 @@
+import type { WorkContentDir } from '@/lib/api/types'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -316,6 +317,31 @@ describe('workBay', () => {
       await press('Enter')
       expect(usePlayerStore().trackIndex).toBe(3)
       expect(cursorOf(wrapper, '.trk')).toBe(3)
+    })
+
+    it('moves the cursor to the first track that ships in the picked format', async () => {
+      const content = structuredClone(sampleWorkContent(RJ))
+      const main = content.copies[0].tree!.children.find(entry => entry.name === '本編') as WorkContentDir
+      const wav = main.children.find(entry => entry.name === 'wav') as WorkContentDir
+      wav.children.splice(0, 2) // 01 and 02 ship as MP3 only
+      const { wrapper, store } = await mountBay(content)
+      store.dock = 'right'
+      store.openBayTab('tracks')
+      await flushPromises()
+      const chips = wrapper.findAll('.chip')
+      expect(chips.map(chip => chip.text())).toEqual(['MP3', 'WAV', 'LRC'])
+
+      await chips[1].trigger('click')
+      await flushPromises()
+      expect(store.fmt).toBe('WAV')
+      expect(cursorOf(wrapper, '.trk')).toBe(2)
+      expect(wrapper.findAll('.trk')[2].classes()).toContain('landed') // the flash that says it moved
+
+      // Out of the LRC list too: the jump wins over re-homing on the playing track.
+      await chips[2].trigger('click')
+      await chips[0].trigger('click')
+      await flushPromises()
+      expect(cursorOf(wrapper, '.trk')).toBe(0)
     })
 
     it('starts on the paired lyric file in LRC mode, and Enter pairs the selected one', async () => {

@@ -3,6 +3,7 @@ import type { WorkContentFile, WorkDetail } from '@/lib/api/types'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
 import { useToast } from '@/composables/use-toast'
+import BayCrumbs from '@/features/work-detail/BayCrumbs.vue'
 import BayFiles from '@/features/work-detail/BayFiles.vue'
 import BayTracks from '@/features/work-detail/BayTracks.vue'
 import { firstTextFile } from '@/features/work-detail/derive'
@@ -46,6 +47,8 @@ const stage = ref<StageKey>(stageFromLeaf(store.leaf))
 const sheetOpen = ref(false)
 const sheetTab = ref<SheetTab>('tracks')
 const sheetEl = ref<HTMLDialogElement | null>(null)
+// The format chips sit above the list; the list takes their jump to the format's first track.
+const trackList = ref<InstanceType<typeof BayTracks> | null>(null)
 const stageSwitchEl = ref<HTMLElement | null>(null)
 const artworkCollapsed = ref(false)
 const readGauge = ref('0%')
@@ -381,7 +384,7 @@ async function onSheetFilesClick(event: MouseEvent): Promise<void> {
                 type="button"
                 class="m-mini-btn"
                 :aria-pressed="!store.lrcMode && store.fmt === format"
-                @click="store.setFmt(format)"
+                @click="trackList?.pickFmt(format)"
               >
                 {{ format }}
               </button>
@@ -398,11 +401,12 @@ async function onSheetFilesClick(event: MouseEvent): Promise<void> {
             <span v-if="store.lrcMode" class="lrc-hint">音轨 {{ String(store.track + 1).padStart(2, '0') }} 配对</span>
           </div>
           <div class="tracks-body">
-            <BayTracks />
+            <BayTracks ref="trackList" />
           </div>
         </div>
 
         <div v-else-if="sheetTab === 'files'" class="sheet-pane files-pane" @click="onSheetFilesClick">
+          <BayCrumbs class="files-crumbs" />
           <BayFiles />
         </div>
 
@@ -859,8 +863,14 @@ dialog.m-sheet::backdrop {
   display: none;
 }
 
+.files-crumbs {
+  flex-shrink: 0;
+  padding: var(--sp-2) var(--sp-4);
+  border-bottom: 1px solid var(--wire-fine);
+}
+
 .files-pane :deep(.files) {
-  height: 100%;
+  flex: 1;
 }
 
 .files-pane :deep(.list-head),

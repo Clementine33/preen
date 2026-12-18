@@ -3,12 +3,12 @@ import type { WorkContentDir, WorkContentFile } from '@/lib/api/types'
 import { computed, nextTick, ref, watch } from 'vue'
 import { useKeymap } from '@/composables/use-keymap'
 import { audioInfo, dirCounts, fmtSize, kindGlyph } from '@/features/work-detail/derive'
-import { useLibraryList } from '@/queries/libraries'
 import { usePlayerStore } from '@/stores/player'
 import { useWorkDetailStore } from '@/stores/work-detail'
 
-// The FILES tab (v3): an OpenList browser of the copy's tree — breadcrumbs,
-// kind glyphs, recursive directory counts, no filter (work folders are small).
+// The FILES tab (v3): an OpenList browser of the copy's tree — kind glyphs,
+// recursive directory counts, no filter (work folders are small); its path
+// (BayCrumbs) is placed by the host.
 // Rows act on the whole page: an image locates its set on the deck, lyrics
 // and texts open in READ, an audio starts its track, a video opens its modal.
 // The keyboard cursor runs over the same rows (the ".." row first, when inside
@@ -17,15 +17,8 @@ import { useWorkDetailStore } from '@/stores/work-detail'
 
 const store = useWorkDetailStore()
 const player = usePlayerStore()
-const { librariesData } = useLibraryList()
-const copyLibrary = computed(() =>
-  librariesData.value.find(library => library.id === store.activeCopy?.library_id)?.name ?? '—',
-)
 
 const dir = computed(() => store.cwdDir)
-const crumbs = computed(() => (store.copy
-  ? ['/', ...store.cwd]
-  : []))
 
 /** Directories first, order kept (v3's stable sort). */
 const entries = computed(() =>
@@ -100,17 +93,6 @@ function isPlaying(entry: WorkContentDir | WorkContentFile): boolean {
 
 <template>
   <div class="files">
-    <div class="crumbs">
-      <template v-for="(crumb, i) in crumbs" :key="i">
-        <span v-if="i > 0" class="crumb-sep" aria-hidden="true">›</span>
-        <button
-          class="crumb" type="button" lang="ja" :aria-current="i === crumbs.length - 1 ? 'true' : undefined"
-          @click="store.selectDir(store.cwd.slice(0, i))"
-        >{{ crumb }}</button>
-      </template>
-      <!-- Several copies are usually one work stored twice: no switching, only which library this tree is read from. -->
-      <span v-if="(store.content?.copies.length ?? 0) > 1" class="lbl lbl-xs copy-pick">{{ copyLibrary }}</span>
-    </div>
     <div class="list-head"><span /><span /><span class="lbl">NAME</span><span class="lbl">INFO</span><span class="lbl">SIZE</span></div>
     <div ref="list" class="list" lang="ja">
       <button v-if="store.cwd.length" class="row dir" :class="{ cur: cursor === 0 }" type="button" @click="up">
@@ -144,13 +126,6 @@ function isPlaying(entry: WorkContentDir | WorkContentFile): boolean {
 <style scoped>
 .files { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 
-.crumbs { display: flex; align-items: center; gap: 2px; padding: var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-5); border-bottom: 1px solid var(--wire-fine); flex-shrink: 0; overflow-x: auto; scrollbar-width: none; }
-.crumb { font-size: var(--text-xs); letter-spacing: var(--track-label); color: var(--fg-muted); padding: 0 4px; height: 18px; white-space: nowrap; background: none; border: none; cursor: pointer; }
-.crumb:hover { color: var(--fg-base); background: var(--bg-subtle); }
-.crumb[aria-current='true'] { color: var(--fg-base); font-weight: 600; }
-.crumb-sep { color: var(--fg-meta); font-family: var(--font-mono); font-size: var(--text-2xs); }
-.crumbs .copy-pick { margin-left: auto; flex-shrink: 0; }
-
 .list-head, .row { display: grid; grid-template-columns: 14px 18px minmax(0, 1fr) auto 64px; align-items: center; gap: var(--sp-2); padding: 0 var(--sp-4) 0 var(--sp-1); }
 .list-head { height: 22px; border-bottom: 1px solid var(--wire-strong); flex-shrink: 0; }
 .list-head .lbl:nth-child(4), .list-head .lbl:nth-child(5), .row .info, .row .size { text-align: right; }
@@ -171,7 +146,9 @@ function isPlaying(entry: WorkContentDir | WorkContentFile): boolean {
 .row.dir .name { font-weight: 700; }
 .row .info, .row .size { font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: var(--track-data); color: var(--fg-muted); white-space: nowrap; }
 .row .counts { display: inline-flex; gap: var(--sp-2); }
-.row[aria-selected='true'] { background: var(--invert-bg); color: var(--invert-fg); font-weight: 700; }
+.row[aria-selected='true'] { color: var(--invert-fg); font-weight: 700; }
+/* The selection fills the hover layer, so a hover never wipes over the inversion. */
+.row[aria-selected='true']::before { background: var(--invert-bg); clip-path: inset(0 0 0 0); }
 .row[aria-selected='true'] .mark { background: var(--invert-fg); }
 .row[aria-selected='true'] .glyph, .row[aria-selected='true'] .info, .row[aria-selected='true'] .size { color: var(--invert-fg); }
 .row.now .mark { background: var(--now); }

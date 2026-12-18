@@ -707,6 +707,7 @@ const parentLink = computed(() => {
               :search="ui.search"
               :conclusion-for="conclusionFor"
               :execution-scope="executionView ? (executionView.selected_member_ids ?? []) : null"
+              :open-id="typeof route.params.memberId === 'string' ? route.params.memberId : null"
               @toggle="ui.toggleMember($event)"
               @toggle-all="ui.toggleAllVisible($event)"
               @open="openMember($event)"

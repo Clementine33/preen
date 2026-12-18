@@ -3,7 +3,7 @@ import type { Virtualizer } from '@tanstack/vue-virtual'
 import type { MemberFilter } from '@/app/route-params'
 import type { MemberConclusion } from '@/features/worksets/plan-readers'
 import type { OperationDraftDocument, WorksetMember } from '@/lib/api/types'
-import { ChevronRight, FolderOpen, ListChecks } from '@lucide/vue'
+import { FolderOpen, ListChecks } from '@lucide/vue'
 import { observeElementOffset, useVirtualizer } from '@tanstack/vue-virtual'
 import { computed, ref } from 'vue'
 import { Badge } from '@/components/ui/badge'
@@ -23,6 +23,8 @@ const props = defineProps<{
    * Only members in scope offer 执行结果.
    */
   executionScope?: string[] | null
+  /** The member whose review is open beside the list; its row carries the bar. */
+  openId?: string | null
 }>()
 const emit = defineEmits<{
   /** Opening a member's files: the shared file module, in this workbench. */
@@ -38,6 +40,7 @@ const emit = defineEmits<{
  * The operation's member list.
  *
  * Clicking a row body opens the member (view), the checkbox only selects:
+ * the open member is marked by a left bar, never a fill, which is selection's.
  * selection never drills in and viewing never selects. Filtering never
  * clears the selection, and a filter that hides selected rows reports how many
  * are hidden so "修改 N 个文件夹" never counts invisible names.
@@ -149,6 +152,12 @@ const allVisibleSelected = computed(
  * is the detail view's job: in the list a single 默认／已修改 state says what
  * the user needs to know without five unreadable per-unit tags.
  */
+// The row body opens the member; its own controls (the name button included) act for themselves.
+function openFromRow(event: MouseEvent, memberId: string): void {
+  if (!(event.target as Element).closest('button, label, input, a'))
+    emit('open', memberId)
+}
+
 function hasOverride(member: WorksetMember): boolean {
   return overridden.value.has(member.member_id)
 }
@@ -235,10 +244,18 @@ function hasOverride(member: WorksetMember): boolean {
           :aria-posinset="row.index + 1"
           :aria-setsize="visible.length"
           :style="{ transform: `translateY(${row.start}px)` }"
-          class="absolute top-0 left-0 grid min-h-14 w-full grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-y-1 border-b border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-accent/45 rail:px-4 @[641px]:grid-cols-[38px_minmax(0,1fr)_148px_104px] @[641px]:gap-y-0 @[641px]:py-1.5"
+          class="absolute top-0 left-0 grid min-h-14 w-full cursor-pointer grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-y-1 border-b border-transparent px-2 py-2 transition-colors hover:border-border hover:bg-accent/45 rail:px-4 @[641px]:grid-cols-[38px_minmax(0,1fr)_148px_104px] @[641px]:gap-y-0 @[641px]:py-1.5"
           :class="{ 'bg-accent/30': selectedIds.has(member.member_id) }"
+          :aria-current="member.member_id === openId ? 'true' : undefined"
           data-testid="member-row"
+          @click="openFromRow($event, member.member_id)"
         >
+          <span
+            v-if="member.member_id === openId"
+            class="absolute inset-y-0 left-0 w-[3px] bg-[var(--invert-bg)]"
+            aria-hidden="true"
+            data-testid="member-open-bar"
+          />
           <label class="col-start-1 row-span-2 row-start-1 flex h-full w-full cursor-pointer items-center justify-center @[641px]:row-span-1 @[641px]:justify-start">
             <input
               type="checkbox"
@@ -253,7 +270,8 @@ function hasOverride(member: WorksetMember): boolean {
             <div class="min-w-0 flex-1">
               <button
                 type="button"
-                class="block w-full text-left font-heading text-sm font-normal leading-5 text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                class="block w-full text-left font-heading text-sm leading-5 text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                :class="member.member_id === openId ? 'font-medium' : 'font-normal'"
                 :title="member.folder_path"
                 data-testid="member-open"
                 @click="emit('open', member.member_id)"
@@ -305,16 +323,6 @@ function hasOverride(member: WorksetMember): boolean {
               @click="emit('openExecution', member.member_id)"
             >
               <ListChecks class="size-4" aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="flex size-10 items-center justify-center rounded-none text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none rail:size-8"
-              :aria-label="`查看 ${member.folder_name}`"
-              title="查看"
-              data-testid="member-open-icon"
-              @click="emit('open', member.member_id)"
-            >
-              <ChevronRight class="size-4" aria-hidden="true" />
             </button>
           </div>
         </li>

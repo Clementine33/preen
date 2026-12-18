@@ -20,15 +20,18 @@ func (s *Service) execute(r *activeRun) outcome {
 	libraryID := r.sum.LibraryID
 	cands := r.cands
 	if len(cands) > workset.MaxMembers {
+		slog.Warn("intake run refused", "library_id", libraryID,
+			"reason_code", ReasonTooManyCandidates, "count", len(cands))
 		return outcome{ResultRefused, ReasonTooManyCandidates}
 	}
 	lib, err := s.store.GetLibrary(libraryID)
 	if err != nil {
+		slog.Error("intake run failed", "library_id", libraryID, "reason_code", "INTERNAL", "err", err)
 		return outcome{ResultFailed, "INTERNAL"}
 	}
 	members, settle, err := s.replaceWorkset(ctx, r, lib, cands)
 	if err != nil {
-		return classify(ctx, err)
+		return ended(ctx, libraryID, err)
 	}
 	judged := make(map[string]bool, len(cands)) // copies this run is done with
 	for _, st := range settle {
@@ -91,9 +94,23 @@ func (s *Service) execute(r *activeRun) outcome {
 		}
 	}
 	if runErr != nil {
-		return classify(ctx, runErr)
+		return ended(ctx, libraryID, runErr)
 	}
 	return outcome{ResultSucceeded, ""}
+}
+
+// ended classifies what ended the run and logs it: the summary keeps only the
+// reason code, so the error itself is otherwise lost. A stop (shutdown, a
+// Workset the user moved on) is ordinary and stays quiet.
+func ended(ctx context.Context, libraryID string, err error) outcome {
+	o := classify(ctx, err)
+	switch o.result {
+	case ResultFailed:
+		slog.Error("intake run failed", "library_id", libraryID, "reason_code", o.code, "err", err)
+	case ResultRefused:
+		slog.Warn("intake run refused", "library_id", libraryID, "reason_code", o.code)
+	}
+	return o
 }
 
 // verdictSettlement maps a non-pass verdict to its ledger row: attention stays

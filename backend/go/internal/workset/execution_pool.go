@@ -473,6 +473,11 @@ func (s *sessionRun) recordUnit(
 ) error {
 	applyUnitResult(entry, res)
 	s.d.syncUnitInventory(s.run.rootPath, res, entry)
+	if entry.InventorySyncError != "" {
+		// The files changed on disk but the inventory did not follow; the row is replaced by the next run.
+		slog.Warn("execution inventory sync failed", append(executionAttrs(s.ex),
+			"component_id", entry.ComponentID, "root_path", entry.RootPath, "err", entry.InventorySyncError)...)
+	}
 	return s.persistEntry(entry, next)
 }
 

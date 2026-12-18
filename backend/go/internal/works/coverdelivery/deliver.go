@@ -2,6 +2,7 @@ package coverdelivery
 
 import (
 	"context"
+	"log/slog"
 
 	"github.com/Clementine33/preen/backend/internal/admission"
 )
@@ -56,5 +57,15 @@ func (s *Service) deliver(ctx context.Context, d Destination, data []byte, diges
 	if err != nil && d.ErrorCode == "" {
 		return false, err
 	}
-	return false, s.deps.Store.SaveCoverDestination(ctx, d)
+	return false, s.saveDestination(ctx, d)
+}
+
+// saveDestination records a destination's outcome. A failure is also logged:
+// the row carries it only until the execution's covers are retried.
+func (s *Service) saveDestination(ctx context.Context, d Destination) error {
+	if d.Status == "failed" {
+		slog.Warn("cover destination failed", "execution_id", d.ExecutionID, "destination_id", d.ID,
+			"work_code", d.Target.WorkCode, "error_code", d.ErrorCode, "err", d.ErrorMessage)
+	}
+	return s.deps.Store.SaveCoverDestination(ctx, d)
 }

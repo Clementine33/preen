@@ -105,7 +105,7 @@ func (s *Service) process(ctx context.Context, j *Job, ids []string) (bool, erro
 			d.Status = "failed"
 			d.ErrorCode = Code(err)
 			d.ErrorMessage = err.Error()
-			if e := s.deps.Store.SaveCoverDestination(ctx, d); e != nil {
+			if e := s.saveDestination(ctx, d); e != nil {
 				return false, e
 			}
 		}
@@ -170,5 +170,5 @@ func (s *Service) skipExisting(ctx context.Context, d *Destination) (bool, error
 			d.Status, d.ErrorCode, d.ErrorMessage = "failed", "INVENTORY_REFRESH_FAILED", err.Error()
 		}
 	}
-	return true, s.deps.Store.SaveCoverDestination(ctx, *d)
+	return true, s.saveDestination(ctx, *d)
 }

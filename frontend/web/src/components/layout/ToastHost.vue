@@ -5,7 +5,7 @@ import { useToast } from '@/composables/use-toast'
 // The app-level toast viewport, bottom-centre above the PlayerBar. Reka holds
 // the timer while the toast is hovered or focused; a new message is a new key,
 // so it replaces the old one outright.
-const { current, dismiss } = useToast()
+const { current, host, dismiss } = useToast()
 </script>
 
 <template>
@@ -19,13 +19,15 @@ const { current, dismiss } = useToast()
         <button class="btn btn-s" type="button" data-testid="toast-action" @click="current.action.run(); dismiss(current.id)">{{ current.action.label }}</button>
       </ToastAction>
     </ToastRoot>
-    <ToastViewport class="app-toast-viewport" />
+    <Teleport :to="host" :disabled="!host">
+      <ToastViewport class="app-toast-viewport" />
+    </Teleport>
   </ToastProvider>
 </template>
 
 <!-- Unscoped: reka renders the viewport and the toast outside this component's scope. -->
 <style>
-/* `bottom` clears PlayerBar via `--player-bar-h` (written while mounted) and keeps a 60px / 76px floor for workbench/settings bottom bars. */
+/* `bottom` clears the PlayerBar: `--player-bar-h` while one is mounted, floored at 60px / 76px (44px / 60px desktop / touch bar + 16px). */
 .app-toast-viewport { position: fixed; left: 50%; bottom: max(60px, calc(var(--player-bar-h, 0px) + var(--sp-4))); transform: translateX(-50%); z-index: 60; display: flex; max-width: calc(100vw - 2 * var(--sp-4)); outline: none; list-style: none; margin: 0; padding: 0; }
 @media (pointer: coarse) { .app-toast-viewport { bottom: max(76px, calc(var(--player-bar-h, 0px) + var(--sp-4))); } }
 .app-toast {

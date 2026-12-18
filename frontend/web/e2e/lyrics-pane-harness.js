@@ -2,6 +2,8 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query'
 import { createPinia } from 'pinia'
 import { createApp, h } from 'vue'
 import { createMemoryHistory, createRouter, RouterView } from 'vue-router'
+import ToastHost from '../src/components/layout/ToastHost.vue'
+import { useToast } from '../src/composables/use-toast'
 import { apiClientKey } from '../src/lib/api/client'
 import WorkDetailPage from '../src/pages/WorkDetailPage.vue'
 import { usePlayerStore } from '../src/stores/player'
@@ -40,11 +42,13 @@ const router = createRouter({
 const pinia = createPinia()
 window.detail = useWorkDetailStore(pinia)
 window.player = usePlayerStore(pinia)
+window.toast = useToast()
 // Navigate before installing the router: install itself would go to the history's own start.
 router.push('/works/RJ01000001').then(() => {
   createApp({
     render: () => h('div', { style: 'height: 100dvh' }, [
       h(RouterView),
+      h(ToastHost),
     ]),
   })
     .provide(apiClientKey, api)

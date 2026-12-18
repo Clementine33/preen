@@ -35,4 +35,21 @@ describe('toastHost', () => {
     expect(document.body.querySelector('[data-testid="toast"]')).toBeNull()
     wrapper.unmount()
   })
+
+  it('moves the viewport into a lent host, then back to the body', async () => {
+    const wrapper = mount(ToastHost, { attachTo: document.body })
+    const toast = useToast()
+    const dialog = document.body.appendChild(document.createElement('dialog'))
+    toast.host.value = dialog
+    toast.show({ text: '已添加到 收藏' })
+    await flushPromises()
+    expect(dialog.querySelector('[data-testid="toast"]')?.textContent).toBe('已添加到 收藏')
+
+    toast.host.value = null
+    await flushPromises()
+    expect(dialog.querySelector('.app-toast-viewport')).toBeNull()
+    expect(document.body.querySelector('[data-testid="toast"]')?.textContent).toBe('已添加到 收藏')
+    wrapper.unmount()
+    dialog.remove()
+  })
 })

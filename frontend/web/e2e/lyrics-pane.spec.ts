@@ -141,6 +141,14 @@ test.describe('phone layout', () => {
       const infoBtn = page.locator('.bl-m-actions').getByRole('button', { name: '信息' })
       await infoBtn.click()
       await expect(dialog).toHaveAttribute('open', '')
+
+      // A toast raised under the modal sheet (e.g. a collection add in 信息) renders on top of it.
+      await page.evaluate(() => (window as any).toast.show({ text: '已添加到 收藏' }))
+      const toast = page.locator('dialog.m-sheet [data-testid="toast"]')
+      await expect(toast).toBeVisible()
+      const box = (await toast.boundingBox())!
+      expect(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-testid="toast"]')), [box.x + box.width / 2, box.y + box.height / 2])).toBe(true)
+
       await page.keyboard.press('Escape')
       await expect(dialog).not.toHaveAttribute('open', '')
       await expect(infoBtn).toBeFocused()

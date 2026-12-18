@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { WorkContentFile, WorkDetail } from '@/lib/api/types'
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
+import { useToast } from '@/composables/use-toast'
 import BayFiles from '@/features/work-detail/BayFiles.vue'
 import BayTracks from '@/features/work-detail/BayTracks.vue'
 import { firstTextFile } from '@/features/work-detail/derive'
@@ -31,6 +32,7 @@ const store = useWorkDetailStore()
 const player = usePlayerStore()
 const api = useApiClient()
 const libraryUi = useLibraryUiStore()
+const toastHost = useToast().host
 
 function stageFromLeaf(leaf: typeof store.leaf): StageKey {
   if (leaf === 'lrc')
@@ -44,6 +46,7 @@ const stage = ref<StageKey>(stageFromLeaf(store.leaf))
 const sheetOpen = ref(false)
 const sheetTab = ref<SheetTab>('tracks')
 const sheetEl = ref<HTMLDialogElement | null>(null)
+const stageSwitchEl = ref<HTMLElement | null>(null)
 const artworkCollapsed = ref(false)
 const readGauge = ref('0%')
 
@@ -62,7 +65,14 @@ watch(sheetOpen, (open) => {
       el.close()
     else el.removeAttribute('open')
   }
+  // The modal sheet covers the page's toasts; it hosts them while open.
+  toastHost.value = open ? el : null
 }, { flush: 'post' })
+
+onBeforeUnmount(() => {
+  if (toastHost.value === sheetEl.value)
+    toastHost.value = null
+})
 
 const firstTextRel = computed(() => firstTextFile(store.copy))
 const canRead = computed(() => store.activeTxt !== null || firstTextRel.value !== null)
@@ -143,13 +153,6 @@ function closeSheet(): void {
   resetLrcMode()
 }
 
-function onSheetClose(): void {
-  if (sheetEl.value && typeof sheetEl.value.showModal === 'function' && sheetEl.value.open)
-    return
-  sheetOpen.value = false
-  resetLrcMode()
-}
-
 function onSheetClick(event: MouseEvent): void {
   if (event.target === sheetEl.value)
     closeSheet()
@@ -208,6 +211,10 @@ async function onSheetFilesClick(event: MouseEvent): Promise<void> {
     store.setLeaf('colophon')
     closeSheet()
     stage.value = 'plate'
+    // The sheet's opener left with READ, so the browser returns focus to body; keep the place on the stage tab.
+    await nextTick()
+    if (document.activeElement === document.body)
+      stageSwitchEl.value?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus()
   }
 }
 </script>
@@ -224,7 +231,7 @@ async function onSheetFilesClick(event: MouseEvent): Promise<void> {
       </div>
 
       <div v-if="stageTabs.length > 1" class="header-meta">
-        <div class="stage-switch" role="group" aria-label="舞台模式">
+        <div ref="stageSwitchEl" class="stage-switch" role="group" aria-label="舞台模式">
           <button
             v-for="item in stageTabs"
             :key="item.key"
@@ -362,7 +369,7 @@ async function onSheetFilesClick(event: MouseEvent): Promise<void> {
       class="m-sheet substrate"
       aria-label="作品目录与信息"
       @click="onSheetClick"
-      @close="onSheetClose"
+      @close="closeSheet"
     >
       <div v-if="sheetOpen" class="sheet-shell">
         <div v-if="sheetTab === 'tracks'" class="sheet-pane tracks-pane" @click="onSheetTracksClick">

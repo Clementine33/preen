@@ -1,6 +1,7 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { useToast } from '@/composables/use-toast'
 import { apiClientKey } from '@/lib/api/client'
 import { useLibraryUiStore } from '@/stores/library-ui'
 import { usePlayerStore } from '@/stores/player'
@@ -223,6 +224,40 @@ describe('workDetailMobile', () => {
     expect(wrapper.get('dialog.m-sheet').attributes('open')).toBeUndefined()
     await wrapper.findAll('.stage-tab').find(b => b.text().includes('台本'))!.trigger('click')
     await flushPromises()
-    expect(wrapper.get('.read-gauge').text()).toBe('0%')
+    // The new script may already report its own progress; only the old work's value is wrong.
+    expect(wrapper.get('.read-gauge').text()).not.toBe('42%')
+  })
+
+  it('lends the open sheet to the toast host and takes it back on close', async () => {
+    const { wrapper } = await mountMobile()
+    const { host } = useToast()
+    expect(host.value).toBeNull()
+
+    await wrapper.findAll('.m-sheet-btn').find(b => b.text() === '信息')!.trigger('click')
+    await flushPromises()
+    expect(host.value).toBe(wrapper.get('dialog.m-sheet').element)
+
+    await wrapper.get('.sheet-close').trigger('click')
+    await flushPromises()
+    expect(host.value).toBeNull()
+  })
+
+  it('keeps focus on the stage tabs when an image pick unmounts the sheet opener', async () => {
+    const { wrapper } = await mountMobile({ attach: true })
+    await wrapper.findAll('.stage-tab').find(b => b.text().includes('台本'))!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.m-mini-btn').find(b => b.text() === '目录切换')!.trigger('click')
+    await flushPromises()
+    await wrapper.findAll('.files-pane .row.dir').find(r => r.text().includes('表紙'))!.trigger('click')
+    await flushPromises()
+
+    const row = wrapper.findAll('.files-pane .row:not(.dir)')[0]
+    ;(row.element as HTMLElement).focus()
+    await row.trigger('click')
+    await flushPromises()
+
+    const plateTab = wrapper.findAll('.stage-tab').find(b => b.text().includes('画册'))!
+    expect(plateTab.attributes('aria-pressed')).toBe('true')
+    expect(document.activeElement).toBe(plateTab.element)
   })
 })

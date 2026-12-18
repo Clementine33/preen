@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { KEYS } from '@/composables/use-keymap'
 import { useMotion } from '@/composables/use-motion'
+import { UPDATE_NOTICE_KEY } from '@/composables/use-update-notice'
 import { apiClientKey, ApiError } from '@/lib/api/client'
 import { desktopAdapterKey } from '@/lib/desktop/desktop-adapter'
 import { apiStub } from '@/test/api-stub'
@@ -304,6 +305,24 @@ describe('settings: about', () => {
     expect(link.attributes('rel')).toBe('noopener noreferrer')
     expect(link.attributes('aria-label')).toBe('有新版本 v0.3.0')
     expect(link.attributes('title')).toBe('有新版本 v0.3.0')
+  })
+
+  it('turns the launch notice off for this browser and keeps the choice, leaving the update link', async () => {
+    localStorage.removeItem(UPDATE_NOTICE_KEY)
+    const api = apiStub({
+      getUpdateCheck: vi.fn(async () => ({ state: 'available', latest_version: 'v0.3.0', release_url: 'https://example.test/releases/v0.3.0' } as const)),
+    })
+    const toggle = '[data-testid="about-update-notice-switch"]'
+    const wrapper = await mountPage(api, '/settings/about')
+    expect(wrapper.get(toggle).attributes('aria-checked')).toBe('true')
+
+    await wrapper.get(toggle).trigger('change')
+    expect(wrapper.get(toggle).attributes('aria-checked')).toBe('false')
+    expect(wrapper.find('[data-testid="about-update"]').exists()).toBe(true)
+
+    const reopened = await mountPage(api, '/settings/about')
+    expect(reopened.get(toggle).attributes('aria-checked')).toBe('false')
+    localStorage.removeItem(UPDATE_NOTICE_KEY)
   })
 
   it.each([

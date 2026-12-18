@@ -1,22 +1,31 @@
 <script setup lang="ts">
 import { CircleArrowUp } from '@lucide/vue'
 import { useQuery } from '@tanstack/vue-query'
+import { ref } from 'vue'
 import { Button } from '@/components/ui/button'
+import { readUpdateNotice, saveUpdateNotice } from '@/composables/use-update-notice'
 import { useApiClient } from '@/lib/api/client'
 import { healthQueryOptions } from '@/queries/health'
 import { updateCheckQueryOptions } from '@/queries/update-check'
 import SettingsField from './SettingsField.vue'
+import SwitchRow from './SwitchRow.vue'
 
 const REPO_URL = 'https://github.com/Clementine33/preen'
 
 /**
  * 关于: the product name, the server's build version (`GET /health`) with a
- * link to a newer release when the update check found one, the repository link
- * and the licence.
+ * link to a newer release when the update check found one, this browser's
+ * switch for announcing it at launch, the repository link and the licence.
  */
 const api = useApiClient()
 const health = useQuery(healthQueryOptions(api))
 const updateCheck = useQuery(updateCheckQueryOptions(api))
+
+const noticeEnabled = ref(readUpdateNotice())
+function toggleNotice() {
+  noticeEnabled.value = !noticeEnabled.value
+  saveUpdateNotice(noticeEnabled.value)
+}
 </script>
 
 <template>
@@ -39,6 +48,9 @@ const updateCheck = useQuery(updateCheckQueryOptions(api))
         </a>
         <Button v-if="health.isError.value" size="xs" variant="outline" class="ml-2" @click="health.refetch()">重试</Button>
       </div>
+    </SettingsField>
+    <SettingsField id="about-update-notice" label="更新提示">
+      <SwitchRow label="启动时提示新版本" :checked="noticeEnabled" testid="about-update-notice-switch" @change="toggleNotice" />
     </SettingsField>
     <SettingsField id="about-repo" label="项目仓库">
       <Button as="a" size="sm" variant="outline" :href="REPO_URL" target="_blank" rel="noopener noreferrer" data-testid="about-repo">GitHub</Button>

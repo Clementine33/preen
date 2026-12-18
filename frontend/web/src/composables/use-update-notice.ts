@@ -4,21 +4,22 @@ import { useToast } from '@/composables/use-toast'
 import { useApiClient } from '@/lib/api/client'
 import { updateCheckQueryOptions } from '@/queries/update-check'
 
-export const UPDATE_NOTIFIED_KEY = 'preen.update-notified'
+export const UPDATE_NOTICE_KEY = 'preen-update-notice'
 
-function readNotified(): string | null {
+/** Whether this browser announces a newer release at launch; on unless turned off. */
+export function readUpdateNotice(): boolean {
   try {
-    return localStorage.getItem(UPDATE_NOTIFIED_KEY)
+    return localStorage.getItem(UPDATE_NOTICE_KEY) !== 'off'
   }
   catch {
-    return null
+    return true
   }
 }
 
-function recordNotified(version: string): void {
-  // Best-effort: blocked storage only means the toast can show again next launch.
+export function saveUpdateNotice(enabled: boolean): void {
+  // Best-effort: blocked storage only means the next launch announces again.
   try {
-    localStorage.setItem(UPDATE_NOTIFIED_KEY, version)
+    localStorage.setItem(UPDATE_NOTICE_KEY, enabled ? 'on' : 'off')
   }
   catch {
     /* storage unavailable */
@@ -26,26 +27,22 @@ function recordNotified(version: string): void {
 }
 
 /**
- * Tells the user that a newer release exists, on every launch until they open
- * it. The version is recorded in this browser's localStorage only when the
- * toast's action is taken, so a toast that expired or was replaced unseen shows
- * again next launch; the About page keeps showing the release. Called from the
- * always-mounted AppShell.
+ * Tells the user that a newer release exists, on every launch while the About
+ * page's switch is on. The switch only silences the toast: the check still runs
+ * and the About page keeps showing the release. Called from the always-mounted
+ * AppShell.
  */
 export function useUpdateNotice(): void {
   const { show } = useToast()
   const check = useQuery(updateCheckQueryOptions(useApiClient()))
   watch(check.data, (data) => {
-    if (data?.state !== 'available' || readNotified() === data.latest_version)
+    if (data?.state !== 'available' || !readUpdateNotice())
       return
     show({
       text: `发现新版本 ${data.latest_version}`,
       action: {
         label: '查看',
-        run: () => {
-          recordNotified(data.latest_version)
-          window.open(data.release_url, '_blank', 'noopener,noreferrer')
-        },
+        run: () => window.open(data.release_url, '_blank', 'noopener,noreferrer'),
       },
     })
   }, { immediate: true })

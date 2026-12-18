@@ -66,10 +66,18 @@ for (const width of [393, 1440]) {
     await expect(firstCheckbox).toBeChecked()
     await expect(page.getByRole('list', { name: '工作集成员与转换结论' })).toBeVisible()
     // Tab crosses virtual windows; actions after the initial DOM slice remain reachable.
+    // Counts no tab stops per row, so adding or removing a row control keeps this valid.
+    const lastRendered = Number(await rows.last().getAttribute('aria-posinset'))
+    const focusedRow = () => page.evaluate(() =>
+      Number(document.activeElement?.closest('[data-testid="member-row"]')?.getAttribute('aria-posinset') ?? 0))
     await firstCheckbox.focus()
-    for (let index = 0; index < 121; index++)
+    let posinset = 1
+    for (let presses = 0; posinset <= lastRendered && presses < 400; presses++) {
       await page.keyboard.press('Tab')
-    await expect(page.locator(':focus')).toHaveText('Folder 30')
+      posinset = await focusedRow()
+      expect(posinset, 'focus left the member list').toBeGreaterThan(0)
+    }
+    expect(posinset).toBeGreaterThan(lastRendered)
     expect(await scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
     expect(errors).toEqual([])
   })

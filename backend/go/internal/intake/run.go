@@ -109,6 +109,7 @@ func ended(ctx context.Context, libraryID string, err error) outcome {
 		slog.Error("intake run failed", "library_id", libraryID, "reason_code", o.code, "err", err)
 	case ResultRefused:
 		slog.Warn("intake run refused", "library_id", libraryID, "reason_code", o.code)
+	case ResultRunning, ResultSucceeded, ResultStopped, ResultInterrupted:
 	}
 	return o
 }

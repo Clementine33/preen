@@ -4,8 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { canonicalRj } from '@/app/route-params'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
 import { useKeymap } from '@/composables/use-keymap'
+import { useMediaQuery, WALL_MOBILE_QUERY } from '@/composables/use-media-query'
 import WorkBay from '@/features/work-detail/WorkBay.vue'
 import WorkDeck from '@/features/work-detail/WorkDeck.vue'
+import WorkDetailMobile from '@/features/work-detail/WorkDetailMobile.vue'
 import WorkLeaf from '@/features/work-detail/WorkLeaf.vue'
 import WorkVideo from '@/features/work-detail/WorkVideo.vue'
 import WorkViewer from '@/features/work-detail/WorkViewer.vue'
@@ -16,16 +18,19 @@ import { useWorkContent, useWorkDetail } from '@/queries/works'
 import { usePlayerStore } from '@/stores/player'
 import { useWorkDetailStore } from '@/stores/work-detail'
 
-// The work detail page: a 48px header over a stage of deck
-// and leaf with the file bay docked below or pinned right, and the player
-// baseline at the very bottom. All of it is one session in the work-detail
-// store; the address carries exactly one fact, the work number — no query
-// survives the route (address hygiene keeps none for it).
+// The work detail page: on desktop/tablet, a 48px header over a stage of
+// deck and leaf with the file bay docked below or pinned right, and the player
+// baseline at the very bottom. Below WALL_MOBILE_QUERY (<= 768px), layout is
+// handed to WorkDetailMobile (single scroll pane, native modal <dialog> bottom
+// sheet, and unified mobile PlayerBar). All of it is one session in the
+// work-detail store; the address carries exactly one fact, the work number —
+// no query survives the route (address hygiene keeps none for it).
 
 const route = useRoute()
 const router = useRouter()
 const store = useWorkDetailStore()
 const player = usePlayerStore()
+const isMobile = useMediaQuery(WALL_MOBILE_QUERY)
 
 /** The work number, canonical: the route may carry the 6-digit spelling. */
 const rj = computed(() => {
@@ -96,11 +101,16 @@ useKeymap({
   'detail.close': () => (store.dock === 'bottom' && store.bayOpen && !store.viewerOpen
     ? store.closeBay()
     : undefined),
-})
+}, () => !isMobile.value)
 </script>
 
 <template>
-  <section class="detail substrate" :data-dock="store.dock" aria-label="作品详情">
+  <div v-if="isMobile" class="detail-mobile-root">
+    <WorkDetailMobile :work="work" :rj="rj" @back="backToWall" />
+    <WorkViewer />
+    <WorkVideo />
+  </div>
+  <section v-else class="detail substrate" :data-dock="store.dock" aria-label="作品详情">
     <header class="page-head">
       <div class="header-left">
         <GlobalMenu />
@@ -128,6 +138,7 @@ useKeymap({
 </template>
 
 <style scoped>
+.detail-mobile-root { width: 100%; height: 100%; overflow: hidden; }
 /* App rows: header 48, main area 1fr, bottom bar 44. The two outer edges carry
    the only double bar; everything inside uses single 1px lines. */
 .detail {
@@ -153,16 +164,4 @@ useKeymap({
 [data-dock='right'] .stage { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr); }
 [data-dock='right'] .stage.read { grid-template-rows: 180px minmax(0, 1fr); }
 [data-dock='right'] .stage.listen { grid-template-rows: minmax(0, 1fr) minmax(0, 1.5fr); }
-
-@media (max-width: 768px) {
-  .h-title { display: none !important; }
-  [data-dock='bottom'] .main, [data-dock='right'] .main { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
-  [data-dock='bottom'] .stage, [data-dock='bottom'] .stage.read,
-  [data-dock='right'] .stage, [data-dock='right'] .stage.read, [data-dock='right'] .stage.listen {
-    grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto;
-    overflow-y: auto; padding: var(--sp-4); gap: var(--sp-5); align-content: start;
-  }
-  .stage > .deck, .stage > :deep(.leaf) { min-height: auto; }
-  .stage.read :deep(.leaf-body) { height: 60vh; overflow: hidden; }
-}
 </style>

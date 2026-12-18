@@ -55,6 +55,24 @@ export function fileCount(dir: WorkContentDir): number {
   return n
 }
 
+/** First readable `.txt` script path under a directory (direct children first). */
+export function firstTextFile(dir: WorkContentDir | null): string | null {
+  if (!dir)
+    return null
+  for (const child of dir.children) {
+    if (!('children' in child) && child.kind === 'txt')
+      return child.rel_path
+  }
+  for (const child of dir.children) {
+    if ('children' in child) {
+      const nested = firstTextFile(child)
+      if (nested !== null)
+        return nested
+    }
+  }
+  return null
+}
+
 /* ── Image sets ── */
 
 export interface ImageSet {

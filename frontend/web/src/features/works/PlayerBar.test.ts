@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
@@ -6,10 +6,18 @@ import { lyricsWindowKey } from '@/composables/use-lyrics-window'
 import { usePlayerStore } from '@/stores/player'
 import PlayerBar from './PlayerBar.vue'
 
-function render(lyrics?: object) {
+function render(
+  lyrics?: object,
+  opts?: {
+    props?: { mobile?: boolean, currentRj?: string | null }
+    slots?: Record<string, string>
+  },
+) {
   const pinia = createPinia()
   setActivePinia(pinia)
   const wrapper = mount(PlayerBar, {
+    props: opts?.props,
+    slots: opts?.slots,
     global: {
       plugins: [pinia],
       stubs: { RouterLink: true },
@@ -27,6 +35,7 @@ function render(lyrics?: object) {
 afterEach(() => {
   vi.useRealTimers()
 })
+enableAutoUnmount(afterEach)
 
 it('hides the Lyrics Window button when the host cannot show one', () => {
   expect(render().wrapper.find('.bl-lyrics').exists()).toBe(false)
@@ -182,4 +191,82 @@ it('drops the step badge timer with the bar', async () => {
   expect(vi.getTimerCount()).toBe(1)
   wrapper.unmount()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('renders unified 3-tier mobile layout with symmetric 5-cell controls and #actions slot', async () => {
+  vi.useFakeTimers()
+  const { wrapper, player } = render(undefined, {
+    props: { mobile: true },
+    slots: { actions: '<button type="button" class="test-act">音轨 1</button>' },
+  })
+
+  expect(wrapper.find('.baseline-mobile').exists()).toBe(true)
+  expect(wrapper.get('.bl-title').text()).toBe('')
+  expect(wrapper.find('.bl-m-actions .test-act').text()).toBe('音轨 1')
+
+  const labels = wrapper.findAll('.bl-m-plate .bl-cell').map(c => c.attributes('aria-label'))
+  expect(labels).toEqual([
+    'Previous track',
+    'Rewind 10 seconds',
+    'Resume',
+    'Forward 10 seconds',
+    'Next track',
+  ])
+
+  player.play('RJ01000001', [
+    {
+      title: '01_Track',
+      source: { src: '/a.mp3', durationSec: 90, format: 'MP3' },
+    },
+  ], 0, 20)
+  await wrapper.vm.$nextTick()
+
+  expect(wrapper.find('.bl-rj').exists()).toBe(true)
+  expect(wrapper.get('.bl-title').text()).toBe('01_Track')
+  expect(wrapper.get('.bl-count').text()).toBe('01/01')
+  expect(wrapper.get('.bl-m-clock.t.total').text()).toBe('01:30')
+
+  await wrapper.get('.bl-m-clock.t.total').trigger('click')
+  expect(wrapper.get('.bl-m-clock.t.total').text()).toBe('-01:10')
+
+  await wrapper.get('button[aria-label="Rewind 10 seconds"]').trigger('click')
+  expect(player.elapsed).toBe(10)
+  expect(wrapper.get('.bl-step-badge').text()).toBe('-10s')
+
+  wrapper.unmount()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('suppresses mobile RJ link only when currentRj matches the playing work', async () => {
+  const { wrapper, player } = render(undefined, {
+    props: { mobile: true, currentRj: 'RJ01000001' },
+  })
+  player.play('RJ01000001', [
+    { title: '01' },
+  ])
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('.bl-rj').exists()).toBe(false)
+
+  await wrapper.setProps({ currentRj: 'RJ01000002' })
+  expect(wrapper.find('.bl-rj').exists()).toBe(true)
+})
+
+it('publishes --player-bar-h while mounted and clears it on unmount', async () => {
+  const spy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('baseline')
+      ? new DOMRect(0, 0, 390, 126)
+      : new DOMRect(0, 0, 0, 0)
+  })
+  try {
+    const { wrapper } = render(undefined, {
+      props: { mobile: true },
+    })
+    await wrapper.vm.$nextTick()
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('126px')
+    wrapper.unmount()
+    expect(document.documentElement.style.getPropertyValue('--player-bar-h')).toBe('')
+  }
+  finally {
+    spy.mockRestore()
+  }
 })

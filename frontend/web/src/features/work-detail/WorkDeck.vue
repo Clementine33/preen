@@ -348,6 +348,7 @@ const NEXT_ICON = 'M2 0l7 5-7 5z'
 .face.front.scroll img { cursor: zoom-in; }
 /* The reverse = the colophon: the bone edge wipes in from the left, then the paper settles. */
 .face.back { background: var(--grain), var(--bg-panel); border: 1px solid var(--wire-strong); clip-path: inset(0 100% 0 0); transition: clip-path var(--dur-out) var(--ease-out); overflow-y: auto; }
+.plate:not(.flipped) .face.back { overflow-y: hidden; }
 .plate.flipped .face.back { clip-path: inset(0 0 0 0); transition: clip-path 260ms var(--ease-out) 40ms; }
 .wipe { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; background: var(--invert-bg); transform: scaleX(0); transform-origin: left; pointer-events: none; z-index: 2; }
 .wipe { animation: wipe 300ms var(--ease-out); }
@@ -384,8 +385,6 @@ const NEXT_ICON = 'M2 0l7 5-7 5z'
 .thumb.veiled { background: linear-gradient(-45deg, transparent calc(50% - .5px), var(--wire-mid) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)) 0 0 / 4px 4px, var(--bg-panel); }
 
 @media (max-width: 768px) {
-  .slot { height: 62vw; flex: none; }
-  .deck.reading .slot { height: 34vw; }
   .step.prev { left: -30px; }
   .step.next { right: -30px; }
 }

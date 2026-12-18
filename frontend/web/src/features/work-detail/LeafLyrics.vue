@@ -69,7 +69,7 @@ const lineTime = (line: LrcLine): string => fmtT(line.time)
 
 <style scoped>
 /* The bottom padding lets the last line scroll up to 38%; in cqh, as a plain % follows the pane's width. */
-.lrc-scroll { container-type: size; height: 100%; overflow-y: auto; }
+.lrc-scroll { position: relative; container-type: size; height: 100%; overflow-y: auto; }
 .lrc { padding: var(--sp-2) var(--sp-2) 60cqh; display: flex; flex-direction: column; gap: 2px; }
 .lrc-line { display: grid; grid-template-columns: 44px 1fr; gap: var(--sp-3); padding: 6px var(--sp-2); font-size: var(--text-sm); line-height: 22px; color: var(--fg-meta); transition: color var(--dur-out) linear; position: relative; background: none; border: none; cursor: pointer; text-align: left; font-family: inherit; white-space: pre-line; }
 .lrc-line:disabled { cursor: default; }
@@ -79,9 +79,4 @@ const lineTime = (line: LrcLine): string => fmtT(line.time)
 .lrc-line.now { background: var(--invert-bg); color: var(--invert-fg); font-weight: 700; }
 .lrc-line.now::before { content: ''; position: absolute; left: -14px; top: 14px; width: 6px; height: 6px; background: var(--invert-bg); }
 .lrc-line.sfx { font-size: var(--text-xs); }
-
-@media (max-width: 768px) {
-  .lrc-scroll { container-type: normal; } /* as tall as its lines here; size containment would collapse it */
-  .lrc { padding: var(--sp-2) var(--sp-2) var(--sp-4); }
-}
 </style>

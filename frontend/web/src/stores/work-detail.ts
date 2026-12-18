@@ -201,6 +201,12 @@ export const useWorkDetailStore = defineStore('work-detail', {
       this.leaf = mode
     },
 
+    /** Open a text script in READ without needing a manifest file object. */
+    openScript(relPath: string) {
+      this.activeTxt = relPath
+      this.setLeaf('script')
+    },
+
     setDock(dock: BayDock) {
       this.dock = dock
     },
@@ -312,9 +318,7 @@ export const useWorkDetailStore = defineStore('work-detail', {
           this.showImg(setIdx, this.sets[setIdx].files.findIndex(img => img.rel_path === f.rel_path))
       }
       else if (f.kind === 'txt' || f.kind === 'lrc') {
-        this.activeTxt = f.rel_path
-        this.scriptSeen = true
-        this.leaf = 'script'
+        this.openScript(f.rel_path)
       }
       else if (f.kind === 'vid') {
         // The page's sound is one at a time; closing the video does not resume it.

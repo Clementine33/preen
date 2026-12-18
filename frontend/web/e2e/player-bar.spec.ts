@@ -67,9 +67,14 @@ for (const { name, width, height, touch } of screens) {
       expect(focus.line).not.toBe(focus.fill)
 
       if (!touch) {
-        await page.mouse.move(1, bar.y + 5)
+        const scrub = (await page.locator('.bl-scrub').boundingBox())!
+        await page.mouse.move(scrub.x + 1, scrub.y + scrub.height / 2)
         const tip = (await page.locator('.bl-tip').boundingBox())!
         expect(tip.x).toBeGreaterThanOrEqual(0)
+      }
+      else if (width <= 768) {
+        const scrub = (await page.locator('.bl-scrub').boundingBox())!
+        expect(scrub.y).toBeGreaterThanOrEqual(bar.y + 20)
       }
     })
   })

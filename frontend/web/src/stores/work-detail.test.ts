@@ -106,6 +106,15 @@ describe('work-detail store', () => {
     expect(store.activeTxt).toBe('台本/台本_全編.txt')
   })
 
+  it('opens a text script directly via openScript', async () => {
+    await bind()
+    const store = useWorkDetailStore()
+    store.openScript('台本/台本_全編.txt')
+    expect(store.activeTxt).toBe('台本/台本_全編.txt')
+    expect(store.scriptSeen).toBe(true)
+    expect(store.leaf).toBe('script')
+  })
+
   it('follows a track without interrupting a script being read', async () => {
     await bind()
     const store = useWorkDetailStore()

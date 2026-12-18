@@ -6,6 +6,7 @@ import {
   dirAt,
   dirCounts,
   fileCount,
+  firstTextFile,
   fmtLong,
   fmtSize,
   fmtT,
@@ -539,6 +540,41 @@ describe('tree walking', () => {
   it('resolves a breadcrumb to its directory', () => {
     expect(dirAt(tree, ['a', 'b'])?.name).toBe('b')
     expect(dirAt(tree, ['gone'])).toBeNull()
+  })
+})
+
+describe('firstTextFile', () => {
+  it('prefers direct child .txt files over nested ones', () => {
+    const tree = d('', [
+      d('sub', [
+        f('sub/nested.txt', 'txt'),
+      ]),
+      f('root.lrc', 'lrc'),
+      f('readme.txt', 'txt'),
+    ])
+    expect(firstTextFile(tree)).toBe('readme.txt')
+  })
+
+  it('recurses into subdirectories when no direct child is .txt', () => {
+    const tree = d('', [
+      f('cover.jpg', 'img'),
+      f('track.lrc', 'lrc'),
+      d('notes', [
+        d('notes/deep', [
+          f('notes/deep/script.txt', 'txt'),
+        ]),
+      ]),
+    ])
+    expect(firstTextFile(tree)).toBe('notes/deep/script.txt')
+  })
+
+  it('returns null for null, empty, or textless trees', () => {
+    expect(firstTextFile(null)).toBeNull()
+    expect(firstTextFile(d('', []))).toBeNull()
+    expect(firstTextFile(d('', [
+      f('01.mp3', 'aud'),
+      f('01.lrc', 'lrc'),
+    ]))).toBeNull()
   })
 })
 

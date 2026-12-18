@@ -65,6 +65,11 @@ async function harness(path = '/elsewhere') {
       },
       {
         path: '/elsewhere',
+        name: 'elsewhere',
+        component: { template: '<div />' },
+      },
+      {
+        path: '/worksets',
         name: 'worksets',
         component: { template: '<div />' },
       },
@@ -153,6 +158,30 @@ describe('scan result notifications', () => {
     await flushPromises()
     expect(app.router.currentRoute.value.name).toBe('settings')
     expect(app.router.currentRoute.value.params.section).toBe('maintenance')
+  })
+  it.each([
+    ['completed', completed],
+    [
+      'failed',
+{
+  type: 'error',
+  data: { stage: 'scan', message: 'Permission denied' },
+} satisfies ScanEvent,
+    ],
+    [
+      'cancelled',
+{
+  type: 'cancelled',
+  data: { stage: 'scan' },
+} satisfies ScanEvent,
+    ],
+  ])('stays quiet about a confirmed %s scan on the workset list, whose card shows it', async (_, event) => {
+    const app = await harness('/worksets')
+    const pending = app.scan.start('lib-a')
+    app.finish([event])
+    await pending
+    await flushPromises()
+    expect(notice()).toBe('')
   })
   it('shows confirmed failure on its own overview', async () => {
     const app = await harness('/worksets/lib-a')

@@ -153,10 +153,16 @@ export function useLibraryScan() {
         text: result,
         tone,
         target: 'workbench-overview',
-        // Its own overview shows a settled result, including a cancel still being confirmed.
-        quietOn: status === 'completed' || status === 'cancelled'
-          ? ['workbench-overview', 'overview-files']
-          : [],
+        // Its own overview shows a settled result, including a cancel still being confirmed;
+        // the /worksets card shows every confirmed one (failed and cancelled; completed is the norm).
+        quietOn: [
+          ...(status === 'completed' || status === 'cancelled'
+            ? ['workbench-overview', 'overview-files']
+            : []),
+          ...(terminal === 'event'
+            ? ['worksets']
+            : []),
+        ],
       })
     }
   }

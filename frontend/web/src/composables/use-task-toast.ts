@@ -37,7 +37,8 @@ export function useTaskResultNotice(queryClient: QueryClient) {
   const toast = useTaskToast()
   function notify(result: TaskResult): void {
     const route = router.currentRoute.value
-    if (route.params.libraryId === result.libraryId
+    // A route without a libraryId (the /worksets list) shows every library's state.
+    if ((route.params.libraryId ?? result.libraryId) === result.libraryId
       && route.matched.some(record => result.quietOn.includes(String(record.name)))) {
       return
     }

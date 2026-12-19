@@ -84,8 +84,20 @@ func TestCleanupAndReimportWithUnreportedOriginal(t *testing.T) {
 	_, refusal = catalog.ImportRelationReport("RJ00000002", works.ImportRelations{
 		Source: "dlsite", FetchedAt: newer, Role: "child", ParentRJ: new("RJ00000003"),
 	})
+	if refusal != nil {
+		t.Fatalf("inherited original refused: %v", refusal)
+	}
+	// One such family must not stop the cleanup of unrelated reports.
+	saveCleanupReport(t, repo, "RJ00000006", works.ImportRelations{Role: "original"})
+	if err = repo.CleanupBatch(t.Context(), "catalog", cleanup.RelationReports, time.Now().Add(time.Hour),
+		[]string{"RJ00000006"}); err != nil || countRows(t, repo, "relation_reports") != 3 {
+		t.Fatalf("cleanup beside an inherited original: %v", err)
+	}
+	_, refusal = catalog.ImportRelationReport("RJ00000002", works.ImportRelations{
+		Source: "dlsite", FetchedAt: newest, Role: "child", OriginalRJ: new("RJ00000004"),
+	})
 	if refusal == nil || refusal.Code != works.CodeRelationOriginalChain {
-		t.Fatalf("expected refusal once the original reports its parent: %v", refusal)
+		t.Fatalf("expected refusal of a reported original chain: %v", refusal)
 	}
 }
 

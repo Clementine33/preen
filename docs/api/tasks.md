@@ -327,7 +327,9 @@ title. Core stores the chosen title language separately from the product
 language used in filters. Edition pages and translations take their circle from the original’s
 `ja-jp` snapshot. Accepted Core snapshots refresh source tag/circle display names
 without changing entity IDs. Missing localized titles or original circles leave
-Core unsubmitted and report issues; other complete groups still apply.
+Core unsubmitted and report issues; other complete groups still apply. When a
+translation resolves to neither an original nor a parent, for instance because
+several pages claim it, Core is submitted without a circle.
 
 `fill_missing` first looks for data kept by a [source preview](works.md#source-preview)
 of the same number and locale in the last 7 days. It uses it for `core` and

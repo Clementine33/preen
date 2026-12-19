@@ -347,9 +347,12 @@ func TestValidateRelationsRefusesSelfReference(t *testing.T) {
 	ev := evidence(map[string]works.RelationSelf{
 		"RJ00000001": {Role: works.RoleParent, OriginalRJ: codePtr("RJ00000002")},
 	}, map[string][]string{"RJ00000001": {"RJ00000002"}})
-	v := works.ValidateRelations(ev)
-	if v == nil || v.Code != works.CodeRelationSelfReference || v.WorkID != "RJ00000002" {
-		t.Errorf("unreported child inherited itself as original: %+v", v)
+	// Released catalogs can hold this, so it must not block imports or cleanup.
+	if v := works.ValidateRelations(ev); v != nil {
+		t.Errorf("contradictory parent refused: %+v", v)
+	}
+	if got := works.Resolve(ev).Relations["RJ00000002"].OriginalID; got != nil {
+		t.Errorf("unreported child inherited %s as original", *got)
 	}
 }
 

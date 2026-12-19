@@ -175,8 +175,10 @@ affects `edition_tree` only: `language_editions`, `relation_nodes`,
 
 `is_work` means a collected works row exists; `held` means
 at least one Copy in any Library right now, online or not. A slot is held when its
-root or any translation under it is held. `translations` lists every definite resolved
-translation of the page ordered by `rj`; the JPN slot has none.
+root or any translation under its edition page is held. `translations` lists every definite resolved
+translation of the page ordered by `rj`. The original's slot lists only the detail
+Work, when its resolved parent is the original itself. That translation does not
+make the original's slot held.
 
 `relation_nodes` is the lightweight node set, sorted by canonical `rj`, with
 one entry per number: the detail Work, every stored language-edition target,
@@ -488,8 +490,9 @@ Skipped groups appear in `ignored[]` with `STALE_FETCHED_AT` or
 different original from an explicit chain. `RELATION_AMBIGUOUS` flags
 competing claims or contradictory edition declarations. An incoming child
 declaration cannot override the subject's report. For compatibility with
-older catalogs, a named original with no report of its own can inherit an
-original from a declaring parent without causing `RELATION_ORIGINAL_CHAIN`.
+older catalogs, a named original can inherit an original from its parent
+without causing `RELATION_ORIGINAL_CHAIN`. Only a named original whose own
+report names an original forms a chain.
 Anything structurally illegal — a self-reference, an
 original chain, a cycle among effective parents, a malformed number — refuses
 the **whole** submission as a 400 and writes nothing. An import never touches

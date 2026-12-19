@@ -51,24 +51,14 @@ func ValidateResolvedRelations(ev Evidence, resolution Resolution) *RelationViol
 				Message: "a work cannot be its own original",
 			}
 		}
-	}
-	// Inheritance and static edition facts can create links absent from raw reports.
-	for _, id := range slices.Sorted(maps.Keys(resolution.Relations)) {
-		original := resolution.Relations[id].OriginalID
-		if original == nil {
-			continue
-		}
-		if *original == id {
+		// An original chain: this work names an original that itself names an
+		// original, so neither is the root of the family. Only reported links
+		// count: released catalogs hold originals that inherit one, and refusing
+		// those would block their imports and every report cleanup.
+		if self.OriginalRJ != nil && ev.Self[*self.OriginalRJ].OriginalRJ != nil {
 			return &RelationViolation{
-				Code:    CodeRelationSelfReference,
+				Code:    CodeRelationOriginalChain,
 				WorkID:  id,
-				Message: "a work cannot be its own original",
-			}
-		}
-		// Older catalogs allowed a named original to inherit a link without reporting it.
-		if _, reported := ev.Self[*original]; reported && resolution.Relations[*original].OriginalID != nil {
-			return &RelationViolation{
-				Code: CodeRelationOriginalChain, WorkID: id,
 				Message: "the named original is itself a translation, which makes the original chain ambiguous",
 			}
 		}

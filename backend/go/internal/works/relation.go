@@ -217,7 +217,7 @@ func (ev Evidence) resolveOne(
 			}
 		}
 		if relation.ParentID != nil {
-			inherit(&relation, *relation.ParentID, resolve(*relation.ParentID))
+			inherit(id, &relation, *relation.ParentID, resolve(*relation.ParentID))
 		}
 		return relation
 	}
@@ -230,7 +230,7 @@ func (ev Evidence) resolveOne(
 		parent := claims[0]
 		role := RoleChild
 		relation := ResolvedRelation{Role: &role, ParentID: &parent}
-		inherit(&relation, parent, resolve(parent))
+		inherit(id, &relation, parent, resolve(parent))
 		return relation
 	default:
 		// Two works claim the same child. Nothing is known about which one is
@@ -250,7 +250,7 @@ func (ev Evidence) resolveOne(
 // inherit fills a child's language and original from its resolved parent. An
 // original is only borrowed when the child has none of its own: the parent's
 // own original, or the parent itself when the parent is the original.
-func inherit(relation *ResolvedRelation, parentID WorkCode, parent ResolvedRelation) {
+func inherit(id WorkCode, relation *ResolvedRelation, parentID WorkCode, parent ResolvedRelation) {
 	if relation.Language == nil {
 		relation.Language = parent.Language
 	}
@@ -259,7 +259,10 @@ func inherit(relation *ResolvedRelation, parentID WorkCode, parent ResolvedRelat
 	}
 	switch {
 	case parent.OriginalID != nil:
-		relation.OriginalID = parent.OriginalID
+		// A parent that names its own child as the original settles nothing.
+		if *parent.OriginalID != id {
+			relation.OriginalID = parent.OriginalID
+		}
 	case parent.Role != nil && *parent.Role == RoleOriginal:
 		original := parentID
 		relation.OriginalID = &original

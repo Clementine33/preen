@@ -146,6 +146,10 @@ func (r *refreshRun) originalCircle(
 		report.OriginalRJ = new(string(*relation.OriginalID))
 	case relation.ParentID != nil:
 		report.ParentRJ = new(string(*relation.ParentID))
+	default:
+		// No upstream is known, so this work's own circle may be its translator.
+		core.Circle = nil
+		return nil
 	}
 	seen := map[works.WorkCode]bool{self: *relation.Role != works.RoleOriginal}
 	for {

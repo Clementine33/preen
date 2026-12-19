@@ -223,3 +223,22 @@ func TestBackupEditionsCannotInferAnotherOriginalOrUseConflictingLabels(t *testi
 		}
 	}
 }
+
+func TestEditionTreeKeepsTheWorkItselfOutsideAPage(t *testing.T) {
+	const original, self, sibling works.WorkCode = "RJ01018238", "RJ01018467", "RJ01018470"
+	held := map[works.WorkCode]works.Presence{self: {IsWork: true, Held: true}}
+	direct := works.BuildEditionTree(self, nil, works.ResolvedRelation{
+		Role: new(works.RoleChild), Language: new("CHI_HANS"), OriginalID: new(original), ParentID: new(original),
+	}, map[works.WorkCode][]works.WorkCode{original: {self, sibling}}, held)
+	if !slices.Equal(rjs(direct), []string{"JPN:RJ01018238", "RJ01018467"}) || direct[0].Held {
+		t.Errorf("direct translation: %+v", direct)
+	}
+	unreported := works.BuildEditionTree(self, []works.LanguageEdition{
+		{VersionRootRJ: original, Language: "JPN", DisplayOrder: 1},
+		{VersionRootRJ: self, Language: "CHI_HANS", DisplayOrder: 2},
+		{VersionRootRJ: sibling, Language: "CHI_HANT", DisplayOrder: 3},
+	}, works.ResolvedRelation{}, nil, held)
+	if !slices.Equal(rjs(unreported), []string{"CHI_HANS:RJ01018467", "CHI_HANT:RJ01018470"}) {
+		t.Errorf("work without a report: %v", rjs(unreported))
+	}
+}

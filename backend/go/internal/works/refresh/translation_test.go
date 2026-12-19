@@ -112,6 +112,38 @@ func TestUnavailableOriginalPreservesTranslationCore(t *testing.T) {
 	}
 }
 
+// Two pages claim the work and no source reports on it, so its upstream stays unknown.
+func TestUnknownUpstreamKeepsCoreWithoutCircle(t *testing.T) {
+	const id = "RJ01449056"
+	repo, cat := catalog(t, id)
+	for _, page := range []works.WorkCode{"RJ01449055", "RJ01449058"} {
+		if _, err := cat.ImportRelationReport(page, works.ImportRelations{
+			Source: "dlsite", FetchedAt: "2020-01-01T00:00:00.000000000Z",
+			Role: "parent", Language: new("CHI_HANS"), ChildRJs: []string{id},
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/maniax/api/=/product.json" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`[{"workno":"RJ01449056","product_name":"title","maker_name":"translator"}]`))
+	}))
+	defer server.Close()
+	client := scraper.New(&http.Client{Transport: localTransport{server}})
+	if _, err := refresh.NewService(cat, repo, client, client).Refresh(t.Context(), refresh.Request{
+		WorkCodes: []string{id}, Mode: refresh.RefreshAll,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	detail, refusal := cat.Detail(id)
+	if refusal != nil || detail.Title == nil || *detail.Title != "title" || detail.CircleName != nil {
+		t.Fatalf("detail: %+v, %v", detail, refusal)
+	}
+}
+
 func TestSelectedTranslationsShareOriginalRequestsAndDoNotCrawlSiblings(t *testing.T) {
 	for _, names := range [][]string{{"RJ01449056"}, {"RJ01449056", "RJ01449057"}} {
 		t.Run(strings.Join(names, ","), func(t *testing.T) {

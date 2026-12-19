@@ -36,7 +36,7 @@ type TreeNode struct {
 }
 
 // EditionSlot is one language line of the edition tree. Held is true when the
-// root or any translation under it is held.
+// root or any translation under an edition page is held.
 type EditionSlot struct {
 	Language     string
 	Label        *string
@@ -70,17 +70,22 @@ func BuildEditionTree(
 		return nil
 	}
 	add(language, original)
+	var parent WorkCode
+	if relation.Role != nil && *relation.Role == RoleChild && relation.ParentID != nil {
+		parent = *relation.ParentID
+	}
 	if relation.Role != nil && relation.Language != nil {
 		switch {
 		case *relation.Role == RoleParent:
 			add(*relation.Language, self)
-		case *relation.Role == RoleChild && relation.ParentID != nil && *relation.ParentID != original:
-			add(*relation.Language, *relation.ParentID)
+		case parent != original:
+			add(*relation.Language, parent)
 		}
 	}
 	labels := map[WorkCode]*string{}
 	for _, e := range editions {
-		if e.VersionRootRJ != original && e.VersionRootRJ != self &&
+		// Only a resolved role has already placed the work itself.
+		if e.VersionRootRJ != original && (e.VersionRootRJ != self || relation.Role == nil) &&
 			(isChineseSlot(e.Language) || isChineseSlot(language)) {
 			add(e.Language, e.VersionRootRJ)
 		}
@@ -98,19 +103,18 @@ func BuildEditionTree(
 		if root == "" {
 			continue
 		}
-		if root == original {
-			slots = append(slots, EditionSlot{Language: slotLanguage, Label: labels[root],
-				Held: presence[root].Held, Root: node(root, TreeRoleOriginal)})
-			continue
+		// The original's slot lists only the work itself, when it translates the
+		// original directly, and that translation does not make the slot held.
+		role, kids := TreeRoleOriginal, []WorkCode(nil)
+		if root != original {
+			role, kids = TreeRoleEditionPage, slices.Clone(children[root])
 		}
-		kids := slices.Clone(children[root])
-		if relation.Role != nil && *relation.Role == RoleChild && relation.ParentID != nil &&
-			*relation.ParentID == root {
+		if root == parent {
 			kids = append(kids, self)
 		}
 		slices.Sort(kids)
 		kids = slices.Compact(kids)
-		slot := EditionSlot{Language: slotLanguage, Label: labels[root], Root: node(root, TreeRoleEditionPage)}
+		slot := EditionSlot{Language: slotLanguage, Label: labels[root], Root: node(root, role)}
 		slot.Held = slot.Root.Held
 		for _, kid := range kids {
 			if used[kid] {
@@ -118,7 +122,7 @@ func BuildEditionTree(
 			}
 			child := node(kid, TreeRoleTranslation)
 			slot.Translations = append(slot.Translations, child)
-			slot.Held = slot.Held || child.Held
+			slot.Held = slot.Held || child.Held && root != original
 		}
 		slots = append(slots, slot)
 	}

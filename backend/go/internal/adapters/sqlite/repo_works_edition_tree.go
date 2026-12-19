@@ -125,7 +125,7 @@ func fillRelationDetail(tx *sql.Tx, detail *works.WorkDetail, evidence works.Evi
 		slot.Held = slot.Root.Held
 		for j := range slot.Translations {
 			slot.Translations[j] = enrich(slot.Translations[j])
-			slot.Held = slot.Held || slot.Translations[j].Held
+			slot.Held = slot.Held || slot.Translations[j].Held && slot.Root.Role != works.TreeRoleOriginal
 		}
 	}
 	detail.EditionTree = works.DropUnlistedPages(tree, detail.ID, detail.Relation.ParentID, detail.Editions)

@@ -289,7 +289,7 @@ const NEXT_ICON = 'M2 0l7 5-7 5z'
 
     <div ref="slotEl" class="slot">
       <div
-        v-if="file" class="plate" :class="{ 'flipped': store.flipped, 'is-scroll': scrollMode }"
+        v-if="file" class="specimen" :class="{ 'flipped': store.flipped, 'is-scroll': scrollMode }"
         :style="{ width: `${plateW}px`, height: `${plateH}px`, boxShadow: ghosts }"
       >
         <div
@@ -337,7 +337,8 @@ const NEXT_ICON = 'M2 0l7 5-7 5z'
 .chip .jp { font-family: var(--font-ui); letter-spacing: 0; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .slot { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; margin: var(--sp-4) 0 var(--sp-3); }
-.plate { position: relative; transition: box-shadow 160ms linear; }
+/* Not named `plate`: that global utility adds a grid, a border and a fill. */
+.specimen { position: relative; transition: box-shadow 160ms linear; }
 .face { position: absolute; inset: 0; overflow: hidden; }
 .face.front { clip-path: inset(0 0 0 0); background-size: contain; background-position: center; background-repeat: no-repeat; box-shadow: inset 0 0 0 1px var(--wire-fine); }
 .face.front.scroll { overflow-y: auto; background: none; }
@@ -348,8 +349,8 @@ const NEXT_ICON = 'M2 0l7 5-7 5z'
 .face.front.scroll img { cursor: zoom-in; }
 /* The reverse = the colophon: the bone edge wipes in from the left, then the paper settles. */
 .face.back { background: var(--grain), var(--bg-panel); border: 1px solid var(--wire-strong); clip-path: inset(0 100% 0 0); transition: clip-path var(--dur-out) var(--ease-out); overflow-y: auto; }
-.plate:not(.flipped) .face.back { overflow-y: hidden; }
-.plate.flipped .face.back { clip-path: inset(0 0 0 0); transition: clip-path 260ms var(--ease-out) 40ms; }
+.specimen:not(.flipped) .face.back { overflow-y: hidden; }
+.specimen.flipped .face.back { clip-path: inset(0 0 0 0); transition: clip-path 260ms var(--ease-out) 40ms; }
 .wipe { position: absolute; top: 0; bottom: 0; left: 0; width: 100%; background: var(--invert-bg); transform: scaleX(0); transform-origin: left; pointer-events: none; z-index: 2; }
 .wipe { animation: wipe 300ms var(--ease-out); }
 @keyframes wipe { 0% { transform: scaleX(0); transform-origin: left; } 50% { transform: scaleX(1); transform-origin: left; } 51% { transform-origin: right; } 100% { transform: scaleX(0); transform-origin: right; } }
@@ -361,8 +362,8 @@ const NEXT_ICON = 'M2 0l7 5-7 5z'
 .tick.br { right: -6px; bottom: -6px; width: 14px; height: 14px; border-right-width: 2px; border-bottom-width: 2px; cursor: pointer; background: none; padding: 0; }
 .tick.br:hover { border-color: var(--now); }
 .scroll-tag { position: absolute; left: 0; top: 0; height: 16px; padding: 0 6px; background: var(--invert-bg); color: var(--invert-fg); font-family: var(--font-mono); font-size: var(--text-2xs); letter-spacing: var(--track-caps); font-weight: 700; z-index: 2; display: none; align-items: center; }
-.plate.is-scroll .scroll-tag { display: inline-flex; }
-.plate.flipped .scroll-tag { display: none; }
+.specimen.is-scroll .scroll-tag { display: inline-flex; }
+.specimen.flipped .scroll-tag { display: none; }
 .step { position: absolute; top: 50%; margin-top: -9px; z-index: 4; }
 .step.prev { left: -38px; }
 .step.next { right: -38px; }

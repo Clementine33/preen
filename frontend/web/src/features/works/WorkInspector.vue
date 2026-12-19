@@ -256,8 +256,8 @@ const shuffleHeads = 'M7.5 0.5l2.5 2-2.5 2zM7.5 5.5l2.5 2-2.5 2z'
       <span class="lbl">{{ rj ?? '—' }}</span>
     </div>
 
-    <div class="plate">
-      <div class="plate-frame" :class="{ veiled }">
+    <div class="specimen">
+      <div class="specimen-frame" :class="{ veiled }">
         <div ref="coverBack" class="cover back" :class="{ hatch: !backCover }">
           <img v-if="backCover" :src="backCover" alt="">
         </div>
@@ -311,16 +311,17 @@ const shuffleHeads = 'M7.5 0.5l2.5 2-2.5 2zM7.5 5.5l2.5 2-2.5 2z'
   container-type: inline-size;
 }
 
-/* The specimen plate: a 4:3 cover never scaled above its native 560px. */
-.plate {
+/* The specimen plate: a 4:3 cover never scaled above its native 560px.
+   Not named `plate`: that global utility adds a grid, a border and a fill. */
+.specimen {
   position: relative; width: 100%; max-width: var(--cover-native);
   margin: var(--sp-3) auto var(--sp-3);
 }
 /* On a short screen the plate is what gives way: it starts at its full-width
    4:3 height (0.75 = 1 / --cover-ratio) and shrinks until the rest fits, and
    the frame keeps 4:3 by narrowing, centred in the column. */
-.insp > .plate { flex: 0 1 calc(min(100cqi, var(--cover-native)) * 0.75); min-height: 160px; }
-.plate-frame { position: relative; height: 100%; max-width: 100%; aspect-ratio: var(--cover-ratio); margin: 0 auto; }
+.insp > .specimen { flex: 0 1 calc(min(100cqi, var(--cover-native)) * 0.75); min-height: 160px; }
+.specimen-frame { position: relative; height: 100%; max-width: 100%; aspect-ratio: var(--cover-ratio); margin: 0 auto; }
 .cover {
   position: absolute; inset: 0; overflow: hidden;
   box-shadow: inset 0 0 0 1px var(--wire-fine);

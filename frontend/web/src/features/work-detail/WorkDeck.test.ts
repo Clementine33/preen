@@ -180,7 +180,7 @@ describe('workDeck', () => {
     await flushPromises()
     store.step(1)
     await flushPromises()
-    expect(wrapper.get('.plate').attributes('style')).not.toContain('width: 0px')
+    expect(wrapper.get('.specimen').attributes('style')).not.toContain('width: 0px')
   })
   it('replaces image blobs and original URLs when the version or copy changes', async () => {
     let serial = 0

@@ -24,7 +24,7 @@ All endpoint documents use the shared authentication, error and path conventions
 | [Operation execution](api/executions.md) | Execution guards, scope, results, SSE, cancellation and inventory sync |
 | [Audio conversion](api/conversion.md) | Sparse conversion drafts, common settings, frozen revisions and conformance rules |
 | [Classifier tags](api/policies.md) | Conversion classifier tag vocabulary |
-| [User preferences](api/preferences.md) | Server-synced Format Preference |
+| [User preferences](api/preferences.md) | Server-synced Format Preference and Default Library |
 | [Outbound Proxy](api/outbound-proxy.md) | Deployment-wide outbound proxy for metadata sources, cover downloads and the update check |
 | [Update Check](api/update-check.md) | The server's one startup check for a newer stable release |
 | [Work catalog](api/works.md) | Works, source previews, personal data, tags, content manifests, thumbnails, media facts, metadata imports and listing filters |

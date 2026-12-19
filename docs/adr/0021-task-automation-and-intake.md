@@ -11,7 +11,7 @@ Status: Accepted — 2026-12-15
 1. **自动化运行（Automation Run）编排现有 Workset Operation**：
    - 顺序由系统固定为 元数据刷新 → 目录重命名（→ 转换，本轮不接入）；每个媒体库可单独开关每一步，不能调整顺序。未开启的前置步骤不阻止后续步骤，后续步骤按已有数据规划（例如缺元数据的重命名照常 `METADATA_MISSING`）。
    - 每步就是现有 Operation 的规划与执行，跳过计划审阅；Operation 仍各自独立，编排只负责先后，不解读任何 Task 载荷。草稿与公共设置完全一致，自动化不另设模式或模板。
-   - 成员在第一个未通过的步骤停下，其他成员继续。每步规划前，经该 Operation 自己的草稿把此前未通过的成员标为排除（只动成员记录，不动公共段），免得它们参与目标名碰撞或参与上限；规划后只以 `MemberIDs` 执行本步规划判为 pass 的成员，集合为空则跳过执行直接结算（空 `MemberIDs` 表示整份计划，不能传）。为此各 Task 的 `EvaluateRevision` 判断 `UnitsBlocked` 时须按 `InputRoots` 过滤，不能让范围外的阻断成员拒绝整次执行（`metadata_refresh` 与 `conversion` 当前都未过滤）。
+   - 成员在第一个未通过的步骤停下，其他成员继续。每步规划前，经该 Operation 自己的草稿把此前未通过的成员标为排除（只动成员记录，不动公共段），免得它们参与目标名碰撞或参与上限；规划后只以 `MemberIDs` 执行本步规划判为 pass 的成员，集合为空则跳过执行直接结算（空 `MemberIDs` 表示整份计划，不能传）。为此各 Task 的 `EvaluateRevision` 判断 `UnitsBlocked` 时须按 `InputRoots` 过滤，不能让范围外的阻断成员拒绝整次执行。
 2. **Task 声明无人值守判定（Unattended Verdict）**：Task 接缝增加按成员的判定，返回 pass（继续）／attention（需要用户处理）／defer（条件不具备或底层已变化，下次入库整理重试），编排层只读判定。两个 Task 通用：被会话取消、中断，或因同批其他成员首错即停而未执行的成员判 defer。
    - 元数据刷新：规划为 `skip NO_WORK_BINDING` 或 `SOURCE_MISSING` 的为 defer，其余进入执行。执行后以作品目录为准：该作品已有 `core`（无论本次导入、早已存在还是因优先级被忽略）即为 pass，否则为 attention；其他数据组或祖先报告不可得不阻断后续步骤，副本了结后不再自动补抓。触发 `COVER_QUEUE_FAILED` 的成员同样按 `core` 判定，该错误中止批次后未处理的成员为 defer。
    - 目录重命名：`rename`、`noop` 为 pass；`WORK_UNBOUND`、`SOURCE_MISSING`、`SOURCE_NOT_DIRECTORY` 与执行时的 `INPUT_CHANGED` 为 defer；其余阻断原因与执行失败为 attention。

@@ -4,8 +4,8 @@ Vue 3 + Vite + TypeScript web client for the Preen music-library
 workbench. Part of the root pnpm workspace (`pnpm-workspace.yaml`).
 
 Stack: Vue 3.5, Vite 8, TypeScript 6, Tailwind CSS v4, shadcn-vue (local
-component registry under `src/components/ui`), Pinia, vue-router, Vitest +
-Vue Test Utils.
+component registry under `src/components/ui`), Pinia, TanStack Vue Query,
+vue-router, Vitest + Vue Test Utils.
 
 ## Commands (run from repo root or `frontend/web`)
 
@@ -17,15 +17,17 @@ Vue Test Utils.
   the launcher environment when the backend requires a key; the proxy adds
   the Bearer header to API, media and event-stream requests. The browser
   always uses `/api/v1` with no token or backend address in its code.
-- `task e2e:web` — full-stack browser tests on dedicated port 5175; component
-  browser tests use 5174, so both can run alongside the developer server
+- `task e2e:web` — full-stack browser tests on dedicated port 5175;
+  `task test:web:browser` runs component browser tests on port 5174, so both
+  can run alongside the developer server
 - `pnpm -C frontend/web typecheck` — `vue-tsc -b`
 - `pnpm -C frontend/web test` — Vitest
 - `pnpm -C frontend/web build` — typecheck + production build
 
 ## Conventions
 
-- Exact dependency versions only (no floating `latest`).
+- No floating `latest` dependency versions (`pnpm-lock.yaml` locks the tree;
+  most dependencies are pinned exactly).
 - Utility/theme code lives in `src/lib` / `src/composables` / `src/stores`;
   new UI primitives go through the shadcn-vue CLI (`components.json`).
 - Theme: class strategy on `<html>` (`.dark`), preference in

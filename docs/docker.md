@@ -14,7 +14,7 @@ Copy [compose.yaml](../compose.yaml) and [.env.example](../.env.example) into yo
 
 Keep container media mount points fixed: library roots store **container paths**, such as `/media/audio`. Changing a mount point invalidates directory identities. Only one instance may use a given `/data`; stop the previous container before starting a replacement.
 
-The root filesystem is read-only. `/data`, the explicit media mounts are writable; scratch files live under `/data/tmp`, so no tmpfs is needed. The image defaults to UID/GID `1000:1000`; the Compose configuration drops all capabilities and disallows privilege escalation.
+The root filesystem is read-only. `/data` and the explicit media mounts are writable; scratch files live under `/data/tmp`, so no tmpfs is needed. The image defaults to UID/GID `1000:1000`; the Compose configuration drops all capabilities and disallows privilege escalation.
 
 HTTP exposes credentials and media to anyone able to observe network traffic. Use your existing HTTPS reverse proxy on shared or untrusted networks; this deployment does not support direct public exposure. Changing `.env` requires `docker compose up -d --force-recreate`; `restart` alone does not re-inject its values. Changing the access key invalidates existing browser sessions.
 
@@ -61,7 +61,7 @@ The smoke test uses Node's built-in SQLite, the host FFmpeg to generate independ
 
 ## Publish a release (maintainers)
 
-The actual GitHub repository is `Clementine33/dorganizer`; its name does not determine the image name. The workflow publishes `ghcr.io/clementine33/preen` and labels it with the actual `${GITHUB_REPOSITORY}` source URL so GitHub links the package and grants the repository access. The publish job alone receives `packages: write` and uses its ephemeral `GITHUB_TOKEN`; no registry credential reaches the build or runtime container. If a package already exists without inherited access, grant this repository Actions write access in the package settings first.
+The workflow publishes `ghcr.io/clementine33/preen` and labels it with the `${GITHUB_REPOSITORY}` source URL (`Clementine33/preen`) so GitHub links the package and grants the repository access. The publish job alone receives `packages: write` and uses its ephemeral `GITHUB_TOKEN`; no registry credential reaches the build or runtime container. If a package already exists without inherited access, grant this repository Actions write access in the package settings first.
 
 After merging the intended changes, push `vX.Y.Z-rc.N` for an RC or `vX.Y.Z` for a stable release. [CI](../.github/workflows/ci.yml) runs the quality suite on main pushes and pull requests. The separate [Release workflow](../.github/workflows/release.yml) handles version tags: it requires a successful main push CI run for the exact tagged commit, waiting if that run is still in progress, then builds frontend assets and the Windows portable ZIP without repeating the test matrix. PR checks and manual CI runs cannot authorize a release. Missing, failed or cancelled CI blocks release; after fixing or rerunning CI, rerun the failed Release workflow. The CI lookup allows one minute for a simultaneous main/tag push to register, and the release gate has a 60-minute timeout.
 

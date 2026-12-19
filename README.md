@@ -1,74 +1,64 @@
-# Preen
+<div align="center">
 
 <img src="frontend/web/public/favicon.svg" alt="Preen Logo" width="96" height="96" />
 
-一个集同人音声媒体库管理、在线播放与工作集批量整理（文件编辑、音频转换、目录重命名）于一体的自托管媒体服务与桌面应用。
+# Preen
 
-## 功能支持
+**面向同人音声的自托管媒体库、在线播放器与批量整理工作台**
 
-### 媒体库
-- 支持添加多个独立的媒体库根目录（可按 HDD / SSD 配置并发策略），自动识别并绑定 `RJ` 作品目录
-- 支持从 DLsite 获取作品元数据与主封面，支持配置出站代理
-- 自动解析日文原版、简繁中文版本页及多个汉化译制作品之间的多语言版本树与翻译关联链路
-- 支持按关键字、社团、声优、官方标签、个人标签、分级、语言、评分、收藏及收听状态等多维度快速筛选与排序作品
-- 支持对作品进行打分（1–10 分）、编写评语、打个人标签，以及将作品加入收藏夹或支持拖拽排序的自定义作品合集
-- 自动归纳同一作品下的不同演绎版本（如含音效、无音效等目录）与多格式音轨，支持按全局音频格式偏好自动选择播放格式
-- 支持在线播放音频与独立视频、浏览高分辨率图片与缩略图，以及在线阅读文本台本
-- 支持 `.lrc`、`.vtt` 与 `.srt` 时间轴歌词自动匹配与手动配对，支持点击歌词跳转进度（Docker / 网页端通过浏览器画中画提供悬浮歌词窗）
-- 按作品演绎版本独立保存收听进度与听完标记，即使转换音频格式或切换格式偏好也能无缝续播
-- 除 Docker 部署版外，还提供开箱即用的桌面客户端，内置并自动托管后台服务，并独享支持透明背景与鼠标穿透的原生桌面悬浮歌词窗
+[![Release](https://img.shields.io/github/v/release/Clementine33/preen?style=flat-square&color=4c8bf5)](https://github.com/Clementine33/preen/releases)
+[![License](https://img.shields.io/github/license/Clementine33/preen?style=flat-square)](LICENSE)
+[![Docker](https://img.shields.io/badge/Docker-linux%2Famd64-2496ed?style=flat-square&logo=docker&logoColor=white)](docs/docker.md)
+[![Desktop](https://img.shields.io/badge/Desktop-Windows-555?style=flat-square)](docs/desktop.md)
 
-### 文件夹基础编辑
-- 媒体库即工作台，支持在库内勾选一批作品文件夹组成共享工作集，在文件管理、元数据获取、音频转换与目录重命名间直接复用
-- 支持在网页端直接浏览作品目录树，实时查看音频格式、码率、时长、图片分辨率及文件大小等媒体属性，并可单独刷新单个作品目录
-- 支持对作品目录内的单文件或子文件夹进行在线重命名与目录内移动，自动拦截重名覆盖与越界路径
-- 支持一键软删除目录内文件或子文件夹，被删内容按原相对路径移入作品同级的 `Delete/<作品目录>/` 回收目录，方便随时恢复
+</div>
 
-### 转换
-- 采用“先生成计划、审阅后再执行”的可视化工作流，执行前可逐个作品审阅每个音频文件的保留、转换或清理决策
-- 支持通过“无音效”路径标签与“其他版本”目录标签自动划分音频分区与独立版本作用域，分别配置各分区的目标输出规格
-- 支持为各分区声明期望保留的最终音频形态（无损 `WAV` / `FLAC` 与有损 `MP3` / `AAC` / `Opus` 指定码率），严格以合格无损音频作为转换源
-- 提供严格模式与按可用源转换模式，自动识别并提示多源竞争、未知码率及无损源缺失等状态
-- 支持全局默认配置、单文件夹独立覆盖与多文件夹批量编辑，被替换或淘汰的旧音频可选择移入 `Delete/` 回收目录（软删除）或直接清理（硬删除）
+---
 
-### 重命名
-- 支持使用 `{rj}`、`{title}`、`{circle}`、`{voice_actors}`、`{language}`、`{release_date}` 占位符模板，根据作品元数据批量生成文件夹重命名方案
-- 支持自定义多声优分隔符，并提供一键剔除标题中 `【…】`、`~…~` / `～…～`、`《…》` 括注内容的可选过滤开关
-- 支持为单个作品文件夹单独指定目标名称，或通过修改目标名称中的 `RJ` 编号在执行重命名时同步改绑作品
+Preen 将**媒体库管理**、**多端在线播放**与**可视化批量整理**整合在一起，提供开箱即用的桌面客户端与容器化自托管部署。所有破坏性整理均遵循**先预览、再执行、默认可逆**的设计原则。
 
-## 设置与配置
+## 核心亮点
 
-### Docker 部署
+| 模块 | 能力概览 |
+| :--- | :--- |
+| **媒体库与元数据** | 支持多根目录（HDD / SSD / 远程库独立并发策略），自动绑定 `RJ` 目录并跳过符号链接；从 DLsite 拉取元数据与封面（默认简体中文标签、保留日文原标题与社团，支持出站代理），自动串联中日**多版本树与翻译链**。 |
+| **自动扫描与入库整理** | 按库开关**自动扫描**（默认关闭，仅标脏并在醒盘时机补扫，绝不唤醒休眠硬盘）；开启**入库整理**后，新收录副本可无人值守自动刷新元数据并重命名，未通过项统一进入待处理清单交由工作集接管。 |
+| **播放、阅读与悬浮歌词** | 在线播放音频与视频、浏览高分图与文本台本；按演绎版本独立记录进度与听完标记，跨设备同步格式偏好与默认库；自动匹配歌词，支持网页画中画与桌面端原生悬浮歌词窗（`Preen 歌词`），并针对移动端底栏与手势优化。 |
+| **工作集批量整理** | **媒体库即工作台**：勾选一批作品即可在文件编辑、音频转换与目录重命名间共享复用。所有目录内改名/移动/删除自动防越界覆盖，删除与淘汰音轨默认移入同级 `Delete/` 回收目录。 |
 
-提供 `linux/amd64` 镜像（包含后端、Web 前端与内置 FFmpeg），可使用 `docker run` 快速启动，或参考仓库中的 [compose.yaml](compose.yaml) 与 [Docker 部署文档](docs/docker.md)。
+<details>
+<summary>展开查看整理工作流细节（音频转换 · 目录重命名 · 日常维护）</summary>
 
-```sh
-# 1. 先生成并保存访问密钥（容器日志不会打印密钥，请妥善记录）
-openssl rand -hex 32
+- **音频转换（先生成计划、审阅后再执行）**：按“无音效”路径标签与“其他版本”目录标签自动分区，分别声明目标形态（无损 `WAV`/`FLAC` 或指定码率 `MP3`/`AAC`/`Opus`）；严格以合格无损为源，提供严格模式与按可用源模式，支持全局默认、单目录覆盖与批量编辑，旧音频可选软删除至 `Delete/` 或硬删除。
+- **目录重命名**：支持 `{rj}`、`{title}`、`{circle}`、`{voice_actors}`、`{language}`、`{release_date}` 模板与多声优分隔符，可选剔除 `【…】`、`~…~` / `～…～`、`《…》` 括注；支持单目录覆写，修改目标名中的 `RJ` 号可同步改绑作品。
+- **筛选、个人数据与维护**：支持按社团、声优、官方/个人标签、分级、语言、评分、收藏与收听状态筛选；支持 1–10 分评分、评语、收藏夹与拖拽排序合集；设置页提供先预览后执行的手动记录清理、浏览器本地启动更新提示开关及诊断日志一键导出（**Settings → Maintenance → Diagnostic log → Export**）。
 
-# 2. 启动容器（将 <YOUR_PREEN_TOKEN> 替换为上面生成的密钥）
-docker run -d \
-  --name preen \
-  -p 127.0.0.1:8765:8765 \
-  -e PREEN_TOKEN="<YOUR_PREEN_TOKEN>" \
-  -v ./data:/data \
-  -v /srv/media/audio:/media/audio \
-  --restart unless-stopped \
-  ghcr.io/clementine33/preen:latest
-```
+</details>
 
-> 说明：
-> - 若需从局域网访问，请将 `-p 127.0.0.1:8765:8765` 中的 `127.0.0.1` 替换为宿主机局域网 IP（或省略为 `8765:8765`）；生产/长期部署建议指定具体发行版 tag 并配合 [compose.yaml](compose.yaml) 使用（参考 [`.env.example`](.env.example)）。
-> - 首次启动前请先创建 `./data` 并确保容器内 `1000:1000` 用户挂载可写。
+## 浏览器配套脚本
 
-### 桌面端开启局域网访问
+> 配套油猴脚本 [**Preen Helper**](https://github.com/Clementine33/preen-helper) 可连接 DLsite、South-Plus 与本地 Preen 媒体库，在浏览作品页或帖子时悬浮展示 Preen 收录状态、评分与封面预览，并支持版本链切换、ASMR.one 探测与 `RJ` 号快查。
+>
+> 安装 [Tampermonkey](https://www.tampermonkey.net/) 等脚本管理器后即可一键安装（支持自动更新）：[**jsDelivr 一键安装（推荐）**](https://cdn.jsdelivr.net/gh/Clementine33/preen-helper@release/preen-helper.user.js) ｜ [**GitHub Raw（备用）**](https://raw.githubusercontent.com/Clementine33/preen-helper/release/preen-helper.user.js)
 
-桌面客户端默认仅监听本机回环地址 `127.0.0.1` 并自动生成临时密钥。如需让局域网设备通过浏览器访问桌面端托管的服务：
+## 快速开始
 
-1. 打开桌面端的数据目录并编辑其中的 `config.json`（首次启动后会自动生成）：
-   - **Windows 便携版**：`preen-desktop.exe` 同级目录下的 `data/config.json`
-   - **Linux 桌面版**（需手动编译）：`${XDG_DATA_HOME:-~/.local/share}/preen/config.json`
-2. 将 `server.allow_lan` 设为 `true`，并配置固定非零端口 `server.port` 与访问密钥 `server.token`（也可通过环境变量 `PREEN_TOKEN` 提供）：
+### 方式一：桌面客户端（开箱即用）
+
+桌面客户端内置并自动托管后台服务，提供原生悬浮歌词窗（Windows 支持透明置顶与锁定鼠标穿透；Linux/Wayland 为深色背景，可配合合成器规则置顶），详见 [桌面端文档](docs/desktop.md)：
+
+- **Windows 便携版**：从 [GitHub Releases](https://github.com/Clementine33/preen/releases) 下载 `preen-<version>-windows-amd64.zip` 与 `SHA256SUMS`，校验解压到可写目录后运行 `preen-desktop.exe`（内置 FFmpeg/FFprobe，需 Microsoft Edge WebView2 Runtime）。
+- **Arch Linux**：支持本地构建并安装 pacman 包（复用系统 FFmpeg 与 GStreamer）。
+
+<details>
+<summary>在局域网浏览器中访问桌面端托管的服务</summary>
+
+桌面端默认仅监听 `127.0.0.1` 并生成临时密钥。如需局域网访问：
+
+1. 编辑首次启动后生成的数据目录 `config.json`：
+   - **Windows 便携版**：`preen-desktop.exe` 同级的 `data/config.json`
+   - **Linux 桌面版**：`${XDG_DATA_HOME:-~/.local/share}/preen/config.json`
+2. 开启 `allow_lan`，配置固定非零端口与访问密钥（也可通过环境变量 `PREEN_TOKEN` 提供）：
 
 ```json
 {
@@ -80,45 +70,76 @@ docker run -d \
 }
 ```
 
-3. 保存后完全退出并重启桌面客户端，局域网设备即可通过 `http://<桌面端局域网IP>:8765` 访问并使用设置的 `token` 登录。
+3. 完全退出并重启桌面端，即可通过 `http://<局域网IP>:8765` 访问并使用设置的 `token` 登录。
 
-### 服务端配置（`config.json` / 环境变量）
-- `server.allow_lan`（或 `--allow-lan`）：控制服务仅监听本机 `127.0.0.1`（`false`）还是允许局域网访问 `0.0.0.0`（`true`）
-- `server.port`（或 `--port`）：指定后端 HTTP 监听端口（`0` 为本地模式下系统随机分配，局域网模式须指定固定端口）
-- `server.token`（或环境变量 `PREEN_TOKEN`）：设置登录网页端及调用 API 的共享访问密钥（局域网模式必填，环境变量优先）
-- `prune.no_effect_tags` / `prune.other_tags`：配置“无音效”与“其他版本”两组默认分类标签，修改后会影响转换任务的默认初始标签值
-- `PREEN_DATA_DIR`（环境变量）：指定数据库文件与 `config.json` 的存储目录
-- `PREEN_LOG_LEVEL`（环境变量）：设置后端运行日志级别（支持 `debug`、`info`、`warn`、`error`，默认 `info`）
+</details>
+
+### 方式二：Docker 部署（自托管）
+
+提供 `linux/amd64` 镜像 `ghcr.io/clementine33/preen:<version>`（非 root `1000:1000` 运行、只读根文件系统，内置最小编解码白名单 FFmpeg）。推荐使用仓库中的 [compose.yaml](compose.yaml) 与 [`.env.example`](.env.example)，或直接通过 `docker run` 启动：
+
+```sh
+# 1. 生成并妥善保存访问密钥（容器日志不会打印密钥）
+openssl rand -hex 32
+
+# 2. 启动容器（将 <version> 替换为具体版本如 0.3.0，<YOUR_PREEN_TOKEN> 替换为密钥）
+docker run -d \
+  --name preen \
+  -p 127.0.0.1:8765:8765 \
+  -e PREEN_TOKEN="<YOUR_PREEN_TOKEN>" \
+  -v ./data:/data \
+  -v /srv/media/audio:/media/audio \
+  --restart unless-stopped \
+  ghcr.io/clementine33/preen:<version>
+```
+
+> **提示**：Compose 部署须在 `.env` 中显式填写 `PREEN_VERSION` 与 `PREEN_TOKEN`（不建议长期依赖 `latest`）；首次启动前请确保 `./data` 对容器内 `1000:1000` 可写；如需局域网访问，将端口映射改为 `8765:8765` 或 `<宿主机局域网IP>:8765:8765`。完整说明见 [Docker 部署文档](docs/docker.md)。
+
+## 服务端配置
+
+支持通过 `config.json`、启动参数或环境变量配置（完整契约见 [API 文档](docs/api.md) 与 [通用约定](docs/api/common.md)）：
+
+| 配置项 / 环境变量 | 说明 |
+| :--- | :--- |
+| `server.allow_lan` / `--allow-lan` | `false` 仅监听 `127.0.0.1`，`true` 允许局域网访问 `0.0.0.0` |
+| `server.port` / `--port` | HTTP 监听端口（本地模式 `0` 为随机端口，局域网模式须固定） |
+| `server.token` / `PREEN_TOKEN` | 网页登录与 API 共享访问密钥（局域网模式必填，环境变量优先） |
+| `prune.no_effect_tags` / `prune.other_tags` | 转换任务“无音效”与“其他版本”默认分类标签 |
+| `PREEN_DATA_DIR` | 数据库与 `config.json` 存储目录 |
+| `PREEN_LOG_LEVEL` | 后端日志级别（`debug` / `info` / `warn` / `error`，默认 `info`） |
 
 ## 升级与回退
 
-升级会保留 v0.2.0 及以后版本的数据。更早的版本（v0.1.x）不支持升级，请换用新的数据目录。
+升级保留 **v0.2.0+** 数据。
 
-- **升级**：先完全退出 Preen 并备份整个数据目录，再替换程序或镜像。数据库结构有变动时，首次启动会先把旧库备份到数据目录的 `backups/`，文件名带升级前的数据库版本，例如 `cache.db-v8-….db`；备份或升级失败都会停止启动。这些备份不会自动清理。
-- **回退**：升级后的数据库不能用旧程序打开，需要恢复升级前的备份，升级之后的改动会丢失：
-  1. 完全退出 Preen；
-  2. 把数据目录中的 `cache.db`、`cache.db-wal` 和 `cache.db-shm`（后两个可能不存在）移到别处；
-  3. 把选定的备份复制为 `cache.db`；
-  4. 用对应的旧版本启动。
+- **升级**：完全退出 Preen 并备份整个数据目录后再替换程序或镜像。若数据库结构有变更，首次启动前会自动将旧库备份至数据目录的 `backups/`（如 `cache.db-v8-….db`），备份或迁移失败将中止启动且备份不会自动清理。
+- **回退**：新版本数据库不可被旧程序直接打开。如需回退（升级后的改动将丢失），请完全退出 Preen，移走 `cache.db` / `cache.db-wal` / `cache.db-shm`，将对应旧版备份复制为 `cache.db` 后用旧版本启动。
 
-数据库备份不包含媒体文件。数据目录的位置见 [桌面端文档](docs/desktop.md#data-and-logs)，容器的操作步骤见 [Docker 部署文档](docs/docker.md#upgrade)。
+> 数据库备份不包含媒体文件。数据目录路径与升级步骤详见 [桌面端文档](docs/desktop.md#data-and-logs) 与 [Docker 部署文档](docs/docker.md#upgrade)。
 
-## TODO
+## 相关文档
+
+| 文档 | 内容 |
+| :--- | :--- |
+| [桌面端文档](docs/desktop.md) | Windows 便携版、Arch Linux 打包、数据/日志路径、局域网访问与歌词窗 |
+| [Docker 部署文档](docs/docker.md) | Compose 部署、非 root 与只读根文件系统、升级回退与本地构建 |
+| [API 文档](docs/api.md) | HTTP / SSE 接口契约索引（含 [通用约定](docs/api/common.md)） |
+| [领域术语表](CONTEXT.md) | 核心概念与命名约定 |
+
+## Roadmap
 
 - [ ] 自动解压
 - [ ] 作品位置移动
 
-## 灵感来源
+## 致谢
 
-本项目的灵感源自以下项目，感谢他们的分享与工作：
+感谢以下开源项目带来的启发：
+
 - [Number178/kikoeru-express](https://github.com/Number178/kikoeru-express)
 - [Sakyoriii/prekikoeru](https://github.com/Sakyoriii/prekikoeru)
 
-## 免责声明
+## 免责声明与开源协议
 
-- 本项目仅作为本地媒体库管理与整理工具，本身不包含、不分发任何受版权保护的媒体内容或违法数据。请用户在遵守所在地区法律法规的前提下，仅将其用于管理个人合法拥有的资料。
-- 本项目在默认配置下的文件操作均为可逆设计（如删除与音频淘汰默认移入 `Delete/` 回收目录）。请在进行批量整理或开启硬删除前做好数据备份，因用户不当操作、配置更改或环境异常所导致的数据丢失与损坏，开发者概不承担任何责任。
-
-## 开源协议
-
-本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源。
+- 本项目仅作为本地媒体库管理与整理工具，本身不包含、不分发任何受版权保护的媒体内容或违法数据，请在遵守当地法律法规的前提下仅用于管理个人合法资料。
+- 默认配置下文件删除与音频淘汰均移入 `Delete/` 回收目录以保证可逆；进行批量整理或开启硬删除前请务必做好备份，开发者不对因操作不当、配置变更或环境异常导致的数据损失负责。
+- 本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 协议开源。

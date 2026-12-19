@@ -34,6 +34,21 @@ a failure and is not logged, except `execution canceled without a cancel
 request` at `warn`, which marks an error that looked like a cancellation while
 nothing asked to cancel.
 
+Other background failures that only reach a database row are logged too:
+
+- An [Automation Run](intake.md#automation-run) that ends `failed` logs
+  `intake run failed` at `error` with `library_id`, `reason_code` and `err`;
+  one that ends `refused` logs `intake run refused` at `warn` with `library_id`
+  and `reason_code` (plus `count` for `TOO_MANY_CANDIDATES`).
+  Stops caused by shutdown or a user replacing the Workset stay quiet.
+- A failed [cover destination](tasks.md#copy-covers-and-asynchronous-delivery)
+  logs `cover destination failed` at `warn` with `execution_id`,
+  `destination_id`, `work_code`, `error_code` and `err` before saving the row.
+- An execution component whose inventory sync failed after changing files logs
+  `execution inventory sync failed` at `warn` with the execution identifiers
+  (`execution_id`, `plan_id`, `workset_id`, `operation_type`) plus
+  `component_id`, `root_path` and `err`.
+
 A Library Scan logs `scan skipped unaddressable name` at `warn` for each file
 or directory name that is not valid UTF-8, with `root` (the Library root) and
 `path` (library-relative, forward slashes, invalid bytes written as Go escapes

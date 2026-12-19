@@ -1,6 +1,6 @@
 # Desktop operation
 
-The Desktop Shell opens Preen in a native window and runs the same backend used by the [Docker deployment](docker.md). Closing the main window stops the service; a second launch focuses the existing window. Keep the application running while scripts or other devices use its API. The desktop Lyrics Window is not available yet.
+The Desktop Shell opens Preen in a native window and runs the same backend used by the [Docker deployment](docker.md). Closing the main window stops the service; a second launch focuses the existing window. Keep the application running while scripts or other devices use its API.
 
 ## Windows portable zip
 
@@ -24,7 +24,7 @@ sudo pacman -U dist/preen-0.2.0-1-x86_64.pkg.tar.zst
 
 The package declares five runtime dependencies: `gtk4`, `webkitgtk-6.0`, `ffmpeg`, `gst-plugins-good`, and `gst-libav`. Install missing dependencies from your configured Arch repositories. Linux uses the system FFmpeg/FFprobe and GStreamer media plugins.
 
-Start Preen from the desktop menu or run `preen-desktop`. The package installs the shell at `/usr/bin/preen-desktop` and the private backend at `/usr/lib/preen/preen`, and the web application at `/usr/share/preen/web`. Close Preen and back up its data before installing an upgrade with `pacman -U`; package upgrades preserve the user data directory.
+Start Preen from the desktop menu or run `preen-desktop`. The package installs the shell at `/usr/bin/preen-desktop`, the private backend at `/usr/lib/preen/preen`, and the web application at `/usr/share/preen/web`. Close Preen and back up its data before installing an upgrade with `pacman -U`; package upgrades preserve the user data directory.
 
 ## Data and logs
 
@@ -86,7 +86,7 @@ On KDE Plasma under Wayland, keep it on top with a window rule: **System Setting
 
 ## Build artifacts locally
 
-Use the pinned tools in [mise.toml](../mise.toml), including nFPM 2.48.0, and install frontend dependencies with `pnpm install --frozen-lockfile`. Linux shell compilation also needs GTK4 and WebKitGTK 6.0 development libraries. Release tasks require `RAW_TAG=vX.Y.Z` or `RAW_TAG=vX.Y.Z-rc.N`; development versions, other prerelease channels and build metadata are rejected. Both binaries receive the same version.
+Use the pinned tools in [mise.toml](../mise.toml), including nFPM 2.49.2, and install frontend dependencies with `pnpm install --frozen-lockfile`. Linux shell compilation also needs GTK4 and WebKitGTK 6.0 development libraries. Release tasks require `RAW_TAG=vX.Y.Z` or `RAW_TAG=vX.Y.Z-rc.N`; development versions, other prerelease channels and build metadata are rejected. Both binaries receive the same version.
 
 On Arch Linux:
 

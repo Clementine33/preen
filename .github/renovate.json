@@ -20,8 +20,7 @@
       "customType": "regex",
       "managerFilePatterns": ["/^mise\\.toml$/"],
       "matchStrings": ["(?:^|\\r?\\n)(?<depName>lame|opus|zlib) = \"(?<currentValue>[^\"]+)\""],
-      "depNameTemplate": "alpine_3_24/{{{depName}}}",
-      "datasourceTemplate": "repology",
+      "datasourceTemplate": "apk",
       "extractVersionTemplate": "^(?<version>[^-]+)-r\\d+$",
       "versioningTemplate": "loose"
     }

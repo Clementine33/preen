@@ -16,16 +16,17 @@ type previewNameResponse struct {
 
 // sourcePreviewResponse is the GET /api/v1/dlsite/{rj} payload.
 type sourcePreviewResponse struct {
-	RJ          string                `json:"rj"`
-	Title       string                `json:"title"`
-	Circle      *string               `json:"circle"`
-	Language    *string               `json:"language"`
-	ReleaseDate *string               `json:"release_date"`
-	CoverURL    *string               `json:"cover_url"`
-	VoiceActors []previewNameResponse `json:"voice_actors"`
-	SourceTags  []previewNameResponse `json:"source_tags"`
-	Relation    relationResponse      `json:"relation"`
-	EditionTree []editionSlotResponse `json:"edition_tree"`
+	RJ            string                `json:"rj"`
+	Title         string                `json:"title"`
+	TitleLanguage *string               `json:"title_language"`
+	Circle        *string               `json:"circle"`
+	Language      *string               `json:"language"`
+	ReleaseDate   *string               `json:"release_date"`
+	CoverURL      *string               `json:"cover_url"`
+	VoiceActors   []previewNameResponse `json:"voice_actors"`
+	SourceTags    []previewNameResponse `json:"source_tags"`
+	Relation      relationResponse      `json:"relation"`
+	EditionTree   []editionSlotResponse `json:"edition_tree"`
 }
 
 func toPreviewNames(entities []works.EntityInput) []previewNameResponse {
@@ -62,15 +63,16 @@ func (s *Server) getSourcePreview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out := sourcePreviewResponse{
-		RJ:          string(preview.WorkCode),
-		Title:       *preview.Core.Title,
-		Language:    preview.Core.Language,
-		ReleaseDate: preview.Core.ReleaseDate,
-		CoverURL:    preview.Core.CoverURL,
-		VoiceActors: toPreviewNames(preview.Core.VoiceActors),
-		SourceTags:  toPreviewNames(preview.Core.Tags),
-		Relation:    toRelationResponse(preview.Relation),
-		EditionTree: toEditionTree(preview.EditionTree),
+		RJ:            string(preview.WorkCode),
+		TitleLanguage: preview.Core.TitleLanguage,
+		Title:         *preview.Core.Title,
+		Language:      preview.Core.Language,
+		ReleaseDate:   preview.Core.ReleaseDate,
+		CoverURL:      preview.Core.CoverURL,
+		VoiceActors:   toPreviewNames(preview.Core.VoiceActors),
+		SourceTags:    toPreviewNames(preview.Core.Tags),
+		Relation:      toRelationResponse(preview.Relation),
+		EditionTree:   toEditionTree(preview.EditionTree),
 	}
 	if preview.Core.Circle != nil {
 		out.Circle = &preview.Core.Circle.Name

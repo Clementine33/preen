@@ -59,7 +59,11 @@ func listingPlan(t *testing.T, repo *Repository, filter works.Filter) []string {
 	if err := filter.Validate(); err != nil {
 		t.Fatalf("filter: %v", err)
 	}
-	query, args := listingSQL(filter)
+	builder, err := repo.listFilters(filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+	query, args := builder.listingSQL(filter)
 	rows, err := repo.DB().Query("EXPLAIN QUERY PLAN "+query, args...)
 	if err != nil {
 		t.Fatalf("explain: %v", err)

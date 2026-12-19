@@ -15,8 +15,10 @@ func (r *Repository) ChineseEditionPages(ctx context.Context, ids []works.WorkCo
 		return nil, err
 	}
 	rows, err := r.db.QueryContext(ctx, `
-		SELECT DISTINCT version_root_rj FROM work_language_editions
-		WHERE language IN ('CHI_HANS','CHI_HANT') AND work_id IN (SELECT value FROM json_each(?))
+		SELECT DISTINCT e.version_root_rj FROM work_language_editions e
+		LEFT JOIN work_translations t ON t.work_id = e.work_id
+		WHERE e.language IN ('CHI_HANS','CHI_HANT') AND e.work_id IN (SELECT value FROM json_each(?))
+		  AND e.version_root_rj IS NOT CASE WHEN t.role = 'original' THEN t.work_id ELSE t.original_work_id END
 		ORDER BY version_root_rj
 	`, string(raw))
 	if err != nil {

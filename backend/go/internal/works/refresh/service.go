@@ -13,12 +13,13 @@ type Catalog interface {
 	ImportRelationReport(works.WorkCode, works.ImportRelations) (works.ImportOutcome, *works.Error)
 }
 
-// States reads group freshness and resolved parent links, including external
-// reports and Preview Snapshots, and keeps whether the source has each declared
-// edition page.
+// States reads group freshness, effective parents and preview snapshots.
+// It projects incoming groups over retained evidence for localization and
+// tracks which edition pages the source still lists.
 type States interface {
 	PreviewSnapshots
 	MetadataStates(context.Context, []works.WorkCode) (map[works.WorkCode]map[works.DataGroup]works.SourceState, error)
+	SnapshotEvidence(context.Context, *works.ValidatedImport) (works.Evidence, error)
 	RelationParent(context.Context, works.WorkCode) (*works.WorkCode, error)
 	ChineseEditionPages(context.Context, []works.WorkCode) ([]works.WorkCode, error)
 	SetEditionPagesListed(ctx context.Context, checked, listed []works.WorkCode) error

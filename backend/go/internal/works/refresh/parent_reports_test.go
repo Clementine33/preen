@@ -307,3 +307,51 @@ func TestFillMissingDoesNotRequestStoredParents(t *testing.T) {
 		t.Fatalf("requested a stored parent: %v", source.calls)
 	}
 }
+
+func TestDynamicRefreshThroughDeletedStandalonePage(t *testing.T) {
+	const page, original works.WorkCode = "RJ01018467", "RJ01018238"
+	for _, fail := range []bool{false, true} {
+		t.Run(map[bool]string{false: "new weak report", true: "unavailable"}[fail], func(t *testing.T) {
+			repo, cat := catalog(t, string(translation), string(familySibling))
+			execSQL(t, repo, "INSERT INTO works(id,collected_at,updated_at) VALUES(?, 'now', 'now')", page)
+			if _, refusal := cat.Import(page, works.ImportRequest{
+				Relations: &works.ImportRelations{Source: "dlsite", FetchedAt: reportStamp, Role: "original"},
+				Editions: &works.ImportEditions{
+					Source:    "dlsite",
+					FetchedAt: reportStamp,
+					Items: []works.ImportEditionItem{
+						{VersionRootRJ: string(original), Language: "JPN", DisplayOrder: 1},
+						{VersionRootRJ: string(page), Language: "CHI_HANS", DisplayOrder: 2},
+					},
+				},
+			}); refusal != nil {
+				t.Fatal(refusal)
+			}
+			if refusal := cat.Delete(page); refusal != nil {
+				t.Fatal(refusal)
+			}
+			source := &reportSource{
+				reports: map[works.WorkCode]*works.ImportRelations{
+					translation:   parentReport("child", new(string(page))),
+					familySibling: parentReport("child", new(string(page))),
+					page:          {Source: "dlsite", FetchedAt: "2026-09-28T10:00:00.000000000Z", Role: "original"},
+				},
+				failures: map[works.WorkCode]bool{page: fail},
+			}
+			result, err := refresh.NewService(cat, repo, source, source).Refresh(t.Context(), refresh.Request{
+				WorkCodes: []string{string(translation), string(familySibling)}, Mode: refresh.RefreshDynamic,
+			})
+			if err != nil || !slices.Equal(source.calls, []works.WorkCode{translation, familySibling, page}) ||
+				rowCount(t, repo, "works") != 2 || rowCount(t, repo, "work_language_editions") != 0 {
+				t.Fatalf("calls %v, result %+v, %v", source.calls, result, err)
+			}
+			for _, item := range result.Works {
+				d, refusal := cat.Detail(item.WorkCode)
+				if refusal != nil || (len(item.Issues) != 0) != fail || d.Relation.ParentID == nil ||
+					*d.Relation.ParentID != page || d.Relation.OriginalID == nil || *d.Relation.OriginalID != original {
+					t.Fatalf("item %+v detail %+v %v", item, d, refusal)
+				}
+			}
+		})
+	}
+}

@@ -1,6 +1,9 @@
 package works
 
-import "slices"
+import (
+	"maps"
+	"slices"
+)
 
 // Relation violations: a structural refusal refuses the whole submission and
 // writes nothing. Each is a code the HTTP layer maps to a 400.
@@ -32,7 +35,7 @@ func ValidateRelations(ev Evidence) *RelationViolation {
 // ValidateResolvedRelations checks evidence against its already computed
 // resolution so transactional import can reuse it for validation and storage.
 func ValidateResolvedRelations(ev Evidence, resolution Resolution) *RelationViolation {
-	for _, id := range ev.sortedSelfIDs() {
+	for _, id := range slices.Sorted(maps.Keys(ev.Self)) {
 		self := ev.Self[id]
 		switch {
 		case self.ParentRJ != nil && *self.ParentRJ == id:
@@ -48,16 +51,25 @@ func ValidateResolvedRelations(ev Evidence, resolution Resolution) *RelationViol
 				Message: "a work cannot be its own original",
 			}
 		}
-		// An original chain: this work names an original that itself names an
-		// original, so neither is the root of the family. A number without a
-		// report leaves its unknown link unknown.
-		if self.OriginalRJ != nil {
-			if upstream, reported := ev.Self[*self.OriginalRJ]; reported && upstream.OriginalRJ != nil {
-				return &RelationViolation{
-					Code:    CodeRelationOriginalChain,
-					WorkID:  id,
-					Message: "the named original is itself a translation, which makes the original chain ambiguous",
-				}
+	}
+	// Inheritance and static edition facts can create links absent from raw reports.
+	for _, id := range slices.Sorted(maps.Keys(resolution.Relations)) {
+		original := resolution.Relations[id].OriginalID
+		if original == nil {
+			continue
+		}
+		if *original == id {
+			return &RelationViolation{
+				Code:    CodeRelationSelfReference,
+				WorkID:  id,
+				Message: "a work cannot be its own original",
+			}
+		}
+		// Older catalogs allowed a named original to inherit a link without reporting it.
+		if _, reported := ev.Self[*original]; reported && resolution.Relations[*original].OriginalID != nil {
+			return &RelationViolation{
+				Code: CodeRelationOriginalChain, WorkID: id,
+				Message: "the named original is itself a translation, which makes the original chain ambiguous",
 			}
 		}
 	}
@@ -69,17 +81,6 @@ func ValidateResolvedRelations(ev Evidence, resolution Resolution) *RelationViol
 		}
 	}
 	return nil
-}
-
-// sortedSelfIDs lists the works that reported, in a stable order, so the
-// refusal a caller sees does not depend on map iteration.
-func (ev Evidence) sortedSelfIDs() []WorkCode {
-	ids := make([]WorkCode, 0, len(ev.Self))
-	for id := range ev.Self {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
-	return ids
 }
 
 // findParentCycle reports whether following the resolved parent edges from any
@@ -113,11 +114,7 @@ func findParentCycle(relations map[WorkCode]ResolvedRelation) []WorkCode {
 		return false
 	}
 
-	ids := make([]WorkCode, 0, len(relations))
-	for id := range relations {
-		ids = append(ids, id)
-	}
-	slices.Sort(ids)
+	ids := slices.Sorted(maps.Keys(relations))
 	if slices.ContainsFunc(ids, walk) {
 		return path
 	}

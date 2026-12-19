@@ -30,8 +30,10 @@ func (r *Repository) ListFacets(kind works.FacetKind, filter works.Filter) ([]wo
 	if !ok {
 		return nil, works.Invalid(works.CodeInvalidArgument, "unknown facet")
 	}
-	builder := listQueryBuilder{}
-	builder.applyFilters(filter)
+	builder, err := r.listFilters(filter)
+	if err != nil {
+		return nil, err
+	}
 	query := `
 		SELECT e.id, e.name, COUNT(DISTINCT w.id)
 		FROM works w

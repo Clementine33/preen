@@ -55,10 +55,13 @@ work and are deleted with it.
 Report roots are every surviving work, including works without copies when
 `works` was not selected. Retention follows effective parent chains and keeps
 each reached node's own report and **all** incoming declaring reports, including
-rejected or ambiguous claims. Newly retained report subjects are expanded until
-the set is stable. `OriginalRJ` alone does not retain a report, and raw child
-lists do not turn siblings into roots. Unused mutually referencing reports can
-be reclaimed together.
+rejected or ambiguous claims. Cleanup also keeps reports that determine whether
+an original link is valid. An explicit `OriginalRJ` alone does not retain the
+original's report. If another report claims that original as a child, cleanup
+keeps the original's own report (if present) and all reports making that claim.
+The same rule applies to inferred links. Newly retained report subjects are
+expanded until the set is stable. Raw child lists do not turn siblings into
+roots. Unused mutually referencing reports can be reclaimed together.
 
 Report groups delete dependents before dependencies; strongly connected groups
 commit together. Each write transaction recomputes current roots and logical
@@ -91,7 +94,10 @@ including its associations and work-owned source entities even when source
 categories were not selected. Shared entities count only when independently
 deleted in their selected source stage. Work deletion preserves independent
 relation reports and other works' derived relations. Each deleted relation report
-counts once; its owned child declarations cascade without additional counts.
+counts once. Its owned child declarations carry no additional counts.
+The static evidence used to interpret an edition page survives while either
+the Work or its report remains. Removing the last owner also removes this
+evidence without adding a separate cleanup candidate or count.
 Deletion and the corresponding counters commit in one SQLite transaction.
 The safe `reason` explains unsuccessful termination without exposing SQL,
 credentials or connection information. `finished_at` becomes a UTC timestamp

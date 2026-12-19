@@ -131,6 +131,11 @@ func deleteCleanupReports(ctx context.Context, tx *sql.Tx, ids []string) (int64,
 	if err != nil {
 		return 0, err
 	}
+	if _, err = tx.ExecContext(ctx, `DELETE FROM edition_evidence
+		WHERE subject_rj IN (SELECT value FROM json_each(?))
+		AND NOT EXISTS (SELECT 1 FROM works WHERE id = edition_evidence.subject_rj)`, string(data)); err != nil {
+		return 0, err
+	}
 	ev, err := loadEvidenceContext(ctx, tx)
 	if err != nil {
 		return 0, err

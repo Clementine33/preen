@@ -172,6 +172,7 @@ type WorkSummary struct {
 type WorkDetail struct {
 	WorkSummary
 
+	TitleLanguage    *string
 	SourceURL        *string
 	SampleCoverURL   *string
 	SeriesID         *string

@@ -103,7 +103,123 @@ func TestEditionTreeIsNilWithoutAnyOtherNode(t *testing.T) {
 		nil,
 		nil,
 	)
-	if nm != nil || onlyOther != nil {
-		t.Errorf("tree = %v / %v, want nil", nm, onlyOther)
+	onlyChineseSelf := works.BuildEditionTree(
+		"RJ00000001",
+		[]works.LanguageEdition{{VersionRootRJ: "RJ00000001", Language: "CHI_HANS"}},
+		works.ResolvedRelation{Role: new(works.RoleOriginal)},
+		nil,
+		nil,
+	)
+	if nm != nil || onlyOther != nil || onlyChineseSelf != nil {
+		t.Errorf("tree = %v / %v / %v, want nil", nm, onlyOther, onlyChineseSelf)
+	}
+}
+
+func TestEditionTreeKeepsUnorderedLegacyJapaneseOriginal(t *testing.T) {
+	editions := []works.LanguageEdition{
+		{VersionRootRJ: "RJ01287230", Language: "JPN"},
+		{VersionRootRJ: "RJ01289610", Language: "CHI_HANS"},
+	}
+	got := works.BuildEditionTree(
+		"RJ01287230",
+		editions,
+		works.ResolvedRelation{Role: new(works.RoleOriginal)},
+		nil,
+		nil,
+	)
+	if !slices.Equal(rjs(got), []string{"JPN:RJ01287230", "CHI_HANS:RJ01289610"}) {
+		t.Fatalf("tree = %v", rjs(got))
+	}
+}
+
+func TestOriginalEditionLanguageIsNotInheritedByTranslations(t *testing.T) {
+	const root, child works.WorkCode = "RJ01154500", "RJ01638951"
+	resolved := works.Resolve(works.Evidence{
+		Self: map[works.WorkCode]works.RelationSelf{
+			root: {Role: works.RoleOriginal, Source: works.SourceDLsite},
+		},
+		DeclaredChildren: map[works.WorkCode][]works.WorkCode{root: {child}},
+		Editions: map[works.WorkCode]works.EditionEvidence{root: {
+			Source: works.SourceDLsite, Language: "CHI_HANT", FirstRJ: root, FirstLanguage: "CHI_HANT",
+		}},
+	}).Relations
+	if resolved[root].EditionLanguage == nil || *resolved[root].EditionLanguage != "CHI_HANT" ||
+		resolved[child].Language != nil || resolved[child].EditionLanguage != nil {
+		t.Fatalf("relations = %+v", resolved)
+	}
+}
+
+func TestSplitEditionLabels(t *testing.T) {
+	const id works.WorkCode = "RJ00305407"
+	ja := works.EditionDeclaration{VersionRootRJ: "RJ305407", Language: "JPN", Label: new("日本語"), DisplayOrder: 1}
+	zh := works.EditionDeclaration{VersionRootRJ: string(id), Language: "CHI_HANS", Label: new("簡体中文"), DisplayOrder: 1}
+	for _, rows := range [][]works.EditionDeclaration{{ja, zh}, {zh, ja}} {
+		rows = append(rows, works.EditionDeclaration{VersionRootRJ: "RJ403014", Language: "CHI_HANS", DisplayOrder: 2})
+		items, err := works.EditionCandidates(rows)
+		if err != nil || len(items) != 2 || items[0].Language != "JPN" || items[0].Label == nil ||
+			*items[0].Label != "日本語" {
+			t.Fatalf("candidates = %+v, %v", items, err)
+		}
+		valid, refusal := works.ValidateImport(id, works.ImportRequest{Editions: &works.ImportEditions{
+			Source: "dlsite", FetchedAt: "2026-01-01T00:00:00.000000000Z", Items: items, Declarations: rows,
+		}})
+		if refusal != nil {
+			t.Fatal(refusal)
+		}
+		fact := valid.Editions.Evidence
+		if fact.FirstRJ != id || fact.Language != "JPN" || fact.Problem != "" {
+			t.Fatalf("evidence = %+v", fact)
+		}
+	}
+}
+
+func TestContradictorySplitEditionLabels(t *testing.T) {
+	const id works.WorkCode = "RJ00305407"
+	for _, codes := range []string{"CHI_HANS", "JPN, CHI_HANS"} {
+		rows := []works.EditionDeclaration{
+			{VersionRootRJ: "RJ305407", Language: "JPN, CHI_HANS", Label: new("日本語"), DisplayOrder: 1},
+			{VersionRootRJ: string(id), Language: codes, Label: new("繁体中文"), DisplayOrder: 1},
+		}
+		if codes != "CHI_HANS" {
+			rows[1].Label = new("简体中文")
+		}
+		items, err := works.EditionCandidates(rows)
+		if err != nil {
+			t.Fatal(err)
+		}
+		valid, refusal := works.ValidateImport(id, works.ImportRequest{Editions: &works.ImportEditions{
+			Source: "dlsite", FetchedAt: "2026-01-01T00:00:00.000000000Z", Items: items, Declarations: rows,
+		}})
+		if refusal != nil {
+			t.Fatal(refusal)
+		}
+		if fact := valid.Editions.Evidence; fact.Problem == "" || fact.FirstRJ != "" || !fact.UnknownSlot {
+			t.Fatalf("evidence = %+v", fact)
+		}
+	}
+}
+
+func TestBackupEditionsCannotInferAnotherOriginalOrUseConflictingLabels(t *testing.T) {
+	const root, other works.WorkCode = "RJ01018238", "RJ01018467"
+	for _, tc := range []struct {
+		target works.WorkCode
+		label  string
+	}{
+		{other, "日本語"},
+		{root, "简体中文"},
+	} {
+		valid, refusal := works.ValidateImport(tc.target, works.ImportRequest{Editions: &works.ImportEditions{
+			Source: "asmr_one", FetchedAt: "2026-01-01T00:00:00.000000000Z",
+			Items: []works.ImportEditionItem{
+				{VersionRootRJ: string(root), Language: "JPN", Label: &tc.label, DisplayOrder: 1},
+				{VersionRootRJ: string(other), Language: "CHI_HANS", DisplayOrder: 2},
+			},
+		}})
+		if refusal != nil {
+			t.Fatal(refusal)
+		}
+		if fact := valid.Editions.Evidence; fact.FirstRJ != "" || fact.Language != "" {
+			t.Fatalf("backup supplied an unsupported slot for %s: %+v", tc.target, fact)
+		}
 	}
 }

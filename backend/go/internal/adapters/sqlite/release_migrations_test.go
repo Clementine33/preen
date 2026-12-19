@@ -250,7 +250,7 @@ func TestFailedInitialMigrationCanBeRetried(t *testing.T) {
 
 // upgradeFrozenInitial runs seed on a database at the frozen 00008 release, then
 // reopens it with the current migrations.
-func upgradeFrozenInitial(t *testing.T, seed string) *sqlite.Repository {
+func upgradeFrozenInitial(t *testing.T, seed string, args ...any) *sqlite.Repository {
 	t.Helper()
 	initial, err := os.ReadFile(filepath.Join("migrations", "00008_initial.sql"))
 	if err != nil {
@@ -261,7 +261,7 @@ func upgradeFrozenInitial(t *testing.T, seed string) *sqlite.Repository {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, execErr := old.DB().Exec(seed); execErr != nil {
+	if _, execErr := old.DB().Exec(seed, args...); execErr != nil {
 		t.Fatal(execErr)
 	}
 	if closeErr := old.Close(); closeErr != nil {

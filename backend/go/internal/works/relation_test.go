@@ -343,6 +343,14 @@ func TestValidateRelationsRefusesSelfReference(t *testing.T) {
 			t.Errorf("report %+v: violation = %+v, want RELATION_SELF_REFERENCE", report, violation)
 		}
 	}
+
+	ev := evidence(map[string]works.RelationSelf{
+		"RJ00000001": {Role: works.RoleParent, OriginalRJ: codePtr("RJ00000002")},
+	}, map[string][]string{"RJ00000001": {"RJ00000002"}})
+	v := works.ValidateRelations(ev)
+	if v == nil || v.Code != works.CodeRelationSelfReference || v.WorkID != "RJ00000002" {
+		t.Errorf("unreported child inherited itself as original: %+v", v)
+	}
 }
 
 func TestValidateRelationsRefusesAnOriginalChain(t *testing.T) {

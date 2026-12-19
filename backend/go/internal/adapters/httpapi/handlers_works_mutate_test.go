@@ -22,7 +22,15 @@ func TestMetadataImportAppliesGroupsAndReportsSkips(t *testing.T) {
 	engine := newTestServer(t, func(d *httpapi.Dependencies, fixture *sqlite.Repository) {
 		wireWorks(d, fixture)
 		seedHTTPWork(t, fixture, "RJ00000001", "the work")
+		if _, err := fixture.DB().
+			Exec(`UPDATE works SET language='CHI_HANS', title_language='JPN' WHERE id='RJ00000001'`); err != nil {
+			t.Fatal(err)
+		}
 	})
+	before := doRequest(t, engine, http.MethodGet, "/api/v1/works/RJ00000001", nil, nil)
+	if !strings.Contains(before.Body.String(), `"title_language":"JPN"`) {
+		t.Fatalf("missing selected title language: %s", before.Body.String())
+	}
 
 	body := map[string]any{
 		"core": map[string]any{
@@ -92,6 +100,9 @@ func TestMetadataImportAppliesGroupsAndReportsSkips(t *testing.T) {
 	}
 	if detail.Title == nil || *detail.Title != "imported title" {
 		t.Errorf("title = %v", detail.Title)
+	}
+	if !strings.Contains(w.Body.String(), `"title_language":null`) {
+		t.Errorf("manual replacement kept the previous title's language: %s", w.Body.String())
 	}
 }
 

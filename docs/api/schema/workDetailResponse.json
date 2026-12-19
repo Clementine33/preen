@@ -643,6 +643,16 @@
             }
           ]
         },
+        "title_language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "user_tags": {
           "items": {
             "$ref": "#/$defs/userTagResponse"
@@ -674,6 +684,7 @@
         "copy_count",
         "listening",
         "local_cover",
+        "title_language",
         "source_url",
         "sample_cover_url",
         "series_id",

@@ -81,8 +81,8 @@ _Avoid_: Treating it as stored metadata of a Work, or as freshly retrieved.
 
 **Tag Language**:
 The selected language for source tag names. It does not select a Work's title
-language or its circle: Chinese edition titles follow their own edition language,
-and their circle belongs to the Japanese original under its Japanese name.
+language or its circle: edition titles follow their own language.
+The circle comes from the original, even when the original is Chinese.
 _Avoid_: A title translation preference; the translator as the work's circle.
 
 **Unreferenced Source Entity**:
@@ -91,11 +91,17 @@ regardless of its name or language. User-created tags and classification
 settings remain personal vocabulary even when no Work uses them.
 _Avoid_: Treating a Japanese name or a change of Tag Language as proof that a tag is unused.
 
+**Original**:
+The Work at the root of a group of Language Editions. Its own language may
+be Japanese or Chinese. A later Japanese edition of a Chinese original is an
+edition page like any other.
+_Avoid_: Assuming that the Japanese slot always identifies the original.
+
 **Chinese Translation Chain**:
-The Japanese original, a simplified or traditional Chinese edition page, and
-an individual translation Work. The edition page and translation have distinct
-Work Numbers even when their titles match. Several translations may share one
-edition page. Chains that share an original are sibling chains.
+An original, a simplified or traditional Chinese edition page and any
+translations of that page. An edition page can be sold and Held in its own
+right, with no translations. Each translation has its own Work Number even
+when its title matches the page. Chains that share an original are siblings.
 _Avoid_: Treating the edition page as an alias that replaces a translation's identity.
 
 **Unlisted Edition Page** (未上架版本页):
@@ -106,34 +112,36 @@ _Avoid_: "占位作品", "幽灵 B"; treating a number the source could not be a
 
 **Chain Lookup**:
 A search by Work Number that answers with that number's own Work, Held or not,
-and the Held Works of every original the number connects to: each original and
-its Chinese editions, across sibling chains. The number may be the original's,
-an edition page's or a translation's, collected or not. Both kinds of result
-stay subject to the search's other filters, including its Library scope. A number
+and the Held Works of every original the number connects to. These include
+the original, its Chinese pages and translations across sibling chains, and
+a confirmed later Japanese edition of a Chinese original. The number may be
+the original's, an edition page's or a translation's, collected or not.
+Both kinds of result stay subject to the search's other filters, including
+its Library scope. A number
 nothing connects to a Held Work finds at most its own Work.
 _Avoid_: "关联作品搜索"; expecting a lookup to reach numbers no report or edition list mentions.
 
 **Language Edition**:
-One language of a work's chain, rooted at its edition page. The Japanese
-original is an edition in its own right although the source's edition list
-omits it. A Chinese edition page is usually not on disk, though it can be held
-like any Work; otherwise the edition is present through the translations under
-it. On a translation, its current edition is the one its resolved parent roots. A work's chain shows the Japanese, simplified
-Chinese and traditional Chinese editions; a language-free (NM) work has none.
+One slot in a work's chain, identified by its language and represented by a
+single Work Number. The tree shows JPN, CHI_HANS and CHI_HANT in that order.
+One product occupies at most one slot, even when it ships subtitles in several
+languages. An edition can be held through its page or any translation under it.
+A language-free (NM) work has no language edition.
 _Avoid_: Calling an edition a "version", or treating the edition page as the thing that is collected.
 
 **Multi-Edition Work**:
-A held Work whose chain has two or more held Language Editions, the Japanese
-original counting as one. Two held translations of the same language are one
-edition, and a language-free (NM) work never qualifies. Every held Work of such
-a chain is one, wherever its siblings are held.
+A Held Work in a group with at least two distinct Held Language Editions
+of the same Original. The Original occupies its own language slot. A page
+and all its translations in that slot count once across all Libraries,
+including offline ones. A language-free (NM) Work never qualifies.
 _Avoid_: "多版本", "多语言" or "multi-version"; counting translations instead of
 editions; confusing it with one Work declaring several languages.
 
 **Declared Languages**:
-Every language a Work itself declares; one work number may ship several. The
-language a Work is listed under is the preferred one among them, so a
-multilingual Work still lists, and joins its chain, as one language.
+All languages a product declares in its options. Its preferred one determines
+the catalog language and language filter. Its Language Edition can differ.
+For example, a Japanese original with simplified Chinese subtitles can list
+under CHI_HANS while occupying JPN in the tree.
 _Avoid_: Calling such a Work a Multi-Edition Work, or reading its listed language as all it ships.
 
 **Held**:
@@ -143,12 +151,15 @@ Work that has lost every Copy is not held; an uncollected external reference nev
 _Avoid_: Using "collected" (first found by a scan, retained while the Work record exists) to mean held.
 
 **Relation Evidence / Resolved Relation**:
-*Evidence* is what sources said in Relation Reports, including the children
-they declared; the subjects need not be collected. *Resolved* is what this build derives from the
+*Evidence* includes the source's Relation Report, its declared children and
+the subject's own language edition declarations. The subjects need not be
+collected. *Resolved* is what this build derives from the
 evidence: the role, language, original and parent a reader sees. Evidence may
 contain a conflict, which is stored and warned about; the resolved value is
 recomputed whenever evidence changes, and being derived it never blocks a
 deletion.
+An edition page resolves as a parent even when it has no children. This role
+describes its place in the chain and says nothing about who translated it.
 _Avoid_: Reading the derived relation as a source of truth about references.
 
 **Format Preference**:

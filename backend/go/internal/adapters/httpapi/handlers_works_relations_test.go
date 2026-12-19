@@ -6,11 +6,92 @@ import (
 	"testing"
 
 	"github.com/Clementine33/preen/backend/internal/adapters/httpapi"
-
 	"github.com/Clementine33/preen/backend/internal/adapters/sqlite"
 	"github.com/Clementine33/preen/backend/internal/inventory"
 	"github.com/Clementine33/preen/backend/internal/works"
 )
+
+func TestStandalonePageResolvedByLaterEditionImport(t *testing.T) {
+	const path = "/api/v1/works/RJ01018467"
+	var hold func(string, string)
+	handler := newTestServer(t, func(d *httpapi.Dependencies, repo *sqlite.Repository) {
+		wireWorks(d, repo)
+		lib, err := repo.CreateLibrary("music", "/music")
+		if err != nil {
+			t.Fatal(err)
+		}
+		hold = func(id, title string) {
+			seedHTTPWork(t, repo, id, title)
+			if _, err := repo.DB().Exec(`INSERT INTO work_copies(id, work_id, library_id, rel_path, created_at)
+				VALUES(?1, ?1, ?2, ?1, ?3)`, id, lib.ID, stamp); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	hold("RJ01018467", "简中")
+	for _, payload := range []map[string]any{
+		{"relations": map[string]any{"source": "dlsite", "fetched_at": stamp, "role": "original"}},
+		{"editions": map[string]any{
+			"source": "dlsite", "fetched_at": stamp,
+			"items": []map[string]any{
+				{"version_root_rj": "RJ01018238", "language": "JPN", "display_order": 1},
+				{"version_root_rj": "RJ01018467", "language": "CHI_HANS", "display_order": 2},
+				{"version_root_rj": "RJ01018470", "language": "CHI_HANT", "display_order": 3},
+			},
+		}},
+	} {
+		if w := doRequest(t, handler, http.MethodPut, path+"/metadata", payload, nil); w.Code != http.StatusOK {
+			t.Fatal(w.Body.String())
+		}
+	}
+	w := doRequest(t, handler, http.MethodGet, path, nil, nil)
+	var detail struct {
+		Relation relationBody      `json:"relation"`
+		Tree     []editionSlotBody `json:"edition_tree"`
+		Nodes    []treeNodeBody    `json:"relation_nodes"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &detail); err != nil {
+		t.Fatal(err)
+	}
+	r, tree := detail.Relation, detail.Tree
+	if r.Role == nil || *r.Role != "parent" || r.ParentRJ != nil || r.OriginalRJ == nil ||
+		*r.OriginalRJ != "RJ01018238" {
+		t.Fatal(w.Body.String())
+	}
+	if len(tree) != 3 || tree[0].Root.RJ != *r.OriginalRJ || tree[0].Root.IsWork || tree[0].Language != "JPN" ||
+		tree[1].Root.RJ != "RJ01018467" || tree[1].Root.Role != "edition_page" ||
+		len(tree[1].Translations) != 0 || tree[2].Root.RJ != "RJ01018470" {
+		t.Fatalf("edition tree = %+v", tree)
+	}
+	if len(detail.Nodes) != 3 || detail.Nodes[1].Role != "parent" {
+		t.Fatalf("relation nodes = %+v", detail.Nodes)
+	}
+	for _, query := range []string{"RJ01018238", "RJ01018467", "RJ01018470"} {
+		assertWorks(t, doRequest(t, handler, http.MethodGet, "/api/v1/works?q="+query, nil, nil), "RJ01018467")
+	}
+	for _, node := range []treeNodeBody{detail.Nodes[0], detail.Nodes[2]} {
+		want := "https://www.dlsite.com/maniax/work/=/product_id/" + node.RJ + ".html"
+		if node.IsWork || node.Held || node.SourceURL == nil || *node.SourceURL != want {
+			t.Fatalf("external node = %+v", node)
+		}
+		if w := doRequest(
+			t,
+			handler,
+			http.MethodGet,
+			"/api/v1/works/"+node.RJ,
+			nil,
+			nil,
+		); w.Code != http.StatusNotFound {
+			t.Fatalf("external detail %s: %d", node.RJ, w.Code)
+		}
+	}
+	const listing = "/api/v1/works?sort=rj&direction=asc&multi_edition="
+	assertWorks(t, doRequest(t, handler, http.MethodGet, listing+"true", nil, nil))
+	assertWorks(t, doRequest(t, handler, http.MethodGet, listing+"false", nil, nil), "RJ01018467")
+	hold("RJ01018238", "原作")
+	assertWorks(t, doRequest(t, handler, http.MethodGet, listing+"true", nil, nil), "RJ01018238", "RJ01018467")
+	assertWorks(t, doRequest(t, handler, http.MethodGet, listing+"false", nil, nil))
+}
 
 func TestWorkDetailExternalBridgeDeletionAndRescan(t *testing.T) {
 	var repo *sqlite.Repository

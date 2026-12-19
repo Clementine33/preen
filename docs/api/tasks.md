@@ -291,15 +291,40 @@ Defaults: `fill_missing`, `zh-cn`; alternatives: `refresh_dynamic`, `refresh_all
 `ja-jp`, `zh-tw`. Results keep canonical ID order, with import outcomes and
 source/group issues. One failed work does not abort other works.
 
+Refresh groups edition declarations by canonical Work Number before choosing
+one representative per JPN, CHI_HANS and CHI_HANT slot. Competing pages in a
+slot favor the requested Work, then listed products of its type, then other
+listed products, with source order as the tiebreaker. Failed lookups fall back
+to source order and leave the preview uncached. Missing or malformed lists
+and nonempty lists without a usable Work Number leave the stored group intact.
+An explicit empty list clears it. Preview snapshots from before this selection
+rule are cache misses.
+
+DLsite can call a standalone edition an original without reporting a language,
+original number, parent or children. A matching later entry for this Work and
+a unique first entry for a different language in its own edition list can
+identify the edition page and its original. Explicit translation links take
+precedence. The static evidence survives a dynamic refresh. An accepted empty
+edition list withdraws it. Neither this inference nor a page check imports
+other products.
+
 DLsite static supplies core/editions; dynamic supplies sales/relations. Static
 relations may fill unavailable dynamic reports. ASMR.one supplies only missing
-core/relations/editions; sales always come from DLsite. Independently validated
+core/relations/editions. Its list can confirm the original's own first slot,
+but cannot assign a different original. Sales always come from DLsite. Independently validated
 complete groups go through the existing works import, preserving source priority,
 timestamps, copies and personal data. Missing reports stay absent; explicit empty
 edition/credit arrays remain empty. `Locale` / draft `locale` selects source tag
-names only (UI: 标签语言); titles follow the Work's reported Chinese edition
-language (`CHI_HANS` → `zh-cn`, `CHI_HANT` → `zh-tw`), and originals use `ja-jp`.
-Chinese pages/translations take their circle from the Japanese original's
+names only (UI: 标签语言). The title follows the edition slot (`CHI_HANS` →
+`zh-cn`, `CHI_HANT` → `zh-tw`, JPN → `ja-jp`). A Chinese original can have a later
+Japanese edition. A Japanese-only first product leaves the Chinese slot for
+a later bilingual page without a recognized label. When both products
+declare the same language set, explicit compatible edition labels can
+distinguish them. Missing or conflicting
+evidence cannot establish a direction. With no other edition, a Chinese-only
+Work uses its own language and a Japanese/Chinese product keeps its Japanese
+title. Core stores the chosen title language separately from the product
+language used in filters. Edition pages and translations take their circle from the original’s
 `ja-jp` snapshot. Accepted Core snapshots refresh source tag/circle display names
 without changing entity IDs. Missing localized titles or original circles leave
 Core unsubmitted and report issues; other complete groups still apply.
@@ -307,7 +332,10 @@ Core unsubmitted and report issues; other complete groups still apply.
 `fill_missing` first looks for data kept by a [source preview](works.md#source-preview)
 of the same number and locale in the last 7 days. It uses it for `core` and
 `editions`, including the localized title and the original's circle, instead of a
-DLsite static request. The groups keep the preview's `fetched_at`. Sales and
+DLsite static request. The groups keep the preview's `fetched_at`. After
+deletion and rescan, a matching snapshot can restore a missing list at the
+same timestamp as the retained evidence. Older snapshots or conflicting
+evidence at that timestamp require a fresh static request. Sales and
 relations are never taken from a preview: when relations are wanted and the
 dynamic report has none, the static data for `core` and `editions` is fetched
 from DLsite, so that its relations are current. When only relations are missing,
@@ -320,8 +348,9 @@ relation reports for those canonical numbers. It does not follow OriginalRJ
 alone, sibling IDs or language-edition lists. Ancestors receive no complete
 Core, Statistics or Editions imports and no cover demands; the original page
 may be read temporarily to obtain the selected Work's circle. Translation
-reports and edition lists are limited to `CHI_HANS` and `CHI_HANT`; the original
-remains a separate root. External reports never create Works. Stored effective
+reports cover `CHI_HANS` and `CHI_HANT`. The edition list also retains JPN.
+An explicit JPN parent report is accepted only when the DLsite list confirms
+the same Chinese original. External reports never create Works. Stored effective
 parents drive traversal even when an incoming report is stale, lower priority,
 unavailable or already present in missing-only mode. Each accepted report
 commits atomically after its network request; failed retrieval retains existing
@@ -337,7 +366,8 @@ parents are not requested from DLsite again in that refresh. ASMR.one is never
 asked for an ancestor: it has no edition pages.
 
 After all selected Works finish, every mode checks which of their stored
-`CHI_HANS`/`CHI_HANT` edition pages DLsite has. The distinct numbers go through
+`CHI_HANS`/`CHI_HANT` edition pages DLsite has. Chinese originals are excluded.
+The distinct numbers go through
 the dynamic endpoint in the same batches; a number in the answer is listed, one
 left out is unlisted, and the result applies to every stored edition list
 naming it. This is only an existence check: no title, statistics, relation or
@@ -369,3 +399,20 @@ Shared [operation routes and versions](worksets.md) and [execution sessions](exe
 Rename planning accepts nested scanned work roots and changes only their basename. Occupancy and batch conflicts are checked within each actual parent; equal targets in distinct parents are allowed. Plan freshness checks each participating parent. Rename execution follows [Rename component results and interrupted repair](executions.md#rename-component-results-and-interrupted-repair).
 
 Conversion planning handles at most four work roots concurrently per session and preserves request order. Scan, planning and encoding limits are independent. Metadata planning also uses the saved library root and accepts copies beneath different classification directories.
+
+### Repairing historical editions
+
+For catalogs upgraded from v0.2.x, plan and execute a metadata refresh with
+`mode: "refresh_all"` for the collected works, including both sides of each
+suspected edition pair. Include all libraries if possible. Filtering by
+Chinese would miss Japanese editions and works with unknown language.
+`fill_missing` may skip a complete but outdated list. `refresh_dynamic`
+does not fetch it, and a rescan only updates inventory.
+
+Use each metadata component's `task_result.rj`, `issues` and `outcome` to
+identify works to retry. Check for unavailable groups and failed DLsite
+requests even if fallback data was available. Retry the affected numbers
+with `refresh_all` when the source recovers. Other complete groups can be
+accepted independently. An invalid relation structure rolls back the entire
+submission for that work. Without reliable new evidence, the original
+number lost from an old list may remain unknown.

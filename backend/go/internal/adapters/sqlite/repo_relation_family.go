@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"slices"
@@ -9,7 +10,7 @@ import (
 )
 
 // relationFamily is the evidence of every work reachable from some seeds over
-// parent, original and declared-child edges in both directions, with the set of
+// parent, original, candidate and declared-child edges in both directions, with the set of
 // works it covers. The relation rules only follow those edges, so resolving and
 // validating a family gives the same answer for its members as the whole table.
 type relationFamily struct {
@@ -21,11 +22,8 @@ type relationFamily struct {
 // kind and frontier. Seeds and edge targets need no catalog row or report.
 func loadRelationFamily(tx *sql.Tx, seeds []works.WorkCode) (relationFamily, error) {
 	family := relationFamily{
-		evidence: works.Evidence{
-			Self:             map[works.WorkCode]works.RelationSelf{},
-			DeclaredChildren: map[works.WorkCode][]works.WorkCode{},
-		},
-		members: map[works.WorkCode]struct{}{},
+		evidence: newEvidence(),
+		members:  map[works.WorkCode]struct{}{},
 	}
 	var frontier []works.WorkCode
 	visit := func(id string) {
@@ -61,39 +59,25 @@ func loadRelationFamily(tx *sql.Tx, seeds []works.WorkCode) (relationFamily, err
 // through the reports and declarations that name a frontier work.
 func (f relationFamily) expand(tx *sql.Tx, frontier string, visit func(string)) error {
 	const in = " IN (SELECT value FROM json_each(?))"
+	if err := scanRows(context.Background(), tx, selectReport+" WHERE subject_rj"+in, func(rows *sql.Rows) error {
+		return scanReport(rows, f.evidence, visit)
+	}, frontier); err != nil {
+		return err
+	}
 	if err := scanRows(
+		context.Background(),
 		tx,
-		"SELECT subject_rj, role, language, original_rj, parent_rj FROM relation_reports WHERE subject_rj"+in,
-		frontier,
+		selectEditionEvidence+" WHERE subject_rj"+in,
 		func(rows *sql.Rows) error {
-			var (
-				id, role           string
-				language, original sql.NullString
-				parent             sql.NullString
-			)
-			if err := rows.Scan(&id, &role, &language, &original, &parent); err != nil {
-				return err
-			}
-			f.evidence.Self[works.WorkCode(id)] = works.RelationSelf{
-				Role:       works.RelationRole(role),
-				Language:   nullString(language),
-				OriginalRJ: nullWorkCode(original),
-				ParentRJ:   nullWorkCode(parent),
-			}
-			for _, edge := range []sql.NullString{original, parent} {
-				if edge.Valid {
-					visit(edge.String)
-				}
-			}
-			return nil
+			return scanEditionEvidence(rows, f.evidence, visit)
 		},
+		frontier,
 	); err != nil {
 		return err
 	}
 	if err := scanRows(
-		tx,
+		context.Background(), tx,
 		"SELECT declaring_rj, child_rj FROM relation_declared_children WHERE declaring_rj"+in,
-		frontier,
 		func(rows *sql.Rows) error {
 			var declaring, child string
 			if err := rows.Scan(&declaring, &child); err != nil {
@@ -104,7 +88,7 @@ func (f relationFamily) expand(tx *sql.Tx, frontier string, visit func(string)) 
 			)
 			visit(child)
 			return nil
-		},
+		}, frontier,
 	); err != nil {
 		return err
 	}
@@ -113,24 +97,25 @@ func (f relationFamily) expand(tx *sql.Tx, frontier string, visit func(string)) 
 	for _, query := range []string{
 		"SELECT subject_rj FROM relation_reports WHERE parent_rj" + in,
 		"SELECT subject_rj FROM relation_reports WHERE original_rj" + in,
+		"SELECT subject_rj FROM edition_evidence WHERE first_rj" + in,
 		"SELECT declaring_rj FROM relation_declared_children WHERE child_rj" + in,
 	} {
-		if err := scanRows(tx, query, frontier, func(rows *sql.Rows) error {
+		if err := scanRows(context.Background(), tx, query, func(rows *sql.Rows) error {
 			var id string
 			if err := rows.Scan(&id); err != nil {
 				return err
 			}
 			visit(id)
 			return nil
-		}); err != nil {
+		}, frontier); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func scanRows(tx *sql.Tx, query, arg string, each func(*sql.Rows) error) error {
-	rows, err := tx.Query(query, arg)
+func scanRows(ctx context.Context, tx *sql.Tx, query string, each func(*sql.Rows) error, args ...any) error {
+	rows, err := tx.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -141,4 +126,61 @@ func scanRows(tx *sql.Tx, query, arg string, each func(*sql.Rows) error) error {
 		}
 	}
 	return rows.Err()
+}
+
+func newEvidence() works.Evidence {
+	return works.Evidence{
+		Self:             map[works.WorkCode]works.RelationSelf{},
+		DeclaredChildren: map[works.WorkCode][]works.WorkCode{},
+		Editions:         map[works.WorkCode]works.EditionEvidence{},
+	}
+}
+
+const selectReport = "SELECT subject_rj, role, language, original_rj, parent_rj, source FROM relation_reports"
+
+const selectEditionEvidence = `SELECT subject_rj, language, first_rj, first_language, problem, unknown_slot, source
+	FROM edition_evidence`
+
+func scanReport(rows *sql.Rows, evidence works.Evidence, visit func(string)) error {
+	var id works.WorkCode
+	var report works.RelationSelf
+	if err := rows.Scan(
+		&id,
+		&report.Role,
+		&report.Language,
+		&report.OriginalRJ,
+		&report.ParentRJ,
+		&report.Source,
+	); err != nil {
+		return err
+	}
+	evidence.Self[id] = report
+	for _, edge := range []*works.WorkCode{report.OriginalRJ, report.ParentRJ} {
+		if edge != nil {
+			visit(string(*edge))
+		}
+	}
+	return nil
+}
+
+func scanEditionEvidence(rows *sql.Rows, evidence works.Evidence, visit func(string)) error {
+	var id works.WorkCode
+	var language, first, rootSlot, problem sql.NullString
+	var source works.Source
+	var unknown bool
+	if err := rows.Scan(&id, &language, &first, &rootSlot, &problem, &unknown, &source); err != nil {
+		return err
+	}
+	evidence.Editions[id] = works.EditionEvidence{
+		Source:        source,
+		Language:      language.String,
+		FirstRJ:       works.WorkCode(first.String),
+		FirstLanguage: rootSlot.String,
+		Problem:       problem.String,
+		UnknownSlot:   unknown,
+	}
+	if first.Valid {
+		visit(first.String)
+	}
+	return nil
 }

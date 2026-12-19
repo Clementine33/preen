@@ -115,7 +115,7 @@ func TestCleanupWorksAloneCascadesOwnedSourcesAndKeepsSharedSourcesReportsAndSet
  INSERT INTO relation_reports VALUES('RJ00000001','original',NULL,NULL,NULL,'dlsite','');
  INSERT INTO works(id,collected_at,updated_at) VALUES('RJ00000002','','');
  INSERT INTO work_user_data(work_id,rating) VALUES('RJ00000002',1);
- INSERT INTO work_translations VALUES('RJ00000002','child',NULL,'RJ00000001','RJ00000001')`,
+ INSERT INTO work_translations (work_id,role,language,original_work_id,parent_work_id) VALUES('RJ00000002','child',NULL,'RJ00000001','RJ00000001')`,
 	)
 	for _, table := range []string{"tags", "voice_actors", "circles"} {
 		deletionSQL(

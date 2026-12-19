@@ -202,11 +202,20 @@ func TestFallbackOnlySuppliesUnavailableGroups(t *testing.T) {
 		case "/maniax/api/=/product.json":
 			_, _ = w.Write([]byte(`[]`))
 		case "/maniax-touch/product/info/ajax":
+			if r.URL.Query().Get("product_id") != "RJ000001" {
+				_, _ = w.Write([]byte(`{"RJ000002":{},"RJ000003":{}}`))
+				return
+			}
 			_, _ = w.Write([]byte(`{"RJ000001":{"dl_count":77,"translation_info":{"is_original":true}}}`))
 		case "/api/workInfo/1":
 			_, _ = w.Write(
 				[]byte(
-					`{"source_id":"RJ000001","title":"backup title","circle":{"id":7,"name":"backup circle"},"vas":[],"tags":[],"dl_count":999,"language_editions":[]}`,
+					`{"source_id":"RJ000001","title":"backup title","circle":{"id":7,"name":"backup circle"},"vas":[],"tags":[],"dl_count":999,
+					"language_editions":[
+						{"workno":"RJ000001","lang":"JPN","display_order":1},
+						{"workno":"RJ000002","lang":"CHI_HANS","display_order":2},
+						{"workno":"RJ000003","lang":"CHI_HANT","display_order":3}
+					]}`,
 				),
 			)
 		default:
@@ -231,11 +240,18 @@ func TestFallbackOnlySuppliesUnavailableGroups(t *testing.T) {
 	if detail.Title == nil || *detail.Title != "backup title" || detail.DLCount == nil || *detail.DLCount != 77 {
 		t.Fatalf("detail: %+v", detail)
 	}
+	tree := detail.EditionTree
+	if len(tree) != 3 || tree[0].Root.RJ != detail.ID || tree[0].Root.Role != works.TreeRoleOriginal ||
+		tree[0].Language != "JPN" || tree[1].Language != "CHI_HANS" || tree[2].Language != "CHI_HANT" ||
+		len(detail.RelationWarnings) != 0 {
+		t.Fatalf("backup editions: %+v, warnings: %+v", tree, detail.RelationWarnings)
+	}
 	states, stateErr := repo.MetadataStates(t.Context(), []works.WorkCode{"RJ00000001"})
 	if stateErr != nil {
 		t.Fatal(stateErr)
 	}
 	if states["RJ00000001"][works.GroupCore].Source != works.SourceASMRone ||
+		states["RJ00000001"][works.GroupEditions].Source != works.SourceASMRone ||
 		states["RJ00000001"][works.GroupRelations].Source != works.SourceDLsite {
 		t.Fatalf("states: %+v", states)
 	}

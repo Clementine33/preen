@@ -52,7 +52,8 @@ func TestSourcePreviewBody(t *testing.T) {
 	source := func(rj string) string {
 		return `"source_url":"https://www.dlsite.com/maniax/work/=/product_id/` + rj + `.html"`
 	}
-	want := `{"rj":"RJ00000001","title":"作品","circle":"circle","language":null,"release_date":"2025-03-01",` +
+	want := `{"rj":"RJ00000001","title":"作品","title_language":"JPN","circle":"circle",` +
+		`"language":null,"release_date":"2025-03-01",` +
 		`"cover_url":"https://img.dlsite.jp/a.jpg","voice_actors":[],"source_tags":[{"name":"tag"}],` +
 		`"relation":{"role":"original","language":null,"original_rj":null,"parent_rj":null},"edition_tree":[` +
 		`{"language":"JPN","label":null,"held":false,"root":{"rj":"RJ00000001","role":"original","is_work":false,` +

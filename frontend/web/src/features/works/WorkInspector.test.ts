@@ -23,6 +23,7 @@ function detail(rj: string, voice: string): WorkDetail {
   return {
     rj,
     title: `Title ${rj}`,
+    title_language: null,
     circle: 'mete0r',
     language: null,
     nsfw: false,

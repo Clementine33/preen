@@ -37,6 +37,56 @@ func TestCleanupRelationPreviewProjectsWorkSelection(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(ids, []string{"RJ00000002"}) {
 		t.Fatalf("ids=%v %v", ids, err)
 	}
+
+	// A new child claim protects both the named original's report and the claimant's.
+	saveCleanupReport(t, repo, "RJ00000003", works.ImportRelations{Role: "parent", ChildRJs: []string{"RJ00000002"}})
+	current, err := repo.CleanupCandidates(t.Context(), cleanup.RelationReports, time.Now(), nil)
+	if err != nil || len(current) != 0 {
+		t.Fatalf("claimed original: %v %v", current, err)
+	}
+	startCatalogRun(t, repo)
+	if err = repo.CleanupBatch(t.Context(), "catalog", cleanup.RelationReports, time.Now(), ids); err != nil ||
+		countRows(t, repo, "relation_reports") != 3 {
+		t.Fatalf("stale batch did not protect the claimed original: %v", err)
+	}
+}
+
+func TestCleanupAndReimportWithUnreportedOriginal(t *testing.T) {
+	repo := deletionRepository(t)
+	// Older catalogs accepted a named original that inherited another original without a report of its own.
+	saveCleanupReport(t, repo, "RJ00000003", works.ImportRelations{
+		Role: "parent", Language: new("CHI_HANT"), OriginalRJ: new("RJ00000004"), ChildRJs: []string{"RJ00000002"},
+	})
+	saveCleanupReport(t, repo, "RJ00000005", works.ImportRelations{Role: "original"})
+	deletionSQL(t, repo, `INSERT INTO relation_reports VALUES(?, 'child', NULL, 'RJ00000002', NULL, 'dlsite', ?)`,
+		deletionWork, deletionStamp)
+
+	catalog := works.NewService(repo, nil, nil, nil, "")
+	out, refusal := catalog.ImportRelationReport(deletionWork, works.ImportRelations{
+		Source: "dlsite", FetchedAt: newer, Role: "child", Language: new("CHI_HANS"), OriginalRJ: new("RJ00000002"),
+	})
+	if refusal != nil || len(out.Applied) != 1 {
+		t.Errorf("reimport: %+v %v", out, refusal)
+	}
+	detail, refusal := catalog.Detail(deletionWork)
+	if refusal != nil || len(detail.EditionTree) != 1 || detail.EditionTree[0].Language != "JPN" {
+		t.Errorf("used an inherited translation language for the original: %+v, %v", detail, refusal)
+	}
+	ids, err := repo.CleanupCandidates(t.Context(), cleanup.RelationReports, time.Now(), nil)
+	if err != nil || !slices.Equal(ids, []string{"RJ00000005"}) {
+		t.Fatalf("candidates: %v %v", ids, err)
+	}
+	startCatalogRun(t, repo)
+	if err = repo.CleanupBatch(t.Context(), "catalog", cleanup.RelationReports, time.Now(), ids); err != nil ||
+		countRows(t, repo, "relation_reports") != 2 {
+		t.Fatalf("cleanup: %v", err)
+	}
+	_, refusal = catalog.ImportRelationReport("RJ00000002", works.ImportRelations{
+		Source: "dlsite", FetchedAt: newer, Role: "child", ParentRJ: new("RJ00000003"),
+	})
+	if refusal == nil || refusal.Code != works.CodeRelationOriginalChain {
+		t.Fatalf("expected refusal once the original reports its parent: %v", refusal)
+	}
 }
 
 func saveCleanupReport(t *testing.T, repo *sqlite.Repository, id string, report works.ImportRelations) {

@@ -49,3 +49,21 @@ CREATE TABLE source_preview_snapshots (
     fetched_at TEXT NOT NULL,
     PRIMARY KEY (rj, locale)
 ) STRICT;
+
+-- Static facts survive independently of a report's dynamic fetch time.
+CREATE TABLE edition_evidence (
+    subject_rj TEXT PRIMARY KEY,
+    language TEXT,
+    first_rj TEXT,
+    first_language TEXT,
+    problem TEXT,
+    unknown_slot INTEGER NOT NULL CHECK (unknown_slot IN (0, 1)),
+    source TEXT NOT NULL CHECK (source IN ('dlsite','asmr_one')),
+    fetched_at TEXT NOT NULL,
+    CHECK ((first_rj IS NULL) = (first_language IS NULL)),
+    CHECK (first_rj IS NULL OR (language IS NOT NULL AND problem IS NULL))
+) STRICT;
+CREATE INDEX idx_edition_evidence_first ON edition_evidence(first_rj);
+
+ALTER TABLE work_translations ADD COLUMN edition_language TEXT;
+ALTER TABLE works ADD COLUMN title_language TEXT;

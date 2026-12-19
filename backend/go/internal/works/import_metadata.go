@@ -35,6 +35,11 @@ type ImportCore struct {
 	SeriesName     *string            `json:"series_name"`
 	VoiceActors    []ImportVoiceActor `json:"voice_actors"`
 	Tags           []ImportTag        `json:"tags"`
+
+	// Complete source languages for title selection, even without an edition list.
+	Options []string `json:"options,omitempty"`
+	// Selected by refresh after localization, never read from raw snapshots.
+	TitleLanguage *string `json:"-"`
 }
 
 // ImportCircle is the circle that made the work.
@@ -81,6 +86,11 @@ type ImportEditions struct {
 	FetchedAt string              `json:"fetched_at"`
 	EditionID *string             `json:"edition_id"`
 	Items     []ImportEditionItem `json:"items"`
+
+	// Internal static snapshot facts, including rows lost in slot selection.
+	// The HTTP import DTO accepts only the selected items.
+	Declarations []EditionDeclaration `json:"declarations,omitempty"`
+	Options      []string             `json:"options,omitempty"`
 }
 
 // ImportEditionItem is one declared language edition.
@@ -104,6 +114,7 @@ type CoreGroup struct {
 	Source         Source
 	FetchedAt      time.Time
 	Title          *string
+	TitleLanguage  *string
 	Language       *string
 	Circle         *EntityInput
 	NSFW           *bool
@@ -141,6 +152,7 @@ type EditionsGroup struct {
 	FetchedAt time.Time
 	EditionID *string
 	Items     []LanguageEdition
+	Evidence  EditionEvidence
 }
 
 // ValidatedImport is a submission that passed the contract: its numbers are
@@ -205,7 +217,7 @@ func ValidateImport(target WorkCode, req ImportRequest) (*ValidatedImport, *Erro
 		out.Relations = relations
 	}
 	if req.Editions != nil {
-		editions, err := validateEditions(*req.Editions)
+		editions, err := validateEditions(target, *req.Editions)
 		if err != nil {
 			return nil, err
 		}
@@ -246,6 +258,9 @@ func validateCore(core ImportCore) (*CoreGroup, *Error) {
 	if core.Language != nil && PreferredLanguage([]string{*core.Language}) == nil {
 		return nil, Invalid(CodeInvalidArgument, "language must be a supported language code")
 	}
+	if core.TitleLanguage != nil && (core.Title == nil || !IsTreeSlot(*core.TitleLanguage)) {
+		return nil, Invalid(CodeInvalidArgument, "title language needs a title and a supported edition language")
+	}
 	if !validAgeCategory(core.AgeCategory) {
 		return nil, Invalid(CodeInvalidArgument, "age_category must be 1, 2 or 3")
 	}
@@ -266,6 +281,7 @@ func validateCore(core ImportCore) (*CoreGroup, *Error) {
 		Source:         source,
 		FetchedAt:      fetchedAt,
 		Title:          core.Title,
+		TitleLanguage:  core.TitleLanguage,
 		Language:       core.Language,
 		NSFW:           core.NSFW,
 		AgeCategory:    core.AgeCategory,
@@ -345,6 +361,10 @@ func validateRelationsPayload(target WorkCode, payload ImportRelations) (*Relati
 		}
 		out.ParentRJ = &parent
 	}
+	// Previews distinguish an omitted child list from an explicit empty one.
+	if payload.ChildRJs != nil {
+		out.ChildRJs = make([]WorkCode, 0, len(payload.ChildRJs))
+	}
 	seen := map[WorkCode]struct{}{}
 	for _, raw := range payload.ChildRJs {
 		child, ok := ParseWorkCode(raw)
@@ -363,7 +383,7 @@ func validateRelationsPayload(target WorkCode, payload ImportRelations) (*Relati
 	return out, nil
 }
 
-func validateEditions(payload ImportEditions) (*EditionsGroup, *Error) {
+func validateEditions(target WorkCode, payload ImportEditions) (*EditionsGroup, *Error) {
 	source, err := validateSource(payload.Source)
 	if err != nil {
 		return nil, err
@@ -399,6 +419,7 @@ func validateEditions(payload ImportEditions) (*EditionsGroup, *Error) {
 			DisplayOrder:  item.DisplayOrder,
 		})
 	}
+	out.Evidence = projectEditions(target, payload)
 	return out, nil
 }
 

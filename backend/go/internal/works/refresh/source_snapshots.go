@@ -3,6 +3,7 @@ package refresh
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/Clementine33/preen/backend/internal/works"
@@ -72,63 +73,81 @@ func (r *refreshRun) fetch(
 	}
 }
 
-// localized keeps the work's title independent of the requested tag language.
-// kept allows Preview Snapshots, as in fetch.
+func titleLanguage(core *works.ImportCore, relation works.ResolvedRelation) *string {
+	if relation.EditionLanguage != nil && works.IsTreeSlot(*relation.EditionLanguage) {
+		return relation.EditionLanguage
+	}
+	if relation.Role == nil || *relation.Role != works.RoleOriginal {
+		return nil
+	}
+	if !slices.Contains(core.Options, works.TreeLanguageJapanese) && chineseLanguage(core.Language) {
+		return core.Language
+	}
+	return new(works.TreeLanguageJapanese)
+}
+
+// localized takes the description from the effective edition locale.
+// The complete list and the tags stay with the first fetch.
 func (r *refreshRun) localized(
 	ctx context.Context,
 	id works.WorkCode,
-	source works.Source,
+	data *works.ImportRequest,
 	tagLocale string,
-	report *works.ImportRelations,
+	relation works.ResolvedRelation,
 	kept bool,
-) (Snapshot, error) {
-	data, err := r.fetch(ctx, id, source, tagLocale, kept)
-	if err != nil {
-		return data, err
-	}
-	if report == nil {
-		report = data.Relations
-	}
+) error {
 	locale := tagLocale
-	if report != nil {
-		switch {
-		case report.Role == "original":
-			locale = "ja-jp"
-		case report.Language != nil && *report.Language == "CHI_HANS":
+	language := titleLanguage(data.Core, relation)
+	if language != nil {
+		switch *language {
+		case "CHI_HANS":
 			locale = "zh-cn"
-		case report.Language != nil && *report.Language == "CHI_HANT":
+		case "CHI_HANT":
 			locale = "zh-tw"
+		case works.TreeLanguageJapanese:
+			locale = "ja-jp"
 		}
 	}
 	if locale != tagLocale {
-		localized, fetchErr := r.fetch(ctx, id, source, locale, kept)
-		if fetchErr != nil {
-			data.Core = nil
-			return data, fetchErr
+		localized, err := r.fetch(ctx, id, works.Source(data.Core.Source), locale, kept)
+		if err != nil {
+			return err
 		}
-		if localized.Core != nil && data.Core != nil {
-			localized.Core.Tags = data.Core.Tags
-		} else {
-			localized.Core = nil
+		if localized.Core == nil {
+			return fmt.Errorf("%s has no description for %s", id, locale)
 		}
-		if localized.Relations == nil {
-			localized.Relations = data.Relations
-		}
-		data = localized
+		localized.Core.Tags = data.Core.Tags
+		data.Core = localized.Core
 	}
-	if data.Core != nil && (data.Core.Title == nil || *data.Core.Title == "") {
-		data.Core = nil
-		return data, fmt.Errorf("%s has no title for %s", id, locale)
+	if data.Core.Title == nil || *data.Core.Title == "" {
+		return fmt.Errorf("%s has no title for %s", id, locale)
 	}
-	return data, nil
+	data.Core.TitleLanguage = language
+	return nil
 }
 
-func (r *refreshRun) originalCircle(ctx context.Context, data works.ImportRequest) error {
-	if data.Core == nil || data.Relations == nil || data.Relations.Role == "original" {
+func (r *refreshRun) originalCircle(
+	ctx context.Context,
+	self works.WorkCode,
+	core *works.ImportCore,
+	relation works.ResolvedRelation,
+) error {
+	if relation.Role == nil {
 		return nil
 	}
-	report := data.Relations
-	seen := map[works.WorkCode]bool{}
+	report := &works.ImportRelations{}
+	switch {
+	case *relation.Role == works.RoleOriginal:
+		if !chineseLanguage(core.TitleLanguage) {
+			return nil
+		}
+		report.OriginalRJ = new(string(self))
+	case relation.OriginalID != nil:
+		report.OriginalRJ = new(string(*relation.OriginalID))
+	case relation.ParentID != nil:
+		report.ParentRJ = new(string(*relation.ParentID))
+	}
+	seen := map[works.WorkCode]bool{self: *relation.Role != works.RoleOriginal}
 	for {
 		raw := report.OriginalRJ
 		if raw == nil {
@@ -142,18 +161,19 @@ func (r *refreshRun) originalCircle(ctx context.Context, data works.ImportReques
 			return fmt.Errorf("invalid or cyclic original reference %s", *raw)
 		}
 		seen[id] = true
-		original, err := r.fetch(ctx, id, works.Source(data.Core.Source), "ja-jp", true)
+		original, err := r.fetch(ctx, id, works.Source(core.Source), "ja-jp", true)
 		if err != nil {
 			return fmt.Errorf("original %s: %w", id, err)
 		}
-		if original.Relations == nil || report.OriginalRJ != nil && original.Relations.Role != "original" {
+		if id != self &&
+			(original.Relations == nil || report.OriginalRJ != nil && original.Relations.Role != "original") {
 			return fmt.Errorf("original %s has no confirmed original report", id)
 		}
-		if original.Relations.Role == "original" {
+		if id == self || original.Relations.Role == "original" {
 			if original.Core == nil || original.Core.Circle == nil {
 				return fmt.Errorf("original %s has no confirmed original circle", id)
 			}
-			data.Core.Circle = original.Core.Circle
+			core.Circle = original.Core.Circle
 			return nil
 		}
 		report = original.Relations
@@ -164,8 +184,8 @@ func chineseLanguage(language *string) bool {
 	return language != nil && (*language == "CHI_HANS" || *language == "CHI_HANT")
 }
 
-// chineseSnapshot keeps supported Chinese language editions and declarations.
-func chineseSnapshot(data works.ImportRequest) works.ImportRequest {
+// filterEditionGroups keeps Chinese translation reports and all three edition slots.
+func filterEditionGroups(data works.ImportRequest) works.ImportRequest {
 	if data.Relations != nil && data.Relations.Role != "original" && !chineseLanguage(data.Relations.Language) {
 		data.Relations = nil
 	}
@@ -173,7 +193,7 @@ func chineseSnapshot(data works.ImportRequest) works.ImportRequest {
 		editions := *data.Editions
 		editions.Items = []works.ImportEditionItem{}
 		for _, item := range data.Editions.Items {
-			if chineseLanguage(&item.Language) {
+			if works.IsTreeSlot(item.Language) {
 				editions.Items = append(editions.Items, item)
 			}
 		}
@@ -181,4 +201,46 @@ func chineseSnapshot(data works.ImportRequest) works.ImportRequest {
 	}
 
 	return data
+}
+
+// A Japanese parent is supported only when the static list confirms the same
+// Chinese original. A dynamic-only refresh reuses the accepted list.
+func supportedSnapshot(
+	ctx context.Context,
+	id works.WorkCode,
+	data works.ImportRequest,
+	states States,
+) (works.ImportRequest, error) {
+	filtered := filterEditionGroups(data)
+	report := data.Relations
+	if report == nil || report.Source != string(works.SourceDLsite) || report.Role != "parent" ||
+		report.Language == nil || *report.Language != works.TreeLanguageJapanese ||
+		report.OriginalRJ == nil || report.ParentRJ != nil {
+		return filtered, nil
+	}
+	root, ok := works.ParseWorkCode(*report.OriginalRJ)
+	if !ok || root == id {
+		return filtered, nil
+	}
+	var fact works.EditionEvidence
+	in := &works.ValidatedImport{Target: id}
+	if filtered.Editions != nil {
+		valid, refusal := works.ValidateImport(id, works.ImportRequest{Editions: filtered.Editions})
+		if refusal != nil {
+			return filtered, nil
+		}
+		in = valid
+		fact = valid.Editions.Evidence
+	}
+	if states != nil {
+		ev, err := states.SnapshotEvidence(ctx, in)
+		if err != nil {
+			return filtered, err
+		}
+		fact = ev.Editions[id]
+	}
+	if fact.FirstRJ == root && fact.Language == works.TreeLanguageJapanese && chineseLanguage(&fact.FirstLanguage) {
+		filtered.Relations = report
+	}
+	return filtered, nil
 }

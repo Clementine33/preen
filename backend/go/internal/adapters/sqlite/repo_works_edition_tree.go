@@ -25,16 +25,54 @@ func loadRelationDetail(tx *sql.Tx, detail *works.WorkDetail) error {
 	return fillRelationDetail(tx, detail, evidence)
 }
 
-// fillRelationDetail resolves the detail's relation fields from the given evidence.
-func fillRelationDetail(tx *sql.Tx, detail *works.WorkDetail, evidence works.Evidence) error {
-	resolution := works.Resolve(evidence)
+// buildDetailTree recovers missing original slots without adding entries to the stored list.
+func buildDetailTree(
+	tx *sql.Tx, detail *works.WorkDetail, evidence works.Evidence, resolution works.Resolution,
+) ([]works.EditionSlot, error) {
 	children := map[works.WorkCode][]works.WorkCode{}
 	for child, relation := range resolution.Relations {
 		if relation.ParentID != nil {
 			children[*relation.ParentID] = append(children[*relation.ParentID], child)
 		}
 	}
-	tree := works.BuildEditionTree(detail.ID, detail.Editions, detail.Relation, children, nil)
+	editions := detail.Editions
+	treeRelation := detail.Relation
+	if root := treeRelation.OriginalID; root != nil &&
+		!slices.ContainsFunc(editions, func(e works.LanguageEdition) bool {
+			return e.VersionRootRJ == *root && works.IsTreeSlot(e.Language)
+		}) {
+		original := resolution.Relations[*root]
+		fact, recorded := evidence.Editions[*root]
+		self := evidence.Editions[detail.ID]
+		switch {
+		case self.FirstRJ == *root:
+			editions = append(editions, works.LanguageEdition{VersionRootRJ: *root, Language: self.FirstLanguage})
+		case original.Role != nil && *original.Role == works.RoleOriginal && original.EditionLanguage != nil:
+			editions = append(
+				editions,
+				works.LanguageEdition{VersionRootRJ: *root, Language: *original.EditionLanguage},
+			)
+		case recorded:
+			treeRelation.UnknownSlot = original.UnknownSlot || fact.UnknownSlot
+		default:
+			err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM work_language_editions ed
+				WHERE ed.work_id = ? AND `+legacySlotConflict+`)`, *root).Scan(&treeRelation.UnknownSlot)
+			if err != nil {
+				return nil, err
+			}
+		}
+	}
+	return works.BuildEditionTree(detail.ID, editions, treeRelation, children, nil), nil
+}
+
+// fillRelationDetail resolves the detail's relation fields from the given evidence.
+func fillRelationDetail(tx *sql.Tx, detail *works.WorkDetail, evidence works.Evidence) error {
+	resolution := works.Resolve(evidence)
+	detail.Relation.UnknownSlot = resolution.Relations[detail.ID].UnknownSlot
+	tree, err := buildDetailTree(tx, detail, evidence, resolution)
+	if err != nil {
+		return err
+	}
 	known := map[works.WorkCode]bool{detail.ID: true}
 	for _, edition := range detail.Editions {
 		known[edition.VersionRootRJ] = true

@@ -337,6 +337,14 @@ func TestStaticEditionsAcceptBothShapesAndKeepOnePerLanguage(t *testing.T) {
 			`{"workno":"RJ392960","lang":"CHI_HANS","display_order":2},` +
 			`{"workno":"RJ392965","lang":"CHI_HANS","display_order":3}]`,
 			[]string{"JPN:RJ371488", "CHI_HANS:RJ392965"}},
+		// Only a unique Japanese-only first page disambiguates the later bilingual page.
+		{"RJ00392965", "RJ392965", `[{"workno":"RJ371488","lang":"JPN","display_order":1},` +
+			`{"workno":"RJ392965","lang":"CHI_HANT,JPN","label":"unknown","display_order":2}]`,
+			[]string{"JPN:RJ371488", "CHI_HANT:RJ392965"}},
+		{"RJ00392965", "RJ392965", `[{"workno":"RJ371488","lang":"JPN","display_order":1},` +
+			`{"workno":"RJ392960","lang":"CHI_HANT","display_order":1},` +
+			`{"workno":"RJ392965","lang":"JPN,CHI_HANS","display_order":2}]`,
+			[]string{"JPN:RJ371488", "CHI_HANT:RJ392960"}},
 		{"RJ00000001", "RJ000001", `{}`, []string{}},
 	} {
 		body := `[{"workno":"` + tc.workno + `","product_name":"work","language_editions":` + tc.editions + `}]`
@@ -356,6 +364,40 @@ func TestStaticEditionsAcceptBothShapesAndKeepOnePerLanguage(t *testing.T) {
 		}
 		if strings.Join(got, ",") != strings.Join(tc.want, ",") {
 			t.Fatalf("%s: editions %v, want %v", tc.id, got, tc.want)
+		}
+	}
+}
+
+// Synthetic variants of subtitled originals, including split rows for the same product.
+func TestMultilingualOriginalLeavesRoomForSeparateChineseEditions(t *testing.T) {
+	const hans = `{"workno":"RJ403014","lang":"CHI_HANS","display_order":2}`
+	const hant = `{"workno":"RJ403030","lang":"CHI_HANT","display_order":3}`
+	for _, id := range []string{"RJ305407", "RJ01293993", "RJ01416780"} {
+		rj, _ := works.ParseWorkCode(id)
+		original := `{"workno":"` + id + `","lang":"JPN,CHI_HANS","display_order":1}`
+		also := `{"workno":"` + string(rj) + `","lang":"CHI_HANT","display_order":1}`
+		for _, list := range []string{
+			"[" + original + "," + also + "," + hans + "," + hant + "]",
+			`{"10":` + hant + `,"4":` + hans + `,"1":` + original + `,"2":` + also + "}",
+		} {
+			for _, target := range []works.WorkCode{rj, "RJ00403014", "RJ00403030"} {
+				client := scraper.New(
+					&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+						return response(200, `[{"workno":"`+string(target)+`","language_editions":`+list+` }]`), nil
+					})},
+				)
+				snapshot, err := client.FetchStatic(t.Context(), target, "ja-jp")
+				if err != nil || snapshot.Editions == nil || snapshot.Unsettled {
+					t.Fatalf("%s: snapshot = %+v, %v", target, snapshot, err)
+				}
+				got := []string{}
+				for _, item := range snapshot.Editions.Items {
+					got = append(got, item.Language+":"+item.VersionRootRJ)
+				}
+				if strings.Join(got, ",") != "JPN:"+id+",CHI_HANS:RJ403014,CHI_HANT:RJ403030" {
+					t.Fatalf("%s: editions = %v", target, got)
+				}
+			}
 		}
 	}
 }
@@ -407,6 +449,9 @@ func TestStaticResolvesDuplicateEditionsByLookingUpCandidates(t *testing.T) {
 		for _, item := range snapshot.Editions.Items {
 			got = append(got, item.Language+":"+item.VersionRootRJ)
 		}
+		if snapshot.Unsettled != (len(tc.candidates) != 3) {
+			t.Fatalf("%s: unsettled = %v", tc.name, snapshot.Unsettled)
+		}
 		if want := "JPN:RJ371488,CHI_HANS:" + tc.want; strings.Join(got, ",") != want {
 			t.Fatalf("%s: editions %v, want %s", tc.name, got, want)
 		}
@@ -420,8 +465,8 @@ const retiredStoreEditions = `[{"workno":"RJ232991","lang":"JPN","display_order"
 	`{"workno":"RJ318550","lang":"CHI_HANS,CHI_HANT","display_order":3},` +
 	`{"workno":"RJ01045217","lang":"KO_KR","display_order":9}]`
 
-func TestEditionsSkipRetiredPrefixesAndSplitJoinedLanguages(t *testing.T) {
-	const want = "JPN:RJ232991,CHI_HANS:RJ318550,CHI_HANT:RJ318550,KO_KR:RJ01045217"
+func TestEditionsSkipRetiredPrefixesAndKeepOneSlotPerWork(t *testing.T) {
+	const want = "JPN:RJ232991,CHI_HANS:RJ318550,KO_KR:RJ01045217"
 	client := scraper.New(&http.Client{Transport: transportFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "api.asmr.one" {
 			return response(200, `{"source_id":"RJ232991","language_editions":`+retiredStoreEditions+`}`), nil
@@ -453,6 +498,20 @@ func TestEditionsSkipRetiredPrefixesAndSplitJoinedLanguages(t *testing.T) {
 	}
 }
 
+func TestSkippedEditionDoesNotPromoteTheNextWork(t *testing.T) {
+	client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+		return response(200, `[{"workno":"RJ000001","language_editions":[
+			{"workno":"RE308437","lang":null,"display_order":1},
+			{"workno":"RJ000001","lang":"JPN","display_order":2}]}]`), nil
+	})})
+	snapshot, err := client.FetchStatic(t.Context(), "RJ00000001", "ja-jp")
+	group := snapshot.Editions
+	if err != nil || group == nil || len(group.Items) != 1 || group.Items[0].DisplayOrder != 2 ||
+		len(group.Declarations) != 2 || group.Declarations[0].VersionRootRJ != "RE308437" {
+		t.Fatalf("edition order lost: %+v, %v", group, err)
+	}
+}
+
 func TestEditionsWithNoWorkNumberStayAbsentInsteadOfEmptyingStoredOnes(t *testing.T) {
 	client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
 		return response(200, `[{"workno":"RJ000001","product_name":"work","language_editions":`+
@@ -467,16 +526,21 @@ func TestEditionsWithNoWorkNumberStayAbsentInsteadOfEmptyingStoredOnes(t *testin
 	}
 }
 
-func TestEditionsStillRefuseAnEmptyLanguage(t *testing.T) {
-	client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
-		return response(200, `[{"workno":"RJ000001","product_name":"work","language_editions":`+
-			`[{"workno":"RJ000001","lang":null,"display_order":1}]}]`), nil
-	})})
-	snapshot, err := client.FetchStatic(t.Context(), "RJ00000001", "ja-jp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if snapshot.Editions != nil || snapshot.Rejected[works.GroupEditions] == "" {
-		t.Fatalf("language-less edition accepted: %+v", snapshot.Editions)
+func TestMalformedEditionRowsRejectTheWholeList(t *testing.T) {
+	for _, row := range []string{
+		`null`, `{"workno":"RJ000001","lang":null}`, `{"workno":"RJ000001","lang":"　"}`,
+		`{"workno":"RJ000001","lang":"JPN","edition_id":{}}`,
+	} {
+		client := scraper.New(&http.Client{Transport: transportFunc(func(*http.Request) (*http.Response, error) {
+			return response(200, `[{"workno":"RJ000001","product_name":"work","language_editions":[`+
+				`{"workno":"RJ000002","lang":"CHI_HANS"},`+row+`]}]`), nil
+		})})
+		snapshot, err := client.FetchStatic(t.Context(), "RJ00000001", "ja-jp")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot.Editions != nil || snapshot.Rejected[works.GroupEditions] == "" || snapshot.Core == nil {
+			t.Fatalf("row %s: %+v", row, snapshot)
+		}
 	}
 }

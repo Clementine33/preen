@@ -65,9 +65,7 @@ func (b *listQueryBuilder) whereTail() string {
 // listingSQL renders one page of the ordinary listing: the filter's fragments,
 // the ordering and the page window. The ordering is total, so consecutive
 // pages neither repeat nor skip a row.
-func listingSQL(filter works.Filter) (string, []any) {
-	builder := listQueryBuilder{}
-	builder.applyFilters(filter)
+func (builder *listQueryBuilder) listingSQL(filter works.Filter) (string, []any) {
 	query := listProjection + builder.whereTail() +
 		"\n  ORDER BY " + orderClause(filter) + "\n  LIMIT ? OFFSET ?"
 	return query, append(builder.args, filter.Limit, (filter.Page-1)*filter.Limit)
@@ -89,14 +87,16 @@ func (r *Repository) ListWorks(filter works.Filter) (works.Page, error) {
 	}
 
 	page := works.Page{}
-	builder := listQueryBuilder{}
-	builder.applyFilters(filter)
-	if err := r.db.QueryRow("SELECT COUNT(*)"+listFrom+builder.whereTail(), builder.args...).
+	builder, err := r.listFilters(filter)
+	if err != nil {
+		return works.Page{}, err
+	}
+	if err = r.db.QueryRow("SELECT COUNT(*)"+listFrom+builder.whereTail(), builder.args...).
 		Scan(&page.Total); err != nil {
 		return works.Page{}, err
 	}
 
-	query, args := listingSQL(filter)
+	query, args := builder.listingSQL(filter)
 	rows, err := r.db.Query(query, args...)
 	if err != nil {
 		return works.Page{}, err
@@ -108,9 +108,7 @@ func (r *Repository) ListWorks(filter works.Filter) (works.Page, error) {
 // randomWorkSQL numbers the filtered listing in its own order, then picks one
 // row: the excluded work sorts last and unheard works first, so a lone
 // candidate equal to the exclude is still returned.
-func randomWorkSQL(filter works.Filter, exclude works.WorkCode) (string, []any) {
-	builder := listQueryBuilder{}
-	builder.applyFilters(filter)
+func (builder *listQueryBuilder) randomWorkSQL(filter works.Filter, exclude works.WorkCode) (string, []any) {
 	query := "WITH ordered AS (\n  SELECT w.id AS id, ROW_NUMBER() OVER (ORDER BY " + orderClause(filter) +
 		") - 1 AS idx, " + listeningStateSQL + " AS state" + listFrom + builder.whereTail() +
 		"\n)\nSELECT id, idx FROM ordered ORDER BY (id = ?) ASC, (state = 'none') DESC, RANDOM() LIMIT 1"
@@ -119,10 +117,14 @@ func randomWorkSQL(filter works.Filter, exclude works.WorkCode) (string, []any) 
 
 // RandomWork picks one work of the filtered listing; see works.Service.Random.
 func (r *Repository) RandomWork(filter works.Filter, exclude works.WorkCode) (works.RandomPick, bool, error) {
-	query, args := randomWorkSQL(filter, exclude)
+	builder, err := r.listFilters(filter)
+	if err != nil {
+		return works.RandomPick{}, false, err
+	}
+	query, args := builder.randomWorkSQL(filter, exclude)
 	var pick works.RandomPick
 	var id string
-	err := r.db.QueryRow(query, args...).Scan(&id, &pick.Index)
+	err = r.db.QueryRow(query, args...).Scan(&id, &pick.Index)
 	if errors.Is(err, sql.ErrNoRows) {
 		return works.RandomPick{}, false, nil
 	}
@@ -240,13 +242,16 @@ func (b *listQueryBuilder) add(fragment string, args ...any) {
 	b.args = append(b.args, args...)
 }
 
-// applyFilters turns the filter contract into SQL. Different dimensions
+// listFilters turns the filter contract into SQL. Different dimensions
 // intersect; inside the rating dimension a range and the not-rated switch
 // union, so asking for "8 and up, or not rated" is one predicate rather than
 // two that contradict each other.
-func (b *listQueryBuilder) applyFilters(filter works.Filter) {
+func (r *Repository) listFilters(filter works.Filter) (listQueryBuilder, error) {
+	var b listQueryBuilder
 	if filter.Query != nil {
-		b.addQuery(*filter.Query)
+		if err := b.addQuery(r.db, *filter.Query); err != nil {
+			return b, err
+		}
 	}
 	if len(filter.Circles) > 0 {
 		b.add("w.circle_id IN ("+placeholderList(len(filter.Circles))+")", textArgs(filter.Circles)...)
@@ -318,22 +323,7 @@ func (b *listQueryBuilder) applyFilters(filter works.Filter) {
 	if len(filter.Listening) > 0 {
 		b.add(listeningStateSQL+" IN ("+placeholderList(len(filter.Listening))+")", textArgs(filter.Listening)...)
 	}
-}
-
-// addQuery matches the literal text against the number and the title. `%` and
-// `_` are ordinary characters here: instr is a substring search, where LIKE
-// would read them as wildcards.
-//
-// A query that is itself a number is a Chain Lookup: that number's own work,
-// held or not, or a held work of any original the number connects to. The two
-// share one parenthesised OR, so every other filter, library scope included,
-// still intersects both.
-func (b *listQueryBuilder) addQuery(query string) {
-	if code, ok := works.ParseWorkCode(query); ok {
-		b.add("(w.id = ? OR w.id IN ("+chainLookupSQL+"))", string(code), string(code))
-		return
-	}
-	b.add("(instr(w.id, ?) > 0 OR instr(COALESCE(w.title, ''), ?) > 0)", query, query)
+	return b, nil
 }
 
 // addSet adds one many-to-many filter. "all" is a conjunction of exists
@@ -419,59 +409,6 @@ func (b *listQueryBuilder) addCopyFilter(filter works.Filter) {
 	b.add("EXISTS ("+clause+")", args...)
 }
 
-// multiEditionSQL matches a Multi-Edition Work: a held work whose chain, keyed
-// by its resolved original, holds two or more of the editions the edition tree
-// shows (the original as JPN, a translation as its Chinese edition). A work
-// with no resolved original is in no chain.
-// ponytail: correlated scan of work_translations per row; index the chain key
-// if large catalogs make the filter slow.
-const multiEditionSQL = `(EXISTS (SELECT 1 FROM work_copies me_copy WHERE me_copy.work_id = w.id) AND
-    (SELECT COUNT(DISTINCT CASE WHEN me.role = 'original' THEN 'JPN' ELSE me.language END)
-     FROM work_translations me
-     WHERE (me.role = 'original' OR me.language IN ('CHI_HANS', 'CHI_HANT'))
-       AND CASE WHEN me.role = 'original' THEN me.work_id ELSE me.original_work_id END =
-           CASE WHEN t.role = 'original' THEN t.work_id ELSE t.original_work_id END
-       AND EXISTS (SELECT 1 FROM work_copies me_held WHERE me_held.work_id = me.work_id)) >= 2)`
-
-// chainLookupSQL answers the Held members of the originals a work number
-// connects to (CONTEXT.md, Chain Lookup). Roots are collected from four
-// entries: the number itself, the chain key of relation rows naming it as work
-// or parent, the work whose edition list names it (a work with no resolved
-// original there is no root: COALESCE would make it its own), and every
-// declarer of it as a child, deliberately not narrowed to its effective parent.
-// Members are held works that are a root, or Chinese translations of one, or
-// Chinese children of the number. Copies in any library count: the library
-// scope applies afterwards to what is returned, never to this evidence.
-// shortcut: original_work_id and version_root_rj have no index, so a lookup
-// scans them; add indexes if large catalogs make it slow.
-const chainLookupSQL = `WITH lookup(rj) AS (SELECT ?),
-  roots(rj) AS (
-    SELECT rj FROM lookup
-    UNION
-    SELECT CASE WHEN cl_rel.role = 'original' THEN cl_rel.work_id ELSE cl_rel.original_work_id END
-    FROM work_translations cl_rel
-    WHERE cl_rel.work_id IN (SELECT rj FROM lookup) OR cl_rel.parent_work_id IN (SELECT rj FROM lookup)
-    UNION
-    SELECT CASE WHEN cl_own.work_id IS NULL OR cl_own.role = 'original' THEN cl_ed.work_id
-                ELSE cl_own.original_work_id END
-    FROM work_language_editions cl_ed
-    LEFT JOIN work_translations cl_own ON cl_own.work_id = cl_ed.work_id
-    WHERE cl_ed.version_root_rj IN (SELECT rj FROM lookup)
-    UNION
-    SELECT CASE WHEN cl_dec.role = 'original' THEN cl_dec.work_id ELSE cl_dec.original_work_id END
-    FROM work_translations cl_dec
-    WHERE cl_dec.work_id IN (SELECT declaring_rj FROM relation_declared_children
-                             WHERE child_rj IN (SELECT rj FROM lookup))
-       OR cl_dec.parent_work_id IN (SELECT declaring_rj FROM relation_declared_children
-                                    WHERE child_rj IN (SELECT rj FROM lookup))
-  )
-  SELECT cl_root.work_id FROM work_copies cl_root WHERE cl_root.work_id IN (SELECT rj FROM roots)
-  UNION
-  SELECT cl_tr.work_id FROM work_translations cl_tr
-  WHERE cl_tr.language IN ('CHI_HANS', 'CHI_HANT')
-    AND (cl_tr.original_work_id IN (SELECT rj FROM roots) OR cl_tr.parent_work_id IN (SELECT rj FROM lookup))
-    AND EXISTS (SELECT 1 FROM work_copies cl_held WHERE cl_held.work_id = cl_tr.work_id)`
-
 // ratingRange renders the inclusive rating bounds that are present.
 func ratingRange(filter works.Filter) (string, []any) {
 	switch {
@@ -541,7 +478,7 @@ func (r *Repository) GetWork(id works.WorkCode) (*works.WorkDetail, bool, error)
 		copyCount                   int
 	)
 	err = tx.QueryRow(`
-		SELECT w.title, c.name, w.nsfw, w.age_category, w.release_date, w.source_url,
+		SELECT w.title, w.title_language, c.name, w.nsfw, w.age_category, w.release_date, w.source_url,
 		       w.cover_url, w.sample_cover_url, w.series_id, w.series_name,
 		       w.collected_at, s.dl_count, u.rating, EXISTS (SELECT 1 FROM collection_works f WHERE f.collection_id = 'favorites' AND f.work_id = w.id), u.note, COALESCE(w.language, t.language),
 		       (SELECT COUNT(*) FROM work_copies wc WHERE wc.work_id = w.id)
@@ -552,7 +489,7 @@ func (r *Repository) GetWork(id works.WorkCode) (*works.WorkDetail, bool, error)
 		LEFT JOIN work_user_data u ON u.work_id = w.id
 		WHERE w.id = ?
 	`, string(id)).Scan(
-		&title, &circleName, &nsfw, &ageCategory, &releaseDate, &sourceURL,
+		&title, &detail.TitleLanguage, &circleName, &nsfw, &ageCategory, &releaseDate, &sourceURL,
 		&coverURL, &sampleCoverURL, &seriesID, &seriesName,
 		&collectedAt, &dlCount, &rating, &favorite, &note, &language, &copyCount,
 	)
@@ -761,11 +698,12 @@ func loadRelation(q workDetailReader, id works.WorkCode) (works.ResolvedRelation
 		language   sql.NullString
 		originalID sql.NullString
 		parentID   sql.NullString
+		slot       sql.NullString
 	)
 	err := q.QueryRow(`
-		SELECT role, language, original_work_id, parent_work_id
+		SELECT role, language, original_work_id, parent_work_id, edition_language
 		FROM work_translations WHERE work_id = ?
-	`, string(id)).Scan(&role, &language, &originalID, &parentID)
+	`, string(id)).Scan(&role, &language, &originalID, &parentID, &slot)
 	if errors.Is(err, sql.ErrNoRows) {
 		return works.ResolvedRelation{}, nil
 	}
@@ -778,6 +716,7 @@ func loadRelation(q workDetailReader, id works.WorkCode) (works.ResolvedRelation
 		relation.Role = &value
 	}
 	relation.Language = nullString(language)
+	relation.EditionLanguage = nullString(slot)
 	relation.OriginalID = nullWorkCode(originalID)
 	relation.ParentID = nullWorkCode(parentID)
 	return relation, nil
@@ -1033,7 +972,7 @@ func (r *Repository) DeleteWork(id works.WorkCode) *works.Error {
 		return inUse
 	}
 
-	if _, err := tx.Exec("DELETE FROM works WHERE id = ?", string(id)); err != nil {
+	if _, err := deleteCatalogWork(context.Background(), tx, id); err != nil {
 		return internalError(err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -1041,6 +980,16 @@ func (r *Repository) DeleteWork(id works.WorkCode) *works.Error {
 	}
 	r.catalogChanged()
 	return nil
+}
+
+func deleteCatalogWork(ctx context.Context, tx *sql.Tx, id works.WorkCode) (sql.Result, error) {
+	result, err := tx.ExecContext(ctx, "DELETE FROM works WHERE id = ?", id)
+	if err != nil {
+		return nil, err
+	}
+	_, err = tx.ExecContext(ctx, `DELETE FROM edition_evidence WHERE subject_rj = ?1
+		AND NOT EXISTS (SELECT 1 FROM relation_reports WHERE subject_rj = ?1)`, id)
+	return result, err
 }
 
 // collectBlockers checks stored copy bindings and personal data

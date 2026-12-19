@@ -81,3 +81,7 @@ func (batchCatalog) ChineseEditionPages(context.Context, []works.WorkCode) ([]wo
 func (batchCatalog) SetEditionPagesListed(context.Context, []works.WorkCode, []works.WorkCode) error {
 	panic("cancelled refresh stored an edition page check")
 }
+
+func (batchCatalog) SnapshotEvidence(context.Context, *works.ValidatedImport) (works.Evidence, error) {
+	panic("cancelled refresh read snapshot relation")
+}

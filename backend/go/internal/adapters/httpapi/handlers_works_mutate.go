@@ -119,6 +119,7 @@ func toEditionTree(slots []works.EditionSlot) []editionSlotResponse {
 type workDetailResponse struct {
 	workSummaryResponse
 
+	TitleLanguage    *string                   `json:"title_language"`
 	SourceURL        *string                   `json:"source_url"`
 	SampleCoverURL   *string                   `json:"sample_cover_url"`
 	SeriesID         *string                   `json:"series_id"`
@@ -144,6 +145,7 @@ type workDetailResponse struct {
 func toWorkDetail(detail *works.WorkDetail, dirID func(works.Copy) string) workDetailResponse {
 	out := workDetailResponse{
 		workSummaryResponse: toWorkSummary(detail.WorkSummary),
+		TitleLanguage:       detail.TitleLanguage,
 		SourceURL:           detail.SourceURL,
 		SampleCoverURL:      detail.SampleCoverURL,
 		SeriesID:            detail.SeriesID,

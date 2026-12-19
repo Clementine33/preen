@@ -446,7 +446,8 @@ CREATE TABLE works (
     collected_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     age_category INTEGER CHECK (age_category IS NULL OR age_category IN (1, 2, 3)),
-    language TEXT
+    language TEXT,
+    title_language TEXT
 ) STRICT;
 CREATE INDEX idx_works_collected ON works(collected_at, id);
 CREATE INDEX idx_works_release ON works(release_date, id);
@@ -568,6 +569,21 @@ CREATE INDEX idx_relation_reports_parent ON relation_reports(parent_rj);
 CREATE INDEX idx_relation_reports_original ON relation_reports(original_rj);
 CREATE INDEX idx_relation_declared_children_child ON relation_declared_children(child_rj);
 
+-- Static facts survive independently of a report's dynamic fetch time.
+CREATE TABLE edition_evidence (
+    subject_rj TEXT PRIMARY KEY,
+    language TEXT,
+    first_rj TEXT,
+    first_language TEXT,
+    problem TEXT,
+    unknown_slot INTEGER NOT NULL CHECK (unknown_slot IN (0, 1)),
+    source TEXT NOT NULL CHECK (source IN ('dlsite','asmr_one')),
+    fetched_at TEXT NOT NULL,
+    CHECK ((first_rj IS NULL) = (first_language IS NULL)),
+    CHECK (first_rj IS NULL OR (language IS NOT NULL AND problem IS NULL))
+) STRICT;
+CREATE INDEX idx_edition_evidence_first ON edition_evidence(first_rj);
+
 -- Only catalog works own derived rows. Original and parent targets are external
 -- numbers: removing their catalog entries does not erase accepted knowledge.
 CREATE TABLE work_translations (
@@ -575,7 +591,8 @@ CREATE TABLE work_translations (
     role TEXT CHECK (role IS NULL OR role IN ('original','parent','child')),
     language TEXT,
     original_work_id TEXT,
-    parent_work_id TEXT
+    parent_work_id TEXT,
+    edition_language TEXT
 ) STRICT;
 CREATE INDEX idx_work_translations_parent
     ON work_translations(parent_work_id) WHERE parent_work_id IS NOT NULL;

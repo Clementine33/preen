@@ -2,11 +2,9 @@ package works
 
 import "slices"
 
-// The slot languages of the edition tree, in display order. Other stored
-// languages are not shown: the tree is the Japanese original plus the two
-// Chinese editions a collection holds.
+// Slot languages are independent of the order in which editions were issued.
 const (
-	TreeLanguageOriginal = "JPN"
+	TreeLanguageJapanese = "JPN"
 	langChineseHans      = "CHI_HANS"
 	langChineseHant      = "CHI_HANT"
 )
@@ -59,28 +57,35 @@ func BuildEditionTree(
 	children map[WorkCode][]WorkCode,
 	presence map[WorkCode]Presence,
 ) []EditionSlot {
-	original := relation.OriginalID
-	if relation.Role != nil && *relation.Role == RoleOriginal {
-		original = &self
-	}
-
-	type page struct {
-		root  WorkCode
-		label *string
-	}
-	pages := map[string]page{}
-	for _, e := range editions {
-		if _, taken := pages[e.Language]; !taken && isChineseSlot(e.Language) {
-			pages[e.Language] = page{e.VersionRootRJ, e.Label}
+	original, language := originalSlot(self, editions, relation)
+	pages := map[string]WorkCode{}
+	used := map[WorkCode]bool{}
+	add := func(slot string, id WorkCode) {
+		if IsTreeSlot(slot) && id != "" && pages[slot] == "" && !used[id] {
+			pages[slot], used[id] = id, true
 		}
 	}
-	if relation.Role != nil && relation.Language != nil && isChineseSlot(*relation.Language) {
-		language := *relation.Language
+	if original == self && language == "" {
+		// Conflicting numbers remain diagnostic nodes until the slots are known.
+		return nil
+	}
+	add(language, original)
+	if relation.Role != nil && relation.Language != nil {
 		switch {
 		case *relation.Role == RoleParent:
-			pages[language] = page{self, pages[language].label}
-		case *relation.Role == RoleChild && relation.ParentID != nil:
-			pages[language] = page{*relation.ParentID, pages[language].label}
+			add(*relation.Language, self)
+		case *relation.Role == RoleChild && relation.ParentID != nil && *relation.ParentID != original:
+			add(*relation.Language, *relation.ParentID)
+		}
+	}
+	labels := map[WorkCode]*string{}
+	for _, e := range editions {
+		if e.VersionRootRJ != original && e.VersionRootRJ != self &&
+			(isChineseSlot(e.Language) || isChineseSlot(language)) {
+			add(e.Language, e.VersionRootRJ)
+		}
+		if pages[e.Language] == e.VersionRootRJ {
+			labels[e.VersionRootRJ] = e.Label
 		}
 	}
 
@@ -88,26 +93,27 @@ func BuildEditionTree(
 		return TreeNode{RJ: rj, Role: role, Presence: presence[rj]}
 	}
 	var slots []EditionSlot
-	if original != nil {
-		root := node(*original, TreeRoleOriginal)
-		slots = append(slots, EditionSlot{Language: TreeLanguageOriginal, Held: root.Held, Root: root})
-	}
-	for _, language := range []string{langChineseHans, langChineseHant} {
-		p, ok := pages[language]
-		if !ok {
+	for _, slotLanguage := range []string{TreeLanguageJapanese, langChineseHans, langChineseHant} {
+		root := pages[slotLanguage]
+		if root == "" {
 			continue
 		}
-		kids := slices.Clone(children[p.root])
+		if root == original {
+			slots = append(slots, EditionSlot{Language: slotLanguage, Label: labels[root],
+				Held: presence[root].Held, Root: node(root, TreeRoleOriginal)})
+			continue
+		}
+		kids := slices.Clone(children[root])
 		if relation.Role != nil && *relation.Role == RoleChild && relation.ParentID != nil &&
-			*relation.ParentID == p.root {
+			*relation.ParentID == root {
 			kids = append(kids, self)
 		}
 		slices.Sort(kids)
 		kids = slices.Compact(kids)
-		slot := EditionSlot{Language: language, Label: p.label, Root: node(p.root, TreeRoleEditionPage)}
+		slot := EditionSlot{Language: slotLanguage, Label: labels[root], Root: node(root, TreeRoleEditionPage)}
 		slot.Held = slot.Root.Held
 		for _, kid := range kids {
-			if kid == p.root {
+			if used[kid] {
 				continue
 			}
 			child := node(kid, TreeRoleTranslation)
@@ -121,6 +127,55 @@ func BuildEditionTree(
 		return nil
 	}
 	return slots
+}
+
+func originalSlot(self WorkCode, editions []LanguageEdition, relation ResolvedRelation) (WorkCode, string) {
+	if relation.Role != nil && *relation.Role == RoleOriginal {
+		if relation.EditionLanguage != nil {
+			return self, *relation.EditionLanguage
+		}
+		if relation.UnknownSlot {
+			return self, ""
+		}
+		for _, e := range editions {
+			if blocksJapaneseFallback(self, e.VersionRootRJ, e.Language, e.DisplayOrder) {
+				return self, ""
+			}
+		}
+		// Legacy lists name only the separate Chinese pages.
+		return self, TreeLanguageJapanese
+	}
+	if relation.OriginalID == nil {
+		return "", ""
+	}
+	id := *relation.OriginalID
+	for _, e := range editions {
+		if e.VersionRootRJ == id && IsTreeSlot(e.Language) {
+			return id, e.Language
+		}
+	}
+	if relation.UnknownSlot || relation.Language != nil && *relation.Language == TreeLanguageJapanese {
+		return id, ""
+	}
+	return id, TreeLanguageJapanese
+}
+
+// Legacy lists contain only separate Chinese pages or an unordered Japanese self.
+func blocksJapaneseFallback(self, id WorkCode, language string, order int) bool {
+	if self == id {
+		return language != TreeLanguageJapanese || order != 0
+	}
+	return language == TreeLanguageJapanese
+}
+
+// IsTreeSlot reports whether the language has a slot in the edition tree.
+func IsTreeSlot(language string) bool {
+	return language == TreeLanguageJapanese || isChineseSlot(language)
+}
+
+// IsChinesePage reports whether a source listing check applies to this slot.
+func (s EditionSlot) IsChinesePage() bool {
+	return s.Root.Role == TreeRoleEditionPage && isChineseSlot(s.Language)
 }
 
 // DropUnlistedPages removes the Chinese slots whose root the source is known to
@@ -141,7 +196,7 @@ func DropUnlistedPages(
 	}
 	slots = slices.DeleteFunc(slots, func(slot EditionSlot) bool {
 		root := slot.Root.RJ
-		return isChineseSlot(slot.Language) && unlisted[root] && !slot.Held &&
+		return slot.IsChinesePage() && unlisted[root] && !slot.Held &&
 			root != self && (parent == nil || root != *parent)
 	})
 	if onlySelf(slots, self) {

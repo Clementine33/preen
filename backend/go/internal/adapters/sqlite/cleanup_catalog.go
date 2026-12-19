@@ -84,7 +84,7 @@ func deleteCleanupWorks(ctx context.Context, tx *sql.Tx, ids []string) (int64, e
 		if len(blockers) > 0 {
 			continue
 		}
-		result, err := tx.ExecContext(ctx, "DELETE FROM works WHERE id = ?", id)
+		result, err := deleteCatalogWork(ctx, tx, works.WorkCode(id))
 		if err != nil {
 			return 0, err
 		}

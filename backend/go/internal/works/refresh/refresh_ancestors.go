@@ -27,7 +27,7 @@ func (s *Service) parentReports(
 ) (map[works.WorkCode]parentReport, error) {
 	ids := []works.WorkCode{}
 	for child, data := range dynamic {
-		report := chineseSnapshot(data).Relations
+		report := filterEditionGroups(data).Relations
 		if report == nil || report.ParentRJ == nil {
 			continue
 		}
@@ -141,7 +141,10 @@ func (r *refreshRun) refreshAncestor(ctx context.Context, req Request, id works.
 			data = parent.data
 		}
 	}
-	data = chineseSnapshot(data)
+	data, err = supportedSnapshot(ctx, id, data, r.service.states)
+	if err != nil {
+		return nil, err
+	}
 	if ctx.Err() != nil {
 		return nil, nil
 	}

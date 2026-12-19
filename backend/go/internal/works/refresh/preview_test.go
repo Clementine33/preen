@@ -267,6 +267,42 @@ func TestPreviewReadsTheCatalogLiveAndKeepsItsKnownTranslations(t *testing.T) {
 	}
 }
 
+func TestPreviewUsesStoredDeclarationsOnlyWhenMissing(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		children []string
+		noList   bool
+		want     string
+	}{
+		{"missing children", nil, false, "JPN:10[] CHI_HANS:11*[13] CHI_HANT:12[]"},
+		{"new children", []string{string(familySibling)}, false, "JPN:10[] CHI_HANS:11*[14] CHI_HANT:12[]"},
+		{"missing list", nil, true, "JPN:10[] CHI_HANS:11*[13] CHI_HANT:12[]"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, cat := catalog(t, string(hansPage))
+			source := newPreviewSource()
+			snapshot, err := source.FetchStatic(t.Context(), hansPage, "zh-cn")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, refusal := cat.Import(hansPage, snapshot.ImportRequest); refusal != nil {
+				t.Fatal(refusal)
+			}
+			snapshot.Relations.FetchedAt = time.Now().UTC().Format(works.TimestampFormat)
+			snapshot.Relations.ChildRJs = tc.children
+			if tc.noList {
+				snapshot.Editions = nil
+			}
+			if err := repo.SavePreviewSnapshot(t.Context(), hansPage, "zh-cn", snapshot, time.Time{}); err != nil {
+				t.Fatal(err)
+			}
+			if got := tree(preview(t, repo, source, hansPage)); got != tc.want {
+				t.Fatalf("tree = %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestPreviewListingCheck(t *testing.T) {
 	repo, _ := catalog(t)
 	source := newPreviewSource()
@@ -374,6 +410,10 @@ func TestFillMissingUsesPreviewSnapshots(t *testing.T) {
 		{
 			"expired", refresh.FillMissing,
 			`UPDATE source_preview_snapshots SET fetched_at = '2020-01-01T00:00:00.000000000Z'`, live,
+		},
+		{
+			"old edition format", refresh.FillMissing,
+			`UPDATE source_preview_snapshots SET snapshot_json = json_remove(snapshot_json, '$.format')`, live,
 		},
 		{"undecodable", refresh.FillMissing, `UPDATE source_preview_snapshots SET snapshot_json = '{'`, live},
 		{"unreadable", refresh.FillMissing, `DROP TABLE source_preview_snapshots`, live},
@@ -501,9 +541,13 @@ func (memoryStore) SavePreviewSnapshot(
 }
 
 func (memoryStore) PreviewRelations(
-	ctx context.Context, _ *works.ValidatedImport,
+	ctx context.Context, in *works.ValidatedImport,
 ) (works.ResolvedRelation, []works.EditionSlot, error) {
-	return works.ResolvedRelation{}, nil, ctx.Err()
+	return works.ResolvedRelation{
+		Role:            &in.Relations.Role,
+		EditionLanguage: in.Relations.Language,
+		OriginalID:      in.Relations.OriginalRJ,
+	}, nil, ctx.Err()
 }
 
 // hangingSource never answers for one number.

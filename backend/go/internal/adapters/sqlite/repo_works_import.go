@@ -1,6 +1,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"time"
@@ -49,7 +50,7 @@ func (r *Repository) importMetadataLocked(in *works.ValidatedImport, now time.Ti
 	}
 
 	outcome := works.ImportOutcome{}
-	storedStates, err := loadSourceStates(tx, in.Target)
+	storedStates, err := loadSourceStates(tx, in.Target, in.Editions)
 	if err != nil {
 		return works.ImportOutcome{}, err
 	}
@@ -65,17 +66,8 @@ func (r *Repository) importMetadataLocked(in *works.ValidatedImport, now time.Ti
 			return works.ImportOutcome{}, err
 		}
 	}
-	if in.Editions != nil {
-		if err := applyEditionsGroup(tx, in.Target, in.Editions, storedStates, &outcome); err != nil {
-			return works.ImportOutcome{}, err
-		}
-	}
-	if in.Relations != nil {
-		warnings, err := applyRelationsGroup(tx, in.Target, in.Relations, storedStates, &outcome)
-		if err != nil {
-			return works.ImportOutcome{}, err
-		}
-		outcome.Warnings = warnings
+	if err := applyEvidence(tx, in, storedStates, &outcome); err != nil {
+		return works.ImportOutcome{}, err
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -84,11 +76,21 @@ func (r *Repository) importMetadataLocked(in *works.ValidatedImport, now time.Ti
 	return outcome, nil
 }
 
-// loadSourceStates merges catalog group state with independent report freshness.
-func loadSourceStates(tx *sql.Tx, id works.WorkCode) (map[works.DataGroup]works.SourceState, error) {
+const retainedEditionSQL = `FROM edition_evidence WHERE subject_rj = ?1 AND NOT EXISTS (
+	SELECT 1 FROM work_source_state WHERE work_id = ?1 AND data_group = 'editions'
+)`
+
+// A retained projection limits incoming lists but never counts as a complete
+// group when planning a refresh after a rescan.
+func loadSourceStates(
+	tx *sql.Tx,
+	id works.WorkCode,
+	incoming *works.EditionsGroup,
+) (map[works.DataGroup]works.SourceState, error) {
 	rows, err := tx.Query(
-		`SELECT data_group, source, fetched_at FROM work_source_state WHERE work_id = ?
-        UNION ALL SELECT 'relations', source, fetched_at FROM relation_reports WHERE subject_rj = ?`, string(id), string(id),
+		`SELECT data_group, source, fetched_at, FALSE FROM work_source_state WHERE work_id = ?1
+		UNION ALL SELECT 'relations', source, fetched_at, FALSE FROM relation_reports WHERE subject_rj = ?1
+		UNION ALL SELECT 'editions', source, fetched_at, TRUE `+retainedEditionSQL+` AND ?2`, id, incoming != nil,
 	)
 	if err != nil {
 		return nil, err
@@ -97,16 +99,31 @@ func loadSourceStates(tx *sql.Tx, id works.WorkCode) (map[works.DataGroup]works.
 	states := make(map[works.DataGroup]works.SourceState)
 	for rows.Next() {
 		var (
-			group   string
-			source  string
-			fetched string
+			group    string
+			source   string
+			fetched  string
+			retained bool
 		)
-		if err := rows.Scan(&group, &source, &fetched); err != nil {
+		if err := rows.Scan(&group, &source, &fetched, &retained); err != nil {
 			return nil, err
 		}
 		at, err := time.Parse(works.TimestampFormat, fetched)
 		if err != nil {
 			return nil, err
+		}
+		// The same fetch may restore its deleted list, never change retained facts.
+		if retained && incoming != nil && at.Equal(incoming.FetchedAt) {
+			evidence := newEvidence()
+			const query = selectEditionEvidence + " WHERE subject_rj = ?"
+			err = scanRows(context.Background(), tx, query, func(rows *sql.Rows) error {
+				return scanEditionEvidence(rows, evidence, func(string) {})
+			}, id)
+			if err != nil {
+				return nil, err
+			}
+			if evidence.Editions[id] == incoming.Evidence {
+				continue
+			}
 		}
 		states[works.DataGroup(group)] = works.SourceState{Source: works.Source(source), FetchedAt: at.UnixNano()}
 	}
@@ -184,11 +201,12 @@ func applyCoreGroup(
 
 	if _, err := tx.Exec(`
 		UPDATE works
-		SET title = ?, language = ?, circle_id = ?, nsfw = ?, age_category = ?, release_date = ?, source_url = ?,
+		SET title = ?, title_language = ?, language = ?, circle_id = ?, nsfw = ?, age_category = ?, release_date = ?, source_url = ?,
 		    cover_url = ?, sample_cover_url = ?, series_id = ?, series_name = ?,
 		    updated_at = ?
 		WHERE id = ?
-	`, nullableString(group.Title), nullableString(group.Language), circleID, nullableBool(group.NSFW), nullableInt(group.AgeCategory), nullableString(group.ReleaseDate),
+	`, nullableString(group.Title), nullableString(group.TitleLanguage), nullableString(group.Language), circleID,
+		nullableBool(group.NSFW), nullableInt(group.AgeCategory), nullableString(group.ReleaseDate),
 		nullableString(group.SourceURL), nullableString(group.CoverURL),
 		nullableString(group.SampleCoverURL), nullableString(group.SeriesID), nullableString(group.SeriesName),
 		formatWorksTimestamp(now), string(target),
@@ -386,18 +404,7 @@ func applyStatisticsGroup(
 
 // applyEditionsGroup replaces the work's declared language editions, keeping
 // what is known about a page's listing while the list still names it.
-func applyEditionsGroup(
-	tx *sql.Tx,
-	target works.WorkCode,
-	group *works.EditionsGroup,
-	stored map[works.DataGroup]works.SourceState,
-	outcome *works.ImportOutcome,
-) error {
-	state, present := stored[works.GroupEditions]
-	decision := works.DecideGroup(works.GroupEditions, group.Source, group.FetchedAt.UnixNano(), state, present)
-	if !recordGroup(outcome, works.GroupEditions, decision, works.AppliedGroup{DataGroup: works.GroupEditions}) {
-		return nil
-	}
+func applyEditionsGroup(tx *sql.Tx, target works.WorkCode, group *works.EditionsGroup) error {
 	previous, err := loadEditions(tx, target)
 	if err != nil {
 		return err
@@ -420,6 +427,15 @@ func applyEditionsGroup(
 		); err != nil {
 			return err
 		}
+	}
+	fact := group.Evidence
+	if _, err := tx.Exec(`
+        INSERT OR REPLACE INTO edition_evidence
+            (subject_rj, language, first_rj, first_language, problem, unknown_slot, source, fetched_at)
+        VALUES (?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), ?, ?, ?)
+    `, target, fact.Language, fact.FirstRJ, fact.FirstLanguage, fact.Problem, fact.UnknownSlot,
+		group.Source, formatWorksTimestamp(group.FetchedAt)); err != nil {
+		return err
 	}
 	return touchSourceState(tx, target, works.GroupEditions, group.Source, group.FetchedAt)
 }

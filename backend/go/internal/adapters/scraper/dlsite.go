@@ -2,7 +2,6 @@ package scraper
 
 import (
 	"encoding/json"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -23,58 +22,51 @@ func scalar[T any](r record, key string) *T {
 
 func dlsiteSnapshot(data record, at string) refresh.Snapshot {
 	out := refresh.Snapshot{Relations: relations(data, "dlsite", at), Core: dlsiteCore(data, at)}
-	if raw, ok := data["language_editions"]; ok && string(raw) != "null" {
-		if editions, ok := editionList(raw); ok {
-			group := &works.ImportEditions{Source: "dlsite", FetchedAt: at, Items: []works.ImportEditionItem{}}
-			for _, e := range editions {
-				// Upstream still lists versions with retired prefixes (RE, from the
-				// English store folded in 2021); they have no page left, so the
-				// RJ-only catalog skips them one by one instead of losing the group.
-				if _, ok := works.ParseWorkCode(e.Workno); !ok {
-					slog.Debug("language edition skipped as not a work number", "workno", e.Workno)
-					continue
-				}
-				group.EditionID = entityID(e.EditionID)
-				for _, lang := range splitLanguages(e.Lang) {
-					group.Items = append(
-						group.Items,
-						works.ImportEditionItem{
-							VersionRootRJ: e.Workno,
-							Language:      lang,
-							Label:         e.Label,
-							DisplayOrder:  e.DisplayOrder,
-						},
-					)
-				}
+	var languages []string
+	if options := scalar[string](data, "options"); options != nil {
+		for code := range strings.SplitSeq(*options, "#") {
+			if works.PreferredLanguage([]string{code}) != nil {
+				languages = append(languages, code)
 			}
-			// A list that lost every entry must not reach the replace-all write as
-			// an empty group; it stays absent and keeps what is stored.
-			if len(group.Items) == 0 && len(editions) > 0 {
-				reject(&out, works.GroupEditions, "language_editions lists no work number")
-			} else {
-				out.Editions = group
-			}
-		} else {
-			reject(&out, works.GroupEditions, "language_editions has an unrecognized shape")
 		}
 	}
+	if out.Core != nil {
+		out.Core.Options = languages
+		out.Core.Language = works.PreferredLanguage(languages)
+	}
+	raw, ok := data["language_editions"]
+	if !ok || string(raw) == "null" {
+		return out
+	}
+	editions, ok := editionList(raw)
+	if !ok {
+		reject(&out, works.GroupEditions, "language_editions has an unrecognized shape")
+		return out
+	}
+	group := &works.ImportEditions{Source: "dlsite", FetchedAt: at, Options: languages}
+	for _, e := range editions {
+		editionID := entityID(e.EditionID)
+		if e.Workno == "" || len(e.EditionID) > 0 && string(e.EditionID) != "null" && string(e.EditionID) != `""` &&
+			editionID == nil {
+			reject(&out, works.GroupEditions, "language_editions contains an invalid declaration")
+			return out
+		}
+		if _, ok := works.ParseWorkCode(e.Workno); ok && editionID != nil {
+			group.EditionID = editionID
+		}
+		group.Declarations = append(group.Declarations, works.EditionDeclaration{
+			VersionRootRJ: e.Workno, Language: e.Lang, Label: e.Label, DisplayOrder: e.DisplayOrder,
+			EditionID: editionID,
+		})
+	}
+	items, err := works.EditionCandidates(group.Declarations)
+	if err != nil {
+		reject(&out, works.GroupEditions, err.Error())
+		return out
+	}
+	group.Items = items
+	out.Editions = group
 	return out
-}
-
-// splitLanguages reads upstream's comma-joined language ("CHI_HANS,CHI_HANT")
-// as separate codes, because the catalog keys one edition per single code. An
-// empty value stays one empty code so validation still rejects it.
-func splitLanguages(lang string) []string {
-	codes := []string{}
-	for code := range strings.SplitSeq(lang, ",") {
-		if code = strings.TrimSpace(code); code != "" {
-			codes = append(codes, code)
-		}
-	}
-	if len(codes) == 0 {
-		return []string{""}
-	}
-	return codes
 }
 
 type sourceEdition struct {
@@ -99,7 +91,7 @@ func editionList(raw json.RawMessage) ([]sourceEdition, bool) {
 	keys := make([]int, 0, len(keyed))
 	for key := range keyed {
 		n, err := strconv.Atoi(key)
-		if err != nil {
+		if err != nil || n < 0 || strconv.Itoa(n) != key {
 			return nil, false
 		}
 		keys = append(keys, n)
@@ -218,9 +210,6 @@ func dlsiteCore(data record, at string) *works.ImportCore {
 	core := &works.ImportCore{Source: "dlsite", FetchedAt: at, Title: scalar[string](data, "product_name"),
 		SeriesID: scalar[string](data, "series_id"), SeriesName: scalar[string](data, "series_name"),
 		VoiceActors: []works.ImportVoiceActor{}, Tags: []works.ImportTag{}}
-	if options := scalar[string](data, "options"); options != nil {
-		core.Language = works.PreferredLanguage(strings.Split(*options, "#"))
-	}
 	if name := scalar[string](data, "maker_name"); name != nil && *name != "" {
 		core.Circle = &works.ImportCircle{SourceCircleID: scalar[string](data, "maker_id"), Name: *name}
 	}

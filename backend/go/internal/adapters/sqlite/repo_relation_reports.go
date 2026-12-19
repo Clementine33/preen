@@ -3,6 +3,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"maps"
+	"slices"
+	"time"
 
 	"github.com/Clementine33/preen/backend/internal/works"
 )
@@ -18,16 +21,15 @@ func (r *Repository) ImportRelationReport(
 		return works.ImportOutcome{}, err
 	}
 	defer tx.Rollback()
-	states, err := loadSourceStates(tx, target)
+	states, err := loadSourceStates(tx, target, nil)
 	if err != nil {
 		return works.ImportOutcome{}, err
 	}
 	outcome := works.ImportOutcome{}
-	warnings, err := applyRelationsGroup(tx, target, group, states, &outcome)
-	if err != nil {
+	in := &works.ValidatedImport{Target: target, Relations: group}
+	if err := applyEvidence(tx, in, states, &outcome); err != nil {
 		return works.ImportOutcome{}, err
 	}
-	outcome.Warnings = warnings
 	if err := tx.Commit(); err != nil {
 		return works.ImportOutcome{}, err
 	}
@@ -35,37 +37,75 @@ func (r *Repository) ImportRelationReport(
 	return outcome, nil
 }
 
-// applyRelationsGroup replaces the subject's independent report and the child
-// edges it declared, then recomputes every derived relation the change touches.
-//
-// The report is a snapshot, so a submission replaces both rows wholesale; a
-// group that is not submitted leaves both untouched.
-func applyRelationsGroup(
-	tx *sql.Tx,
-	target works.WorkCode,
-	group *works.RelationsGroup,
+func selectEvidence(
+	in *works.ValidatedImport,
 	stored map[works.DataGroup]works.SourceState,
 	outcome *works.ImportOutcome,
-) ([]works.RelationWarning, error) {
-	state, present := stored[works.GroupRelations]
-	decision := works.DecideGroup(works.GroupRelations, group.Source, group.FetchedAt.UnixNano(), state, present)
-	if !recordGroup(outcome, works.GroupRelations, decision, works.AppliedGroup{DataGroup: works.GroupRelations}) {
-		return nil, nil
+) {
+	accept := func(group works.DataGroup, source works.Source, fetched time.Time) bool {
+		state, present := stored[group]
+		decision := works.DecideGroup(group, source, fetched.UnixNano(), state, present)
+		return recordGroup(outcome, group, decision, works.AppliedGroup{DataGroup: group})
+	}
+	editions, report := in.Editions, in.Relations
+	if editions != nil && !accept(works.GroupEditions, editions.Source, editions.FetchedAt) {
+		in.Editions = nil
+	}
+	if report != nil && !accept(works.GroupRelations, report.Source, report.FetchedAt) {
+		in.Relations = nil
+	}
+}
+
+// Decide both groups independently before replacing either. A static-only
+// submission can change the effective relation of an entire family.
+func applyEvidence(
+	tx *sql.Tx,
+	in *works.ValidatedImport,
+	stored map[works.DataGroup]works.SourceState,
+	outcome *works.ImportOutcome,
+) error {
+	next := *in
+	selectEvidence(&next, stored, outcome)
+	editions, report := next.Editions, next.Relations
+	if editions == nil && report == nil {
+		return nil
 	}
 
-	// The rules only follow relation edges, so the evidence is loaded per
-	// relation family: the target's before the write, and after it the union
-	// of that family and the target's new one. A work the write cut loose
-	// from the target is still in the union, so it is recomputed from its own
-	// evidence instead of being mistaken for one with no relation.
-	beforeFamily, err := loadRelationFamily(tx, []works.WorkCode{target})
+	target := in.Target
+	before, err := loadRelationFamily(tx, []works.WorkCode{target})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	before := beforeFamily.evidence
+	if editions != nil {
+		if err = applyEditionsGroup(tx, target, editions); err != nil {
+			return err
+		}
+	}
+	if report != nil {
+		if err = replaceReport(tx, target, report); err != nil {
+			return err
+		}
+	}
+	// Seed with the old family so even disconnected members lose stale links.
+	after, err := loadRelationFamily(tx, slices.Collect(maps.Keys(before.members)))
+	if err != nil {
+		return err
+	}
+	resolution := works.Resolve(after.evidence)
+	if violation := works.ValidateResolvedRelations(after.evidence, resolution); violation != nil {
+		return works.Invalid(violation.Code, violation.Message)
+	}
+	if err := recomputeRelations(tx, resolution, slices.Sorted(maps.Keys(after.members))); err != nil {
+		return err
+	}
+	affected := works.AffectedWorks(before.evidence, after.evidence, []works.WorkCode{target})
+	outcome.Warnings = warningsFor(resolution.Warnings, affected)
+	return nil
+}
 
+func replaceReport(tx *sql.Tx, target works.WorkCode, group *works.RelationsGroup) error {
 	if _, execErr := tx.Exec("DELETE FROM relation_reports WHERE subject_rj = ?", string(target)); execErr != nil {
-		return nil, execErr
+		return execErr
 	}
 
 	if _, execErr := tx.Exec(`
@@ -75,42 +115,18 @@ func applyRelationsGroup(
 		nullableCode(group.OriginalRJ), nullableCode(group.ParentRJ),
 		string(group.Source), formatWorksTimestamp(group.FetchedAt),
 	); execErr != nil {
-		return nil, execErr
+		return execErr
 	}
 	for _, child := range group.ChildRJs {
 		if _, execErr := tx.Exec(`
 			INSERT INTO relation_declared_children (declaring_rj, child_rj)
 			VALUES (?, ?)
 		`, string(target), string(child)); execErr != nil {
-			return nil, execErr
+			return execErr
 		}
 	}
 
-	seeds := []works.WorkCode{target}
-	for member := range beforeFamily.members {
-		seeds = append(seeds, member)
-	}
-	afterFamily, err := loadRelationFamily(tx, seeds)
-	if err != nil {
-		return nil, err
-	}
-	after := afterFamily.evidence
-	// The structural rules run against the relation families this submission
-	// touches, so a relation that only becomes illegal in combination with the
-	// stored evidence is still refused - and the whole submission goes with it.
-	// A violation in a family the submission does not touch is not its concern.
-	resolution := works.Resolve(after)
-	if violation := works.ValidateResolvedRelations(after, resolution); violation != nil {
-		return nil, works.Invalid(violation.Code, violation.Message)
-	}
-
-	affected := works.AffectedWorks(before, after, []works.WorkCode{target})
-	if err := recomputeRelations(tx, resolution, affected); err != nil {
-		return nil, err
-	}
-	// Only the warnings this submission is responsible for: the ones touching
-	// the work it named or a work the change reached.
-	return warningsFor(resolution.Warnings, affected), nil
+	return nil
 }
 
 // warningsFor keeps the warnings about the works a change reached.
@@ -128,51 +144,24 @@ func warningsFor(warnings []works.RelationWarning, affected []works.WorkCode) []
 	return kept
 }
 
-// loadEvidence reads both evidence tables: what works said about themselves and
-// what child edges they declared.
+// loadEvidence reads all accepted reports, declarations and edition evidence.
 func loadEvidence(tx *sql.Tx) (works.Evidence, error) {
 	return loadEvidenceContext(context.Background(), tx)
 }
 
 func loadEvidenceContext(ctx context.Context, tx *sql.Tx) (works.Evidence, error) {
-	evidence := works.Evidence{
-		Self:             map[works.WorkCode]works.RelationSelf{},
-		DeclaredChildren: map[works.WorkCode][]works.WorkCode{},
-	}
-
-	selfRows, queryErr := tx.QueryContext(
-		ctx,
-		"SELECT subject_rj, role, language, original_rj, parent_rj FROM relation_reports",
-	)
-	if queryErr != nil {
-		return evidence, queryErr
-	}
-	if rowsErr := func() error {
-		defer selfRows.Close()
-		for selfRows.Next() {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			var (
-				id, role           string
-				language, original sql.NullString
-				parent             sql.NullString
-			)
-			if scanErr := selfRows.Scan(&id, &role, &language, &original, &parent); scanErr != nil {
-				return scanErr
-			}
-			evidence.Self[works.WorkCode(id)] = works.RelationSelf{
-				Role:       works.RelationRole(role),
-				Language:   nullString(language),
-				OriginalRJ: nullWorkCode(original),
-				ParentRJ:   nullWorkCode(parent),
-			}
+	evidence := newEvidence()
+	for _, query := range []struct {
+		sql  string
+		scan func(*sql.Rows) error
+	}{
+		{selectReport, func(rows *sql.Rows) error { return scanReport(rows, evidence, func(string) {}) }},
+		{selectEditionEvidence, func(rows *sql.Rows) error { return scanEditionEvidence(rows, evidence, func(string) {}) }},
+	} {
+		if err := scanRows(ctx, tx, query.sql, query.scan); err != nil {
+			return evidence, err
 		}
-		return selfRows.Err()
-	}(); rowsErr != nil {
-		return evidence, rowsErr
 	}
-
 	childRows, err := tx.QueryContext(ctx, "SELECT declaring_rj, child_rj FROM relation_declared_children")
 	if err != nil {
 		return evidence, err
@@ -209,16 +198,27 @@ func recomputeRelations(tx *sql.Tx, resolution works.Resolution, affected []work
 		if relation.Role != nil {
 			role = string(*relation.Role)
 		}
-		if _, err := tx.Exec(`
-			INSERT INTO work_translations (work_id, role, language, original_work_id, parent_work_id)
-			SELECT ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM works WHERE id = ?)
+		if _, err := tx.Exec(
+			`
+			INSERT INTO work_translations (work_id, role, language, original_work_id, parent_work_id, edition_language)
+			SELECT ?, ?, ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM works WHERE id = ?)
 			ON CONFLICT(work_id) DO UPDATE SET
 				role = excluded.role,
 				language = excluded.language,
 				original_work_id = excluded.original_work_id,
-				parent_work_id = excluded.parent_work_id
-		`, string(id), role, nullableString(relation.Language),
-			nullableCode(relation.OriginalID), nullableCode(relation.ParentID), string(id),
+				parent_work_id = excluded.parent_work_id,
+				edition_language = excluded.edition_language
+			WHERE (role, language, original_work_id, parent_work_id, edition_language)
+				IS NOT (excluded.role, excluded.language, excluded.original_work_id,
+				        excluded.parent_work_id, excluded.edition_language)
+		`,
+			string(id),
+			role,
+			nullableString(relation.Language),
+			nullableCode(relation.OriginalID),
+			nullableCode(relation.ParentID),
+			nullableString(relation.EditionLanguage),
+			string(id),
 		); err != nil {
 			return err
 		}

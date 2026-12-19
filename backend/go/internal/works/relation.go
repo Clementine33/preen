@@ -27,31 +27,33 @@ const (
 // reported; its absence means it has not, which is not the same as reporting
 // no children.
 type RelationSelf struct {
+	Source     Source
 	Role       RelationRole
 	Language   *string
 	OriginalRJ *WorkCode
 	ParentRJ   *WorkCode
 }
 
-// Evidence is everything the relation rules read: the reports works made about
-// themselves and the child edges they declared. Both are statements a source
-// made; neither is derived. The declared edges may contain a cycle - a
+// Evidence is everything the relation rules read: source reports, declarations
+// and static edition facts. The declared edges may contain a cycle - a
 // declaration that a work's own report outranks is kept as evidence - so the
 // rules below never assume this is a DAG.
 type Evidence struct {
+	Editions map[WorkCode]EditionEvidence
 	// Self maps a work to its own report.
 	Self map[WorkCode]RelationSelf
 	// DeclaredChildren maps a declaring work to the children it named.
 	DeclaredChildren map[WorkCode][]WorkCode
 }
 
-// ResolvedRelation is the relation of one work after the rules are applied:
-// what work_translations stores and every reader sees.
+// ResolvedRelation combines the derived relation with its edition slot evidence.
 type ResolvedRelation struct {
-	Role       *RelationRole
-	Language   *string
-	OriginalID *WorkCode
-	ParentID   *WorkCode
+	EditionLanguage *string
+	UnknownSlot     bool
+	Role            *RelationRole
+	Language        *string
+	OriginalID      *WorkCode
+	ParentID        *WorkCode
 }
 
 // IsEmpty reports whether the resolution says nothing at all, in which case
@@ -74,7 +76,7 @@ type Resolution struct {
 	// known about its relations, which is also what an empty entry means.
 	Relations map[WorkCode]ResolvedRelation
 	Warnings  []RelationWarning
-	// Dependencies records logical node dependencies, excluding OriginalRJ and raw children.
+	// Dependencies includes an original only when its evidence resolves a conflict.
 	Dependencies map[WorkCode][]WorkCode
 }
 
@@ -108,6 +110,7 @@ func Resolve(ev Evidence) Resolution {
 func ResolveRoots(ev Evidence, ids []WorkCode) Resolution {
 	out := Resolution{Relations: map[WorkCode]ResolvedRelation{}, Dependencies: map[WorkCode][]WorkCode{}}
 	declarers := ev.declarers()
+	proposals := ev.editionRefinements(declarers)
 
 	resolved := map[WorkCode]ResolvedRelation{}
 	settled := map[WorkCode]bool{}
@@ -122,17 +125,47 @@ func ResolveRoots(ev Evidence, ids []WorkCode) Resolution {
 			return ResolvedRelation{}
 		}
 		active[id] = true
+		proposal := proposals[id]
 		relation := ev.resolveOne(id, declarers, resolve, &out)
+		fact := ev.Editions[id]
+		switch {
+		case fact.FirstRJ != "" && relation.OriginalID != nil && fact.FirstRJ != *relation.OriginalID:
+			out.Warnings = append(out.Warnings, RelationWarning{
+				Code: CodeRelationConflict, WorkID: id,
+				Message: "the edition list names a different original from the resolved translation chain",
+			})
+		case proposal.problem != "":
+			code := CodeRelationConflict
+			if fact.Problem != "" {
+				code = CodeRelationAmbiguous
+			}
+			out.Warnings = append(out.Warnings, RelationWarning{Code: code, WorkID: id, Message: proposal.problem})
+		case proposal.root != "":
+			relation.Role, relation.Language, relation.OriginalID = new(RoleParent), &fact.Language, &proposal.root
+		}
+		if relation.Role != nil && *relation.Role == RoleOriginal {
+			relation.UnknownSlot = fact.UnknownSlot || fact.FirstRJ != "" && fact.FirstRJ != id
+			if fact.FirstRJ == id {
+				relation.EditionLanguage = &fact.Language
+			}
+		} else {
+			relation.EditionLanguage = relation.Language
+		}
 		active[id] = false
 		settled[id] = true
 		resolved[id] = relation
 		out.Relations[id] = relation
-		deps := slices.Clone(declarers[id])
+		deps := slices.Concat(declarers[id], proposal.blockers)
 		if _, exists := ev.Self[id]; exists {
 			deps = append(deps, id)
 		}
 		if relation.ParentID != nil {
 			deps = append(deps, *relation.ParentID)
+		}
+		// Dropping the root's report or one of several claims can activate a
+		// parent edge, invalidating an otherwise independent original link.
+		if root := relation.OriginalID; root != nil && len(declarers[*root]) != 0 {
+			deps = append(deps, *root)
 		}
 		slices.Sort(deps)
 		out.Dependencies[id] = slices.Compact(deps)
@@ -257,6 +290,19 @@ func (ev Evidence) dependents(id WorkCode) []WorkCode {
 	for self, report := range ev.Self {
 		if report.ParentRJ != nil && *report.ParentRJ == id {
 			found = append(found, self)
+		}
+	}
+	// An explicit incoming original reference or a competing candidate can
+	// suppress the subject's proposal. A root's own new report can do so too.
+	for subject, fact := range ev.Editions {
+		if fact.FirstRJ == "" || fact.FirstRJ == subject {
+			continue
+		}
+		if fact.FirstRJ == id {
+			found = append(found, subject)
+		}
+		if root := ev.Self[id].OriginalRJ; root != nil && *root == subject || ev.Editions[id].FirstRJ == subject {
+			found = append(found, subject)
 		}
 	}
 	return found

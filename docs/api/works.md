@@ -122,11 +122,36 @@ Each entry of the detail's `copies` carries `dir_id`, the navigation id of the
 copy's folder (the `{dirId}` of the library's folder page; `""` if the library is
 unknown).
 
+After a source refresh, `language_editions` can contain JPN, CHI_HANS and
+CHI_HANT. Each entry identifies the representative Work Number, label, display
+order and source edition group ID. A product with several declared languages
+occupies at most one slot. For instance, a Japanese product with Chinese
+subtitles can have top-level `language` CHI_HANS and a JPN slot, leaving the
+Chinese slots available to separately numbered editions. When the unique
+first product declares only JPN, a later Japanese/Chinese product without a
+recognized label takes its preferred Chinese slot. If both products declare
+Japanese and Chinese, order alone cannot distinguish them. Source previews
+use the same rules.
+
+`title_language` records the locale selected for the stored title as `JPN`,
+`CHI_HANS` or `CHI_HANT`. It can differ from `language` even when the tree is
+empty. Use it for the title's HTML `lang` attribute. It is `null` when unknown,
+including titles imported manually or stored before the upgrade. For an
+original without a known slot or language in its relation, the web client
+defaults an unmarked title to Japanese, as older refreshes did.
+
+A separately numbered Chinese edition may be sold directly. Its resolved
+`relation.role` is `parent`, with the original's number in `original_rj` and
+`parent_rj` null. Its tree node is an `edition_page` and its `translations`
+can be empty. For example, RJ01018467 occupies CHI_HANS and RJ01018238 occupies
+JPN even when the latter has no catalog entry.
+
 The detail also answers `edition_tree` (`editionSlotResponse` in
 [workDetailResponse](schema/workDetailResponse.json)): the work's Language
 Editions resolved into up to three slots in the order JPN, CHI_HANS, CHI_HANT,
-or `[]` when the tree holds no node besides the work itself (language-free
-works, works with no Chinese edition and no known original). Other languages of
+or `[]` when the tree holds no node besides the work itself. The slot order
+is independent of release order. A Chinese original can occupy CHI_HANS or
+CHI_HANT, with a later Japanese `edition_page` in JPN. Other languages of
 `language_editions` are not shown here. It combines the work's
 `language_editions`, its resolved `relation`, and only children whose effective
 resolved parent is that edition page. Raw child claims that lose to a
@@ -134,7 +159,13 @@ self-report or remain ambiguous are never tree edges. External reports
 participate in resolution even when their subject is absent from the catalog, so
 B → X → A retains X as B's parent and A as its original.
 
-A Chinese slot is left out when its root is an Unlisted Edition Page: a number
+When a translation's list omits the original, the tree can recover the
+original's slot from retained evidence or the original's own report and list.
+An unresolved slot due to conflicting evidence stays unknown even when
+viewed from a translation.
+
+A Chinese original always stays. A Chinese edition page is left out when it
+is an Unlisted Edition Page: a number
 the edition list names but DLsite is confirmed to have no page for (see
 [metadata refresh](tasks.md#callable-metadata-refresh-service)). A page never
 checked counts as unknown and stays. An unlisted slot also stays when it is
@@ -158,8 +189,8 @@ In `relation_nodes`, outer `role` is the resolved role (`original`, `parent`,
 `child`) or `""` when unknown; `edition_tree` keeps its display roles
 (`original`, `edition_page`, `translation`). Node `language` uses known Core
 language, then resolved relation language, then the stored edition language.
-Missing values stay `null`; the JPN display slot does not imply the original's
-language is known.
+Missing values stay `null`; a display slot alone does not establish a node’s declared
+language. Use the root’s display role to identify the original.
 
 `source_url` is constructed from the validated canonical RJ identity on the
 supported DLsite source; legacy six-digit numbers use that source spelling.
@@ -168,7 +199,9 @@ nodes carry no title, artwork, tags, statistics, personal data or copies.
 `is_work=true` permits local detail navigation; an external number still returns
 404 / `WORK_NOT_FOUND` from the full detail route. A retained report survives
 Work deletion, and scanning the number again restores local presence and reuses
-its relation facts.
+its relation facts. The retained evidence can identify the original and its
+slot before the next refresh. It does not restore the full edition list, which
+remains eligible for missing-only refresh.
 
 `relation_warnings` is an array of `{code,rj,message}`, ordered by `rj` then
 `code`, empty when none. It covers selected nodes and rejected direct child
@@ -354,18 +387,22 @@ versions revoke the old blob and reload both thumbnail and original image.
 [metadata refresh](tasks.md#callable-metadata-refresh-service) would import. The
 number need not be a Work. DLsite is the only source; ASMR.one is not asked.
 
-- `title` is never empty. It follows the edition's own language. `source_tags`
+- `title` is never empty. `title_language` follows the same rules as in Work
+  detail and identifies the language chosen for this preview. `source_tags`
   use the `locale` of the stored `metadata_refresh`
   [Task settings](tasks.md#task-settings), `zh-cn` when none is stored.
-- `circle` of a Chinese edition is the Japanese original's. It is `null` when the
+- `circle` of an edition comes from its original. It is `null` when the
   original's circle cannot be obtained; the rest is still answered.
 - `language`, `release_date` and `cover_url` are `null` when unknown.
   `cover_url` is DLsite's address; no cover is downloaded.
 - `voice_actors` and `source_tags` carry only `name`: they have no catalog ids.
 - `relation` and `edition_tree` have the shapes and rules of
   [Work detail](#work-detail-relationships). They combine DLsite's report for this
-  number with the relation reports the catalog already holds. `is_work` and
-  `held` are read from the catalog on every request.
+  number with the relation reports the catalog already holds. An accepted
+  report's explicit child list replaces the previous declarations for this
+  preview, including when empty. Omitted children retain the catalog's
+  declarations. If no usable new edition list is available, the preview uses
+  the stored list. `is_work` and `held` are read from the catalog on every request.
 - The tree's Chinese edition pages are checked with one request. Pages DLsite
   does not have are left out, by the same rules as in Work detail. If the check
   fails, they stay.
@@ -381,9 +418,10 @@ cooldowns with refreshes, but never wait for a cooldown to end: they answer 503 
 once. A 429 from DLsite is also answered as 503; this route never returns 429.
 
 Preen keeps each static answer for 7 days from its fetch, per number and tag
-language, together with the page check. Another preview in that time sends no
-static request and does not repeat a successful check. A `fill_missing` refresh
-may use the kept answers too. A preview never creates a Work and never writes
+language, together with the page check. A reusable preview sends no static
+request and does not repeat a successful check. After deletion, a snapshot
+that cannot restore the list against retained evidence is a cache miss.
+A `fill_missing` refresh may use the kept answers too. A preview never creates a Work and never writes
 metadata, relation reports or edition lists.
 
 ## Source metadata import
@@ -401,13 +439,22 @@ including an explicit report with no children. Metadata-state reads merge these
 report states with catalog-owned core/statistics/editions states; deletion and
 re-collection do not reset a retained report. Internal external-report import can
 save an uncollected subject without creating a Work; it is not a new HTTP route.
-Every accepted report saves evidence, validates structure, updates affected
-catalog relations and creates warnings in one transaction. Failure rolls it all
-back; the existing `works_changed` notification follows successful commit.
+An accepted change to either `relations` or `editions` saves evidence, validates
+structure, updates affected catalog relations and creates warnings in one
+transaction. Failure rolls it all back. The existing `works_changed`
+notification follows successful commit.
+
+A DLsite `original` report with no language, original, parent or children can
+resolve to `parent` when its own DLsite list gives the subject a later slot
+and another number the only `display_order: 1` in a different slot. The
+entries must belong to the same group and have consistent languages and
+ordering. An explicit translation link takes precedence. The original
+report remains intact, so replacing the list with an empty one withdraws
+the inference. A dynamic report alone cannot erase the list.
 Structural validation covers the relation families the submission touches: the
 subject's family before and after the write, following parent, original and
-declared-child edges in both directions. A violation already stored in an
-unrelated family does not refuse the submission.
+declared-child edges and candidate original references in both directions.
+A violation already stored in an unrelated family does not refuse the submission.
 
 The body ([workMetadataImportRequest](schema/workMetadataImportRequest.json))
 carries up to four **independent** groups (`core`, `statistics`, `relations`,
@@ -416,7 +463,12 @@ is present is a complete snapshot of that group — an unknown scalar is an
 explicit `null`, and an empty array means the set is empty. A submission with
 no group at all is refused.
 
-Work detail presents both `original_rj` and `parent_rj` when available; they are different hops, not alternative labels. On the library wall, Enter in FIND opens an exact in-library number first, otherwise the sole in-library Chinese translation; multiple candidates remain on the wall. Typing alone does not navigate.
+Work detail presents both `original_rj` and `parent_rj` when available.
+They refer to different hops. On the library wall, Enter in FIND opens an
+exact held match first. Otherwise it opens the sole held match only if the
+entire filtered result is present.
+Multiple candidates without an exact match stay on the wall. Typing alone
+does not navigate.
 
 `relations` and `editions` are separate groups on purpose: `translation_info`
 is available on DLsite's dynamic endpoint, `language_editions` only on its
@@ -427,12 +479,18 @@ by DLsite. `fetched_at` must be UTC with nine fractional digits; other shapes
 are `INVALID_TIMESTAMP` (400).
 
 Within a group, a higher-priority source (DLsite) replaces a lower-priority one
-(ASMR.one) outright, and the same source only moves forward: an equal or older
-fetch is skipped, reported in `ignored[]` with `STALE_FETCHED_AT` or
-`LOWER_PRIORITY_SOURCE`. `warnings[]` is a different thing — those groups
-*were* written, and carry `RELATION_CONFLICT` or `RELATION_AMBIGUOUS` when a
-declaration disagrees with the work's own relation report (the work's own
-report always wins). Anything structurally illegal — a self-reference, an
+(ASMR.one) outright. The same source needs a newer fetch to replace a complete
+group. After deletion and re-collection, a missing edition list can be restored
+at the retained timestamp only if its source and projected evidence match.
+Skipped groups appear in `ignored[]` with `STALE_FETCHED_AT` or
+`LOWER_PRIORITY_SOURCE`. Accepted groups can produce `warnings[]`.
+`RELATION_CONFLICT` flags disagreements such as an edition list naming a
+different original from an explicit chain. `RELATION_AMBIGUOUS` flags
+competing claims or contradictory edition declarations. An incoming child
+declaration cannot override the subject's report. For compatibility with
+older catalogs, a named original with no report of its own can inherit an
+original from a declaring parent without causing `RELATION_ORIGINAL_CHAIN`.
+Anything structurally illegal — a self-reference, an
 original chain, a cycle among effective parents, a malformed number — refuses
 the **whole** submission as a 400 and writes nothing. An import never touches
 personal data or copy bindings. The target must already be a scanned Work;
@@ -440,6 +498,21 @@ referenced relation and language-edition numbers remain external references
 and never create catalog rows. Collection time is required and rescans preserve
 the first scan time. Independent relation reports can predate collection and
 are reused when a later scan creates the Work.
+
+## Chain lookup
+
+The exact number matches its own Work even without a copy. It also finds
+held members of each connected original's family, including the original,
+Chinese edition pages and translations, and confirmed later Japanese pages
+of Chinese originals. For example, a lookup for either RJ01018238 or
+RJ01018467 can find a held copy of the other.
+
+A number may be external. A retained report with a resolved original, an
+edition list naming the number, or a child declaration can connect it to a
+family. Rejected guesses about edition direction do not establish membership.
+A translation with no resolved original can still be found by its own number
+or its effective parent's. Other filters, including library scope, apply to
+all results after expansion. A Work appears only once, in the requested order.
 
 ## Listing filters, ordering and paging
 
@@ -462,7 +535,7 @@ derives it from this one. Collection time is the first scan's `collected_at`; th
 
 | Parameter | Meaning |
 | --- | --- |
-| `q` | Literal substring of the work number or the title. `%` and `_` are ordinary characters, not wildcards. A query that *is* a work number is a chain lookup instead and does not search title substrings: it matches that canonical number's own work (held or not), or a work with a current copy in any library that belongs to an original the number connects to. The number may be an original's, an edition page's or a translation's, and it connects through relation reports, declared children and language edition lists; the held members are each such original and its Chinese (`CHI_HANS`/`CHI_HANT`) translations, across sibling chains, plus Chinese translations whose effective parent is the number. Works whose original is unknown are found only by their own number or their parent's. Every other filter, including library scope, applies to both kinds of result, and the user's sort is kept. The short spelling finds the same identities. |
+| `q` | Literal substring of the work number or title. `%` and `_` are literal. A complete six- or eight-digit RJ number instead performs a [chain lookup](#chain-lookup). |
 | `circle`, `language`, `library` | Comma-separated id lists; a work matches if it has any of them. |
 | `voice_actor` / `source_tag` / `user_tag` | Comma-separated id lists, each **requiring** its `…_match=all\|any` companion (`MATCH_MODE_REQUIRED`, 400, if absent). |
 | `tag` | Both tag vocabularies in one filter: comma-separated **groups**, each group `\|`-joined refs `s:<source tag id>` or `u:<user tag id>`. A group is one picked tag and matches a work carrying **any** of its ids (a name spelled by several entities is one group); **requires** `tag_match=all\|any`, which combines the groups. A malformed ref is `INVALID_ARGUMENT` (400). Intersects every other filter, `source_tag` and `user_tag` included. |
@@ -472,7 +545,7 @@ derives it from this one. Collection time is the first scan's `collected_at`; th
 | `rating_from` / `rating_to` | Integer 1–10, inclusive. |
 | `unrated` | `true`/`false`. It **unions** with the rating range inside that dimension: `rating_from=8&unrated=true` means "8 or more, or not rated". |
 | `favorite`, `has_copy` | `true`/`false`. |
-| `multi_edition` | `true`/`false`. `true` lists Multi-Edition Works: held works whose chain, keyed by the resolved original, holds two or more of the JPN, CHI_HANS and CHI_HANT editions (the original counts as JPN; same-language translations are one edition). Holding is counted in any library, so `library` still scopes only the listed work. `false` lists every other work. |
+| `multi_edition` | `true` lists [held members of multi-edition groups](#multi-edition-filter). `false` returns the complement under the same other filters. |
 | `listening` | Comma-separated listening states (`listening`, `finished`, `none`); a work matches if its state is any of them. Any other value is `INVALID_ARGUMENT` (400). |
 | `sort` / `direction` | `rj` / `release_date` / `collected_at` / `rating` / `listened_at`, and `asc` / `desc`. `listened_at` orders by the work's latest Listening Position update. |
 | `limit`, `page` | Page size and 1-based page number (below). |
@@ -494,6 +567,22 @@ Listing items ([workListResponse](schema/workListResponse.json)) omit the note
 text, full edition list, relation details and file tree; use
 [workDetailResponse](schema/workDetailResponse.json) and
 [workContentResponse](schema/workContentResponse.json) for those.
+
+### Multi-edition filter
+
+Group held works by resolved original and count distinct slots among
+`JPN`, `CHI_HANS` and `CHI_HANT`. A group qualifies with at least two.
+Copies in all libraries count, including offline libraries. The `library`
+filter then restricts which members appear. The list, total and facet counts
+use the same rule.
+
+The original occupies its own slot, which can be Chinese. A page and its
+same-language translations count once. Multiple copies, subtitles and
+entries in a source list alone add no slots. A held original without a
+report can count when confirmed members agree on its number and uniquely
+identify its slot. An ambiguous original does not count as Japanese by
+default. A member with no known original or slot, a language-free
+work and a work without copies never qualify.
 
 ### Random work
 
@@ -529,5 +618,11 @@ DLsite 从现有 product.json 的 `options` 按 `#` 分隔精确提取语言码�
 POR、SWE、THA、VIE、RUS、OTL 的顺序选择；仅有 `NM` 时表示“无语言限制”。
 `DOT` 是官方翻译标记，不作为语言；没有已识别的语言码保持 `null`，不能推断为 NM 或日语。
 Core 导入仅接受上述语言码或 `null`，遵循完整快照和来源优先级规则。
-界面语言筛选提供简中、繁中、日语、无语言限制及全部；详情显示当前语言。
-旧库升级不猜测语言，需刷新元数据补齐原作的 JPN 与 NM；开发库按开发库重建流程更新结构。
+界面语言筛选提供简中、繁中、日语、无语言限制、[多版在库](#multi-edition-filter)及全部。详情显示当前语言。
+
+### 旧库的版本关系
+
+发布库升级保留已接受的组时间、报告和清单。新增的静态证据初始为空，旧关系的版本槽可以为空。
+旧译作沿用已知的关系语言，传统中文翻译链中有原作自述且缺少槽信息的原作兼容日语槽。
+升级不从旧清单推测已丢失的日语编号。请使用[全部刷新](tasks.md#repairing-historical-editions)
+重新取得各作品的静态清单和报告，同时补齐标题语言和原作的 JPN 与 NM 等商品语言。开发库按开发库重建流程更新结构。

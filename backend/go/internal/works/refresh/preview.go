@@ -79,23 +79,20 @@ func (p *Previewer) Preview(ctx context.Context, id works.WorkCode) (Preview, er
 	if err != nil {
 		return Preview{}, unavailable(err)
 	}
-	snapshot, err := run.localized(sourceCtx, id, works.SourceDLsite, locale, nil, true)
+	data, err := supportedSnapshot(ctx, id, tagged.ImportRequest, nil)
 	if err != nil {
 		return Preview{}, unavailable(err)
 	}
-	data := chineseSnapshot(snapshot.ImportRequest)
 	if data.Core == nil {
 		return Preview{}, unavailable(fmt.Errorf("%s has no usable description", id))
 	}
-	if circleErr := run.originalCircle(sourceCtx, data); circleErr != nil {
-		slog.Warn("preview circle unavailable", "rj", id, "err", circleErr)
-		data.Core.Circle = nil
-	}
+	core := *data.Core
+	data.Core = &core
 	valid, refusal := works.ValidateImport(id, data)
 	if refusal != nil {
 		return Preview{}, unavailable(refusal)
 	}
-	out := Preview{WorkCode: id, Core: *valid.Core}
+	out := Preview{WorkCode: id}
 	out.Relation, out.EditionTree, err = p.store.PreviewRelations(ctx, valid)
 	if err != nil && ctx.Err() != nil {
 		return Preview{}, unavailable(err)
@@ -103,6 +100,18 @@ func (p *Previewer) Preview(ctx context.Context, id works.WorkCode) (Preview, er
 	if err != nil {
 		return Preview{}, err
 	}
+	if err := run.localized(sourceCtx, id, &data, locale, out.Relation, true); err != nil {
+		return Preview{}, unavailable(err)
+	}
+	if circleErr := run.originalCircle(sourceCtx, id, data.Core, out.Relation); circleErr != nil {
+		slog.Warn("preview circle unavailable", "rj", id, "err", circleErr)
+		data.Core.Circle = nil
+	}
+	selected, refusal := works.ValidateImport(id, works.ImportRequest{Core: data.Core})
+	if refusal != nil {
+		return Preview{}, unavailable(refusal)
+	}
+	out.Core = *selected.Core
 	if out.Core.Language == nil {
 		out.Core.Language = out.Relation.Language
 	}
@@ -129,7 +138,7 @@ func (p *Previewer) dropUnlisted(
 ) []works.EditionSlot {
 	pages := []works.WorkCode{}
 	for _, slot := range preview.EditionTree {
-		if slot.Language != works.TreeLanguageOriginal {
+		if slot.IsChinesePage() {
 			pages = append(pages, slot.Root.RJ)
 		}
 	}

@@ -3925,6 +3925,7 @@ export interface SourcePreviewResponse {
   rj: string
   source_tags: SourcePreviewResponse_PreviewNameResponse[]
   title: string
+  title_language: string | null
   voice_actors: SourcePreviewResponse_PreviewNameResponse[]
 }
 export interface SourcePreviewResponse_EditionSlotResponse {
@@ -4105,6 +4106,7 @@ export interface WorkDetailResponse {
   source_tags: WorkDetailResponse_SourceEntityResponse[]
   source_url: string | null
   title: string | null
+  title_language: string | null
   user_tags: WorkDetailResponse_UserTagResponse[]
   voice_actors: WorkDetailResponse_SourceEntityResponse[]
 }

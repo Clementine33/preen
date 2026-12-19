@@ -19,7 +19,7 @@ func (r *Repository) MetadataStates(
 	defer tx.Rollback()
 	out := make(map[works.WorkCode]map[works.DataGroup]works.SourceState, len(ids))
 	for _, id := range ids {
-		states, err := loadSourceStates(tx, id)
+		states, err := loadSourceStates(tx, id, nil)
 		if err != nil {
 			return nil, err
 		}

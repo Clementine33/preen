@@ -188,6 +188,7 @@ async function mountWorks(
       source_tags: [],
       note: '',
       language_editions: null,
+      title_language: null,
       edition_tree: null,
       relation: {
         role: null,
@@ -708,17 +709,40 @@ describe('works page', () => {
     expect(router.currentRoute.value.params.rj).toBe(A2)
   })
 
-  it('opens the sole collected translation when FIND submits a parent number', async () => {
+  it.each([
+    ['RJ01526615', 1_526_629],
+    ['RJ01018238', 1_018_467],
+    ['RJ01018467', 1_018_238],
+    ['RJ01181357', 1_257_790],
+    ['RJ01257790', 1_181_357],
+  ] as const)('opens the sole held chain member on submitting %s', async (query, held) => {
     const { wrapper, router, listWorks } = await mountWorks()
     listWorks.mockResolvedValue({
-      works: makeWorks(1_526_629, 1),
+      works: makeWorks(held, 1),
       total: 1,
     })
-    await wrapper.get('.find input').setValue('RJ01526615')
+    await wrapper.get('.find input').setValue(query)
+    expect(router.currentRoute.value.name).toBe('works')
     await wrapper.get('.find input').trigger('keydown', { key: 'Enter' })
     await flushPromises()
-    expect(lastParams(listWorks)).toMatchObject({ q: 'RJ01526615' })
-    expect(router.currentRoute.value.params.rj).toBe('RJ01526629')
+    expect(lastParams(listWorks)).toMatchObject({ q: query })
+    expect(router.currentRoute.value.params.rj).toBe(rjOf(held))
+    wrapper.unmount()
+  })
+
+  it('prefers the exact held edition even when the original sorts first', async () => {
+    const { wrapper, router, listWorks } = await mountWorks()
+    listWorks.mockResolvedValue({
+      works: [
+        ...makeWorks(1_018_238, 1),
+        ...makeWorks(1_018_467, 1),
+      ],
+      total: 2,
+    })
+    await wrapper.get('.find input').setValue('RJ01018467')
+    await wrapper.get('.find input').trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(router.currentRoute.value.params.rj).toBe('RJ01018467')
     wrapper.unmount()
   })
 

@@ -171,6 +171,16 @@
         "title": {
           "type": "string"
         },
+        "title_language": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "voice_actors": {
           "items": {
             "$ref": "#/$defs/previewNameResponse"
@@ -181,6 +191,7 @@
       "required": [
         "rj",
         "title",
+        "title_language",
         "circle",
         "language",
         "release_date",

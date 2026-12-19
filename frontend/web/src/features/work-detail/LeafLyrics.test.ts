@@ -1,7 +1,8 @@
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest'
 import { ApiClient, apiClientKey } from '@/lib/api/client'
+import { validateWire } from '@/lib/api/wire-validation'
 import { usePlayerStore } from '@/stores/player'
 import { useWorkDetailStore } from '@/stores/work-detail'
 import { sampleWorkContent } from '@/test/work-content-fixture'
@@ -11,6 +12,10 @@ const RJ = 'RJ01000001'
 let audio: HTMLAudioElement
 const scrollTo = vi.fn()
 const originalScrollTo = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'scrollTo')
+
+// The first error response loads AJV and every schema, which can outlast waitFor's 1s on a busy machine.
+const NOT_FOUND = { code: 'NOT_FOUND', message: 'file not found' }
+beforeAll(() => validateWire('errorResponse', NOT_FOUND))
 
 beforeEach(() => {
   setActivePinia(createPinia())
@@ -126,7 +131,7 @@ it('reloads the same path for another copy and ignores the previous response', a
 
 it('shows file loading failures instead of an empty pane', async () => {
   const wrapper = await listen('lyrics/a.lrc', '[00:01]initial')
-  vi.mocked(fetch).mockResolvedValue(new Response('{}', { status: 404 }))
+  vi.mocked(fetch).mockResolvedValue(new Response(JSON.stringify(NOT_FOUND), { status: 404 }))
   useWorkDetailStore().pairLrc(1, 'gone.lrc')
   await vi.waitFor(() => expect(wrapper.get('[role="status"]').text()).toBe('无法读取歌词文件'))
 })

@@ -1,9 +1,23 @@
-// The detail page's pure derivations: everything computed from the content
+// The detail page's pure derivations: everything computed from the work, its content
 // manifest (docs/api.md "Work content manifest") and raw text, independent of
 // any component — which makes them the unit-test focus.
 
-import type { WorkContent, WorkContentCopy, WorkContentDir, WorkContentFile, WorkFileKind, WorkListening } from '@/lib/api/types'
+import type { WorkContent, WorkContentCopy, WorkContentDir, WorkContentFile, WorkDetail, WorkFileKind, WorkListening } from '@/lib/api/types'
 import type { QueueItem } from '@/stores/player'
+
+/** Older refreshes fetched Japanese titles for originals, including subtitled ones. */
+export function titleLang(work: WorkDetail | null): string {
+  const slot = work?.edition_tree.find(s => s.root.rj === work.rj)
+  const fallback = work?.relation.role === 'original'
+    ? 'JPN'
+    : work?.language
+  const language = work?.title_language ?? slot?.language ?? work?.relation.language ?? fallback
+  if (language === 'CHI_HANS')
+    return 'zh-Hans'
+  if (language === 'CHI_HANT')
+    return 'zh-Hant'
+  return 'ja'
+}
 
 /* ── Tree walking ── */
 

@@ -124,6 +124,108 @@ describe('workColophon', () => {
     expect(wrapper.text()).not.toContain('关系')
   })
 
+  it.each([false, true])('shows a standalone Chinese page once with its external original (compact=%s)', async (compact) => {
+    const rj = 'RJ01018467'
+    const original = 'RJ01018238'
+    const { wrapper } = await mountColophon({
+      getWork: vi.fn().mockResolvedValue(makeWorkDetail({
+        rj,
+        relation: {
+          role: 'parent',
+          language: 'CHI_HANS',
+          original_rj: original,
+          parent_rj: null,
+        },
+        edition_tree: [
+          {
+            ...TREE[0]!,
+            root: node(original, 'original', false),
+            held: false,
+          },
+          {
+            ...TREE[1]!,
+            root: node(rj, 'edition_page', true, true),
+            translations: [],
+          },
+          {
+            ...TREE[2]!,
+            root: node('RJ01018470', 'edition_page', false),
+          },
+        ],
+      })),
+    }, compact)
+    expect(wrapper.findAll('.ed-line').map(line => line.text())).toEqual([
+      '日语原作 RJ01018238',
+      '简中页面 RJ01018467HELD',
+      '繁中页面 RJ01018470',
+    ])
+    expect(wrapper.findAll('.ed-line[aria-current="true"]').map(line => line.text())).toEqual(['简中页面 RJ01018467HELD'])
+    expect(wrapper.find('.ed a').exists()).toBe(false)
+    expect(wrapper.get('.colo-title').attributes('lang')).toBe('zh-Hans')
+  })
+
+  it.each([
+    ['RJ01154500', 'zh-Hant', '繁中原作 RJ01154500HELD'],
+    ['RJ01638951', 'ja', '日语页面 RJ01638951'],
+  ] as const)('uses the edition slot for the title and current marker of %s', async (rj, lang, current) => {
+    const original = 'RJ01154500'
+    const { wrapper } = await mountColophon({
+      getWork: vi.fn().mockResolvedValue(makeWorkDetail({
+        rj,
+        language: 'CHI_HANS',
+        relation: {
+          role: rj === original
+            ? 'original'
+            : 'parent',
+          language: rj === original
+            ? null
+            : 'JPN',
+          original_rj: rj === original
+            ? null
+            : original,
+          parent_rj: null,
+        },
+        edition_tree: [
+          {
+            ...TREE[0]!,
+            root: node('RJ01638951', 'edition_page'),
+            held: false,
+          },
+          {
+            ...TREE[2]!,
+            root: node(original, 'original', true, true),
+            held: true,
+          },
+        ],
+      })),
+    })
+    expect(wrapper.get('.colo-title').attributes('lang')).toBe(lang)
+    expect(wrapper.findAll('.ed-line[aria-current="true"]').map(line => line.text())).toEqual([current])
+  })
+
+  it.each([
+    [null, 'ja'],
+    ['JPN', 'ja'],
+    ['CHI_HANS', 'zh-Hans'],
+    ['CHI_HANT', 'zh-Hant'],
+  ] as const)('uses title language %s for a single original listed under simplified Chinese', async (titleLanguage, lang) => {
+    const { wrapper } = await mountColophon({
+      getWork: vi.fn().mockResolvedValue(makeWorkDetail({
+        language: 'CHI_HANS',
+        title_language: titleLanguage,
+        relation: {
+          role: 'original',
+          language: null,
+          original_rj: null,
+          parent_rj: null,
+        },
+        language_editions: [],
+        edition_tree: [],
+      })),
+    })
+    expect(wrapper.get('.colo-title').attributes('lang')).toBe(lang)
+  })
+
   it('lists relation warnings', async () => {
     const { wrapper } = await mountColophon({
       getWork: vi.fn().mockResolvedValue(makeWorkDetail({

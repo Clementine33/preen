@@ -6,7 +6,7 @@ import { onClickOutside } from '@vueuse/core'
 import { computed, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { useToast } from '@/composables/use-toast'
-import { dottedDate, fmtT, resumePoint } from '@/features/work-detail/derive'
+import { dottedDate, fmtT, resumePoint, titleLang } from '@/features/work-detail/derive'
 import { useApiClient } from '@/lib/api/client'
 import { newCollectionName, useCollectionManage, useCollectionMemberWrites, useCollections } from '@/queries/collections'
 import { useLibraryList } from '@/queries/libraries'
@@ -233,7 +233,7 @@ function copyTo(copy: { copy_id: string, library_id: string, dir_id: string }) {
 
 <template>
   <div class="colo" :class="{ compact: props.compact }">
-    <h2 class="colo-title" :lang="work?.relation?.language === 'CHI_HANS' ? 'zh-Hans' : work?.relation?.language === 'CHI_HANT' ? 'zh-Hant' : 'ja'">{{ work?.title ?? '—' }}</h2>
+    <h2 class="colo-title" :lang="titleLang(work)">{{ work?.title ?? '—' }}</h2>
 
     <dl class="colo-box">
       <div class="colo-row"><dt>作品</dt><dd><span class="mono">{{ work?.rj ?? '—' }}</span></dd></div>

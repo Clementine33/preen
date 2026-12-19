@@ -5,6 +5,7 @@ import { canonicalRj } from '@/app/route-params'
 import GlobalMenu from '@/components/layout/GlobalMenu.vue'
 import { useKeymap } from '@/composables/use-keymap'
 import { useMediaQuery, WALL_MOBILE_QUERY } from '@/composables/use-media-query'
+import { titleLang } from '@/features/work-detail/derive'
 import WorkBay from '@/features/work-detail/WorkBay.vue'
 import WorkDeck from '@/features/work-detail/WorkDeck.vue'
 import WorkDetailMobile from '@/features/work-detail/WorkDetailMobile.vue'
@@ -119,7 +120,7 @@ useKeymap({
         </button>
         <span v-show="store.leaf !== 'colophon' && !store.flipped" class="lbl lbl-xs">{{ rj ?? '—' }}</span>
         <!-- The colophon (leaf or the plate's back) already heads with the title. -->
-        <span v-show="store.leaf !== 'colophon' && !store.flipped" class="h-title" :lang="work?.relation?.language === 'CHI_HANS' ? 'zh-Hans' : work?.relation?.language === 'CHI_HANT' ? 'zh-Hant' : 'ja'">{{ work?.title ?? '' }}</span>
+        <span v-show="store.leaf !== 'colophon' && !store.flipped" class="h-title" :lang="titleLang(work)">{{ work?.title ?? '' }}</span>
       </div>
     </header>
 
